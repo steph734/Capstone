@@ -44,6 +44,7 @@ export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, 
           <div className="admin-header-right">
             <SyncStatus />
             {user?.role === 'Owner' && <BranchSwitcher />}
+            {user?.role === 'Manager' && <BranchSwitcher locked />}
             {headerActions}
             <NotificationBell email={user?.email} />
             <div className="admin-header-badge">

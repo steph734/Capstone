@@ -13,6 +13,7 @@ export const flowApi = {
   reject: (appointmentId, reason, message) => post('ownerRejectPayment', { appointmentId, reason, message }),
   respond: (appointmentId, action, reason) => post('therapistRespond', { appointmentId, action, reason }),
   guardianBookings: () => authFetch(at('guardianBookings')),
+  cancelRequest: (appointmentId) => post('guardianCancel', { appointmentId }),
   async resubmit(appointmentId, { reference, file, key }) {
     const form = new FormData()
     form.append('reference', reference)

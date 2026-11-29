@@ -120,7 +120,7 @@ export async function buildOverview(db, employee) {
   const noteBy = new Map((noteIds.length ? await db.collection('therapy_notes').find({ _id: { $in: noteIds }, voided: { $ne: true } }, { projection: { status: 1, signed_at: 1 } }).toArray() : []).map((n) => [String(n._id), n]))
   // Is the patient's plan live? That is what the patient app reads: home practice is ON only while the plan is active and not over.
   const planIds = sets.map(([, st]) => st.plan_id).filter(Boolean)
-  const planBy = new Map((planIds.length ? await HomePracticePlan.find({ _id: { $in: planIds } }).select('status ends_at').lean() : []).map((pl) => [String(pl._id), pl]))
+  const planBy = new Map((planIds.length ? await HomePracticePlan.find({ _id: { $in: planIds } }).select('status starts_at ends_at').lean() : []).map((pl) => [String(pl._id), pl]))
   const rows = await Promise.all(sets.map(async ([pid, set]) => {
     const plan = planBy.get(String(set.plan_id || ''))
     const homeOn = plan ? plan.status === 'active' && plan.ends_at.getTime() > Date.now() : set.use_at_home !== false

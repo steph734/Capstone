@@ -8,6 +8,7 @@ import { flowApi } from '../../utils/bookingFlowApi'
 import { STAGE_LABELS } from '../../../api/_lib/bookingFlowRules'
 
 const STATUSES = ['Confirmed', 'Pending', 'Completed', 'Cancelled', 'No Show']
+const TO_VERIFY = 'Payments to verify' // opened from the dashboard with ?filter=payments
 // The pill shows where the booking is in the approval flow (always as text, never colour alone).
 const STAGE_PILL = { awaiting_payment_check: 'oa-pill-orange', payment_rejected: 'oa-pill-orange', awaiting_therapist: 'oa-pill-yellow', confirmed: 'oa-pill-green', completed: 'oa-pill-gray', declined: 'oa-pill-red', cancelled: 'oa-pill-red', no_show: 'oa-pill-red' }
 const stageLabel = (a) => STAGE_LABELS[a.stage] || a.status
@@ -139,7 +140,7 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [branchFilter, setBranchFilter] = useState('All')
-  const [statusFilter, setStatusFilter] = useState('All')
+  const [statusFilter, setStatusFilter] = useState(() => (new URLSearchParams(window.location.search).get('filter') === 'payments' ? TO_VERIFY : 'All'))
   const [datePreset, setDatePreset] = useState('all')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -194,7 +195,7 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
     const q = search.toLowerCase()
     const matchSearch = a.patient.toLowerCase().includes(q) || a.therapist.toLowerCase().includes(q) || a.service.toLowerCase().includes(q) || a.guardian.toLowerCase().includes(q)
     const matchBranch = branchFilter === 'All' || a.branch === branchFilter
-    const matchStatus = statusFilter === 'All' || a.status === statusFilter
+    const matchStatus = statusFilter === 'All' || (statusFilter === TO_VERIFY ? a.stage === 'awaiting_payment_check' : a.status === statusFilter)
     const apptDay = a.date ? new Date(a.date).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) : ''
     const matchDate = (!dateFrom || (apptDay && apptDay >= dateFrom)) && (!dateTo || (apptDay && apptDay <= dateTo))
     return matchSearch && matchBranch && matchStatus && matchDate
@@ -282,7 +283,7 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
           </div>
         )}
         <div className="oa-filter-tabs">
-          {['All', ...STATUSES].map((s) => (
+          {['All', TO_VERIFY, ...STATUSES].map((s) => (
             <button key={s} className={`oa-filter-tab ${statusFilter === s ? 'active' : ''}`} onClick={() => setStatusFilter(s)}>
               {s}
             </button>

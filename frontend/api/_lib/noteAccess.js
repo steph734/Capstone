@@ -31,7 +31,7 @@ export async function guardianPatientIds(db, email) {
 // action and the note id.
 const AUDIT_WORDS = {
   session_idle_logout: 'was signed out for being inactive',
-  account_email_changed: 'changed their sign-in email',
+  account_email_changed: 'changed their sign-in email', account_email_change_requested: 'asked to change their sign-in email', profile_updated: 'updated their profile', booking_cancelled_by_guardian: 'cancelled a booking request',
   create: 'created a session note', view: 'viewed a session note', edit: 'saved a draft of a session note',
   sign: 'signed a session note', sign_failed: 'entered a wrong password while signing a note',
   sign_locked: 'was locked out of signing for 15 minutes after 5 wrong passwords', addendum: 'added an addendum to a signed note',

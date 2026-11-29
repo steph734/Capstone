@@ -178,6 +178,8 @@ import adminBranches from './_lib/routes/admin-branches.js'
 import adminBranchItem from './_lib/routes/admin-branch-item.js'
 import adminBranchOwners from './_lib/routes/admin-branch-owners.js'
 import branchManagers, { managerInvite } from './_lib/routes/branch-managers.js'
+import * as profileRoutes from './_lib/routes/profile.js'
+import * as patientHomeRoutes from './_lib/routes/patient-home.js'
 import paoProfile from './_lib/routes/pao-profile.js'
 import paoBadges from './_lib/routes/pao-badges.js'
 import paoWardrobe from './_lib/routes/pao-wardrobe.js'
@@ -328,6 +330,8 @@ app.all('/api/badges/list', badgesList)
 app.all('/api/badges/create', badgesCreate)
 app.all('/api/badges/:id', badgesItem)
 app.all('/api/patient/progress', patientProgress)
+app.all('/api/patient/home', patientHomeRoutes.home) // Patient Home page
+app.all('/api/patient/appointments/:id/ics', patientHomeRoutes.ics)
 app.all('/api/therapist/gamified/overview', therapistGamifiedOverview)
 app.all('/api/therapist/gamified/patients/:patientId', therapistGamifiedPatient)
 app.all('/api/owner/gamified/overview', ownerGamifiedOverview)
@@ -501,6 +505,12 @@ app.all('/api/admin/branches/:id', adminBranchItem)
 app.all('/api/admin/branches', adminBranches)
 app.all('/api/branch-managers', branchManagers) // assign / invite / remove branch Managers (?action=)
 app.all('/api/manager-invite', managerInvite) // public: accept an emailed Manager invite
+// Owner / Manager "My Profile"
+app.all('/api/profile', profileRoutes.myProfile)
+app.all('/api/profile/photo', profileRoutes.photo)
+app.all('/api/profile/email-change', profileRoutes.emailChange)
+app.all('/api/profile/email-confirm', profileRoutes.emailConfirm) // public: emailed one-time link
+app.all('/api/profile-photos/:id', profileRoutes.photoFile) // public image
 
 // Pao progression (XP, levels, stats, badges, wardrobe unlocks).
 app.all('/api/pao', paoProfile)

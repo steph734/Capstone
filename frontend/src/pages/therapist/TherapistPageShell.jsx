@@ -7,7 +7,7 @@ import SyncStatus from '../../offline/SyncStatus'
 import '../PageWithSidebar.css'
 import '../admin/AdminPages.css'
 
-export default function TherapistPageShell({ user, onLogout, title, subtitle, icon, children, menuItems, beta, bare }) {
+export default function TherapistPageShell({ user, onLogout, title, subtitle, icon, children, menuItems, beta, bare, headerRight }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const navigate = useNavigate()
   // Notes handed to me by an absent colleague show as a count on Notes & Progress.
@@ -50,13 +50,13 @@ export default function TherapistPageShell({ user, onLogout, title, subtitle, ic
             </h1>
             <p>{subtitle}</p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {headerRight || <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <SyncStatus />
           <div className="admin-header-badge">
             <img src={user?.avatar || '/therapy-pro-logo.png'} alt={user?.name || 'Therapist'} />
             <span>{user?.name || 'Therapist'}</span>
           </div>
-          </div>
+          </div>}
         </div>
 
         <div className={bare ? 'admin-content-container' : 'content-container admin-content-container'} style={bare ? { maxWidth: 1280, margin: '0 auto' } : undefined}>

@@ -134,6 +134,16 @@ function MessagesInner({ user, mobileView, setMobileView }) {
     }).catch(() => {})
   }, [searchParams, chatClient])
 
+  // /messages?with=<employee id> — the "Message" button on the patient's profile and home page.
+  useEffect(() => {
+    const therapist = searchParams.get('with')
+    if (!therapist || !chatClient) return
+    contact.openChannel({ targetEmployeeId: therapist })
+      .then(({ channel: ch }) => { setActiveChannel(ch); setMobileView('chat') })
+      .catch((err) => console.warn('Could not open that conversation:', err.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, chatClient])
+
   const openCompose = async () => {
     setComposeOpen(true)
     try {

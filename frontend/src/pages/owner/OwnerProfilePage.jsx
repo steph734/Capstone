@@ -1,211 +1,139 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Building2, FileText, Globe, Mail, MapPin, Phone, Star, Stamp, User } from 'lucide-react'
 import OwnerPageShell from './OwnerPageShell'
-import '../therapist/TherapistProfilePage.css'
-import { loadMyProfile, writeLocalProfile } from '../../utils/myProfile'
-import { authFetch } from '../../utils/session'
-import { sha256Hex } from '../../utils/hash'
+import { Chip, Counter, EditModal, Field, Hero, PasswordModal, ProfileFrame, Row, SecurityCard, useProfile } from '../../components/profile/shared'
+import { initialsOf as initials } from '../../utils/initialsAvatar'
+import { ABOUT_MAX } from '../../../api/_lib/profileRules'
 
-const DEFAULT_PROFILE = {
-  name: 'Owner',
-  title: 'Clinic Owner & Director',
-  businessName: 'TherapyPro Clinic Network',
-  businessLicense: 'BL-2020-00456',
-  email: 'owner@gmail.com',
-  phone: '+63 917 555 8888',
-  address: 'TherapyPro Main Branch, BGC, Taguig',
-  bio: 'Founded TherapyPro with a vision to make quality occupational therapy accessible to every family. Overseeing clinic operations, staff management, and patient care standards across multiple branches.',
-  avatar: 'https://i.pravatar.cc/150?img=59',
-}
-
-const AVATAR_OPTIONS = [
-  'https://i.pravatar.cc/150?img=59',
-  'https://i.pravatar.cc/150?img=57',
-  'https://i.pravatar.cc/150?img=60',
-  'https://i.pravatar.cc/150?img=56',
-]
-
-// Shown until the saved profile arrives; the name and email always come from the signed-in account.
-const startProfile = (user) => ({ ...DEFAULT_PROFILE, name: user?.name || DEFAULT_PROFILE.name, email: user?.email || DEFAULT_PROFILE.email, avatar: user?.avatar?.startsWith('http') ? user.avatar : DEFAULT_PROFILE.avatar })
-
-function EditIcon() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
-}
-function SaveIcon() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>
-}
-function CameraIcon() {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 15.2c1.77 0 3.2-1.43 3.2-3.2S13.77 8.8 12 8.8 8.8 10.23 8.8 12s1.43 3.2 3.2 3.2zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
-}
-
-function Field({ icon, label, value, editing, field, draft, onChange }) {
+function OwnerEdit({ profile, ...props }) {
+  const owner = profile.role === 'Owner'
+  const biz = owner && profile.business.editable
+  const extra = {
+    ...(owner ? { about: profile.about || '' } : {}),
+    ...(biz ? { business_name: profile.business.name, business_license: profile.business.license, address: profile.business.address } : {}),
+  }
   return (
-    <div className="trp-field-row">
-      <div className="trp-field-icon">{icon}</div>
-      <div className="trp-field-body">
-        <span className="trp-field-lbl">{label}</span>
-        {editing
-          ? <input className="trp-field-input" value={draft[field]} onChange={e => onChange(field, e.target.value)} />
-          : <span className="trp-field-val">{value}</span>}
-      </div>
-    </div>
+    <EditModal profile={profile} extra={extra} footnote="Changes show for staff and patients right away." {...props}>
+      {({ form, set, errors }) => owner && (
+        <>
+          <h3>Business</h3>
+          {biz ? (
+            <>
+              <div className="pf-two">
+                <Field id="pf-bname" label="Business name" value={form.business_name} onChange={set('business_name')} error={errors.business_name} />
+                <Field id="pf-blic" label="Business license" value={form.business_license} onChange={set('business_license')} error={errors.business_license} />
+              </div>
+              <Field id="pf-addr" label="Address" value={form.address} onChange={set('address')} error={errors.address} />
+            </>
+          ) : <p className="pf-warn">Your account is not linked to a main branch yet, so business details cannot be changed.</p>}
+          <Field id="pf-about" label="About" area rows={4} value={form.about} onChange={set('about')} error={errors.about} />
+          <Counter value={form.about} max={ABOUT_MAX} />
+        </>
+      )}
+    </EditModal>
   )
 }
 
-// This browser's copy (used when offline). The server already has the real one.
-const saveLocalCopy = async (profile) => { writeLocalProfile(profile.email, profile) }
+export default function OwnerProfilePage({ user, onLogout, betaTier, onUpdateUser }) {
+  const state = useProfile(onUpdateUser)
+  const { profile: p, load, setToast } = state
+  const [dialog, setDialog] = useState(null)
+  const owner = (p?.role || user?.role) !== 'Manager'
 
-export default function OwnerProfilePage({ user, onLogout, menuItems, betaTier, onUpdateUser }) {
-  const [profile, setProfile] = useState(() => startProfile(user))
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(profile)
-  const [toast, setToast] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [password, setPassword] = useState('') // only asked when the email changes
-
-  useEffect(() => {
-    let live = true
-    loadMyProfile(user?.email)
-      .then((saved) => { if (live && saved) setProfile((p) => ({ ...p, ...saved })) })
-      .finally(() => { if (live) setLoading(false) })
-    return () => { live = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const startEdit = () => { setDraft(profile); setPassword(''); setError(''); setEditing(true) }
-  const emailChanged = editing && draft.email.trim().toLowerCase() !== String(profile.email).trim().toLowerCase()
-
-  const handleSave = async () => {
-    if (emailChanged && !password) { setError('Enter your password to change your sign-in email.'); return }
-    setSaving(true); setError('')
-    try {
-      const body = { ...draft, ...(emailChanged ? { passwordHash: await sha256Hex(password) } : {}) }
-      // The server decides: nothing changes on screen unless the database accepted it.
-      const { profile: saved } = await authFetch('/api/me/profile', { method: 'PUT', body })
-      const next = { ...draft, ...saved }
-      delete next.passwordHash
-      setProfile(next)
-      if (emailChanged) onUpdateUser?.({ accountEmail: next.email })
-      onUpdateUser?.({ name: next.name, avatar: next.avatar })
-      await saveLocalCopy(next)
-      setEditing(false); setPassword('')
-      setToast(emailChanged ? `Saved. Sign in with ${next.email} from now on.` : 'Profile saved successfully!')
-      setTimeout(() => setToast(''), 4000)
-    } catch (e) {
-      setError(e.message || 'Could not save your profile.')
-    } finally { setSaving(false) }
-  }
-
-  const set = (field, val) => setDraft(prev => ({ ...prev, [field]: val }))
-  const cycleAvatar = () => {
-    const idx = AVATAR_OPTIONS.indexOf(draft.avatar)
-    set('avatar', AVATAR_OPTIONS[(idx + 1) % AVATAR_OPTIONS.length])
-  }
-
-  const iconProps = { editing, draft, onChange: set }
+  const security = p && <SecurityCard profile={p} onPassword={() => setDialog('password')} />
+  const contact = p && (
+    <section className="pf-card" aria-label="Contact information">
+      <h2>Contact information</h2>
+      <ul>
+        <Row icon={User} label="Full name">{p.name}</Row>
+        <Row icon={Mail} label="Email address">{p.email}</Row>
+        <Row icon={Phone} label="Phone number">{p.phone}</Row>
+        {owner && <Row icon={MapPin} label="Address">{p.business.address}</Row>}
+      </ul>
+    </section>
+  )
 
   return (
-    <OwnerPageShell user={user} onLogout={onLogout} title="My Profile" subtitle="View and manage your clinic owner profile" icon="👤" menuItems={menuItems} betaTier={betaTier}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <OwnerPageShell user={user} onLogout={onLogout} betaTier={betaTier} title="My Profile" subtitle={`View and manage your ${owner ? 'clinic owner' : 'branch manager'} profile`}>
+      <ProfileFrame state={state}>
+        {() => (
+          <>
+            <Hero profile={p} subtitle={owner ? 'Clinic Owner & Director' : 'Branch Manager'} onEdit={() => setDialog('edit')}
+              chips={({ statusChip }) => <>{owner ? p.mainBranch && <Chip icon={Star}>Owner of {p.mainBranch}</Chip> : p.branch && <Chip icon={Building2}>Manager of {p.branch.name}</Chip>}{statusChip}</>}
+              stats={[['Staff', p.stats.staff], ['Patients', p.stats.patients], [p.stats.branches === 1 ? 'Branch' : 'Branches', p.stats.branches], ['Sessions this month', p.stats.sessionsThisMonth]]} />
 
-        {/* Header */}
-        <div className="trp-header">
-          <h1 className="trp-title">My Profile</h1>
-          <div className="trp-header-actions">
-            {editing ? (
-              <>
-                <button className="trp-cancel-btn" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
-                <button className="trp-save-btn" onClick={handleSave} disabled={saving}><SaveIcon /> {saving ? 'Saving…' : 'Save Changes'}</button>
-              </>
-            ) : (
-              <button className="trp-edit-btn" onClick={startEdit} disabled={loading}><EditIcon /> Edit Profile</button>
-            )}
-          </div>
-        </div>
-
-        {error && <p role="alert" style={{ margin: 0, padding: '12px 16px', borderRadius: 12, background: '#fdecea', color: '#8a1c13', fontWeight: 700, fontSize: 14 }}>{error}</p>}
-
-        {/* Hero */}
-        <div className="trp-hero">
-          <div className="trp-avatar-wrap">
-            <img className="trp-avatar" src={editing ? draft.avatar : profile.avatar} alt={profile.name} />
-            {editing && <button className="trp-avatar-edit-btn" onClick={cycleAvatar}><CameraIcon /></button>}
-          </div>
-          <div className="trp-hero-body">
-            {editing
-              ? <input className="trp-name-field" value={draft.name} onChange={e => set('name', e.target.value)} />
-              : <h2 className="trp-hero-name">{profile.name}</h2>}
-            <p className="trp-hero-title">{profile.title}</p>
-            <div className="trp-hero-badges">
-              <span className="trp-badge trp-badge-teal">{profile.businessName}</span>
-              <span className="trp-badge trp-badge-green">Active</span>
-            </div>
-            <div className="trp-hero-stats">
-              <div className="trp-hero-stat"><span className="trp-hero-stat-num">5</span><span className="trp-hero-stat-lbl">Therapists</span></div>
-              <div className="trp-hero-stat"><span className="trp-hero-stat-num">48</span><span className="trp-hero-stat-lbl">Patients</span></div>
-              <div className="trp-hero-stat"><span className="trp-hero-stat-num">3</span><span className="trp-hero-stat-lbl">Branches</span></div>
-            </div>
-          </div>
-        </div>
-
-        {/* Stats strip */}
-        <div className="trp-stats-strip">
-          {[
-            { icon: '👨‍⚕️', num: '5', lbl: 'Therapists', cls: 'trp-stat-teal' },
-            { icon: '👥', num: '48', lbl: 'Patients', cls: 'trp-stat-blue' },
-            { icon: '🏢', num: '3', lbl: 'Branches', cls: 'trp-stat-purple' },
-            { icon: '📅', num: '186', lbl: 'Sessions / Mo', cls: 'trp-stat-amber' },
-          ].map(s => (
-            <div key={s.lbl} className="trp-stat-card">
-              <div className={`trp-stat-icon ${s.cls}`} style={{ fontSize: '20px' }}>{s.icon}</div>
-              <span className="trp-stat-num">{s.num}</span>
-              <span className="trp-stat-lbl">{s.lbl}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Grid */}
-        <div className="trp-grid">
-          <div className="trp-card">
-            <h3 className="trp-card-title">Contact Information</h3>
-            <div className="trp-field-list">
-              <Field label="Full Name" value={profile.name} field="name" icon="👤" {...iconProps} />
-              <Field label="Email Address" value={profile.email} field="email" icon="✉️" {...iconProps} />
-              {emailChanged && (
-                <div className="trp-field-row">
-                  <div className="trp-field-icon">🔒</div>
-                  <div className="trp-field-body">
-                    <label className="trp-field-lbl" htmlFor="owner-pass">Current password (needed to change your sign-in email)</label>
-                    <input id="owner-pass" className="trp-field-input" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} />
-                  </div>
-                </div>
-              )}
-              <Field label="Phone Number" value={profile.phone} field="phone" icon="📞" {...iconProps} />
-              <Field label="Clinic Address" value={profile.address} field="address" icon="📍" {...iconProps} />
-            </div>
-          </div>
-
-          <div className="trp-card">
-            <h3 className="trp-card-title">Business Information</h3>
-            <div className="trp-field-list">
-              <Field label="Business Name" value={profile.businessName} field="businessName" icon="🏥" {...iconProps} />
-              <Field label="Business License" value={profile.businessLicense} field="businessLicense" icon="📄" {...iconProps} />
-              <div className="trp-field-row" style={{ alignItems: 'flex-start', paddingTop: '14px' }}>
-                <div className="trp-field-icon" style={{ marginTop: '2px' }}>📝</div>
-                <div className="trp-field-body">
-                  <span className="trp-field-lbl">About</span>
-                  {editing
-                    ? <textarea className="trp-bio-field" value={draft.bio} onChange={e => set('bio', e.target.value)} rows={5} />
-                    : <p className="trp-bio-text">{profile.bio}</p>}
-                </div>
+            <div className="pf-grid">
+              <div className="pf-col">
+                {contact}
+                {owner ? (
+                  <section className="pf-card" aria-label="Business information">
+                    <h2>Business information</h2>
+                    <ul>
+                      <Row icon={Stamp} label="Business name">{p.business.name}</Row>
+                      <Row icon={FileText} label="Business license">{p.business.license}</Row>
+                      <Row icon={Globe} label="Website">{p.business.website}</Row>
+                    </ul>
+                    <div className="pf-about"><small>About</small><p>{p.about || 'Nothing written yet.'}</p></div>
+                  </section>
+                ) : security}
+              </div>
+              <div className="pf-col">
+                {owner ? (
+                  <>
+                    <section className="pf-card" aria-label="Your branches">
+                      <div className="pf-card-head">
+                        <div><h2>Your branches</h2><p className="pf-hint">Who runs each branch</p></div>
+                        <Link className="pf-btn sm" to="/owner/branches">Manage branches</Link>
+                      </div>
+                      {!p.branches.length && <p className="pf-hint">No branches are linked to your account yet.</p>}
+                      <ul>
+                        {p.branches.map((b) => (
+                          <li key={b.id} className="pf-row">
+                            <span className="pf-ico"><Building2 size={19} aria-hidden="true" /></span>
+                            <div>
+                              <strong>{b.name}{b.isMain && <span className="pf-main">MAIN</span>}</strong>
+                              {b.isMain ? <em>Owner · {b.owner}</em> : b.manager ? <em>Manager · {b.manager}</em> : <em className="warn">{b.invite ? `Invite pending · ${b.invite}` : 'No manager yet'}</em>}
+                            </div>
+                            <Chip tone={b.status === 'Active' ? 'ok' : 'warn'}>{b.status}</Chip>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                    {security}
+                  </>
+                ) : (
+                  <>
+                    <section className="pf-card" aria-label="Your branch">
+                      <h2>Your branch</h2>
+                      {p.branch ? (
+                        <ul>
+                          <Row icon={Building2} label="Branch" action={<Chip tone={p.branch.status === 'Active' ? 'ok' : 'warn'}>{p.branch.status}</Chip>}>{p.branch.name}</Row>
+                          <Row icon={MapPin} label="Address">{p.branch.address}</Row>
+                          <Row icon={Phone} label="Contact number">{p.branch.phone}</Row>
+                        </ul>
+                      ) : <p className="pf-warn">You are not assigned to a branch. Ask the clinic Owner.</p>}
+                    </section>
+                    {p.reportsTo && (
+                      <section className="pf-card" aria-label="Reports to">
+                        <h2>Reports to</h2>
+                        <div className="pf-boss">
+                          <span className="pf-boss-face" aria-hidden="true">{initials(p.reportsTo.name)}</span>
+                          <div><strong>{p.reportsTo.name}</strong><em>Owner · {p.reportsTo.branch}</em></div>
+                          <a className="pf-btn sm" href={`mailto:${p.reportsTo.email}`}><Mail size={15} aria-hidden="true" /> Message</a>
+                        </div>
+                        {p.branch && <p className="pf-note">You manage {p.branch.name} only: its therapists, patients, appointments and payments. Branch settings and billing are handled by the Owner.</p>}
+                      </section>
+                    )}
+                  </>
+                )}
               </div>
             </div>
-          </div>
-        </div>
-
-      </div>
-      {toast && <div className="trp-toast" role="status">{toast}</div>}
+          </>
+        )}
+      </ProfileFrame>
+      {dialog === 'edit' && p && <OwnerEdit profile={p} onClose={() => setDialog(null)} onPartialSave={load} onSaved={(message) => { setDialog(null); setToast(message); load() }} />}
+      {dialog === 'password' && p && <PasswordModal email={p.email} onClose={() => setDialog(null)} onDone={() => { setDialog(null); setToast('Password changed.'); load() }} />}
     </OwnerPageShell>
   )
 }

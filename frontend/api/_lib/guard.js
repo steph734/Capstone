@@ -42,6 +42,8 @@ export function sanitizeQuery(req, res, next) {
 // (a booking token, Stripe's signature, the cron secret, a one-time link) or is public information.
 const PUBLIC = [
   /^\/api\/server-time$/,
+  /^\/api\/profile\/email-confirm$/, // needs the emailed one-time token
+  /^\/api\/profile-photos\/[a-f0-9]{32}$/, // loaded by <img src>; the id is unguessable
   /^\/api\/manager-invite$/, // needs the signed-nowhere-else, emailed one-time invite token
   /^\/api\/system$/, // system downtime: status is public, the cron uses CRON_SECRET, every other action checks the Super Admin session itself
   /^\/api\/auth\/(signup|verify-otp|resend-otp|login|verify-login-otp|send-reset-otp|verify-reset-otp|reauth|logout)$/,
@@ -82,7 +84,8 @@ const SELF_KEYS = ['email', 'therapistEmail', 'employeeEmail', 'adminEmail', 'ca
 // than their login email, so it is not compared (they still need a sign-in and are rate limited).
 const SKIP_SELF_CHECK = [
   /^\/api\/attendance\//, /^\/api\/employees(\/|$)/, /^\/api\/owner\//, /^\/api\/admin\//,
-  /^\/api\/me\/profile$/, // identifies the caller from the session; the body's email is the NEW address an Owner is changing to
+  /^\/api\/me\/profile$/, // identifies the caller from the session
+  /^\/api\/profile\/email-change$/, // the body's email is the NEW address; the caller comes from the session
   /^\/api\/(create-payment-intent|create-setup-intent|create-subscription|send-receipt|send-trial-reminder|send-appointment-confirmation)$/,
 ]
 
@@ -109,6 +112,7 @@ const MANAGER_ROUTES = [
   { re: /^\/api\/booking-flow$/ },
   { re: /^\/api\/notifications(\/[^/]+)*$/ },
   { re: /^\/api\/me\/(profile|entitlements)$/ },
+  { re: /^\/api\/profile(\/(photo|email-change))?$/ }, // their own profile only
   { re: /^\/api\/auth\/[^/]+$/ },
   { re: /^\/api\/(server-time|system)$/ },
 ]

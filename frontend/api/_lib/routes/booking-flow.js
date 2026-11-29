@@ -1,5 +1,6 @@
 // /api/booking-flow?action=...  The role is always read from the session, never from the request.
 //   Owner      GET  ownerPaymentQueue     POST ownerVerifyPayment { appointmentId }     POST ownerRejectPayment { appointmentId, reason, message }
+//   Patient    POST guardianCancel { appointmentId }
 //   Patient    GET  guardianBookings      POST guardianResubmitPayment&appointmentId=  (multipart: reference, receipt; header Idempotency-Key)
 //   Therapist  POST therapistRespond { appointmentId, action: 'accept'|'decline', reason? }     (the list is GET /api/therapist/requests)
 //   any        GET  badge                 the count for the sidebar
@@ -26,6 +27,7 @@ const ACTIONS = {
   ownerRejectPayment: { method: 'POST', roles: ['Owner', 'Manager'] },
   guardianBookings: { method: 'GET', roles: ['Patient'] },
   guardianResubmitPayment: { method: 'POST', roles: ['Patient'] },
+  guardianCancel: { method: 'POST', roles: ['Patient'] },
   therapistRespond: { method: 'POST', roles: ['Therapist'] },
   badge: { method: 'GET', roles: ['Owner', 'Manager', 'Therapist', 'Patient', 'Super Admin'] },
 }
@@ -55,6 +57,11 @@ export default async function handler(req, res) {
     // A Manager cannot decide another branch's payment.
     if (user.role === 'Manager' && ['ownerVerifyPayment', 'ownerRejectPayment'].includes(action)) await flow.assertInBranch(db, req.body?.appointmentId, staff)
     if (action === 'guardianBookings') return res.status(200).json(await flow.guardianBookings(db, user))
+    if (action === 'guardianCancel') {
+      const out = await flow.guardianCancel(db, user, req.body?.appointmentId)
+      if (!out.already) await log('booking_cancelled_by_guardian', out.appointment)
+      return reply(out)
+    }
     if (action === 'ownerVerifyPayment') {
       const out = await flow.ownerVerify(db, user, req.body?.appointmentId)
       if (!out.already) await log('payment_verified', out.appointment)

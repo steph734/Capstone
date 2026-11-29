@@ -229,14 +229,12 @@ export default function PatientSidebar({
             <h3 className="profile-name">{resolvedProfileName}</h3>
             <p className="profile-role">{resolvedProfileRole}</p>
           </div>
-          {!isManager && (
           <button
             className="view-profile-btn"
             onClick={() => handleNavigation(resolvedProfilePath)}
           >
             View Profile
           </button>
-          )}
         </div>
 
         {/* Main Navigation */}

@@ -1,0 +1,12 @@
+.pf-week li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid #eef3f1; font-size: 14.5px; font-weight: 700; }
+.pf-week li:last-child { border-bottom: 0; }
+.pf-week li > b { width: 40px; }
+.pf-week li > span:nth-of-type(1) { flex: 1; }
+.pf-week li.off > span:nth-of-type(1) { color: #6b7c75; font-weight: 600; }
+.pf-hours { list-style: none; margin: 0; padding: 0; }
+.pf-hours li { display: grid; grid-template-columns: 50px 110px 1fr 1fr; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #eef3f1; }
+.pf-hours label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 700; }
+.pf-hours input[type='checkbox'] { width: 20px; height: 20px; accent-color: #234b3f; }
+.pf-hours select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid #dbe7e2; border-radius: 12px; background: #fff; color: #1d3a30; font: inherit; }
+.pf-hours select:disabled { opacity: 0.5; }
+@media (max-width: 520px) { .pf-hours li { grid-template-columns: 44px 1fr 1fr; } .pf-hours li > label { grid-column: 2 / -1; } .pf-hours li > select:first-of-type { grid-column: 2; } }

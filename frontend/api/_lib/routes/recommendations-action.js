@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { getMongo } from '../mongo.js'
 import { requireSession } from '../session.js'
 import { audit } from '../noteAccess.js'
+import { insideWeeklyHours } from '../weeklyHours.js'
 import { insertPaymentWithRef } from '../paymentRef.js'
 import {
   HOLD_MS, DEFAULT_SLOTS, oid, dayKey, dayDate, manilaToday, expireStale, isGuardianOf, notify,
@@ -62,6 +63,9 @@ async function freeSlots(db, rec, date) {
   } else {
     base = DEFAULT_SLOTS.map((s) => ({ ...s }))
   }
+
+  const therapist = await db.collection('employees').findOne({ _id: rec.therapist_id }, { projection: { availability: 1 } })
+  base = base.filter((s) => insideWeeklyHours(therapist?.availability, dayDate(date), s.start, s.end))
 
   const [taken, holds] = await Promise.all([
     db.collection('appointments').find({

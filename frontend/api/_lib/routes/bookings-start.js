@@ -11,7 +11,7 @@
 import { ObjectId } from 'mongodb'
 import { getDb } from '../mongo.js'
 import { tooManyRequests } from '../rateLimit.js'
-import { createBookingRecords, activeSlotFilter, acquireSlotLock, releaseSlotLock, releaseHold, markAvailability, expireStaleHolds, slotKey, parseSlot, str, asObjectId } from '../bookingCore.js'
+import { createBookingRecords, activeSlotFilter, acquireSlotLock, releaseSlotLock, releaseHold, markAvailability, expireStaleHolds, slotKey, parseSlot, str, asObjectId, outsideWeeklyHours, OUTSIDE_HOURS } from '../bookingCore.js'
 import { ensureIndexes, newToken, PAYMENT_MESSAGES } from '../paymentAttempts.js'
 import { HOLD_MS, ONLINE_AMOUNT_PESOS, CURRENCY } from '../pricing.js'
 
@@ -48,6 +48,7 @@ export default async function handler(req, res) {
 
     // 1. Is the slot free? (a paid/held booking blocks it; an expired hold does not)
     const probe = createProbe(body)
+    if (await outsideWeeklyHours(db, probe.employeeId, probe.sessionDate, probe.start)) return res.status(409).json(OUTSIDE_HOURS)
     // The same account retrying the same slot (page refresh, closed the payment window) must not be blocked by its OWN
     // unpaid hold: give that hold back first. Other people's holds and paid bookings still block the slot.
     const me = asObjectId(body.bookedBy?.id)

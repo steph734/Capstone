@@ -18,7 +18,7 @@ const left = (until, now) => {
   return `Your slot is held for ${h ? `${h} h ` : ''}${m} min more`
 }
 
-function Upload({ booking, onClose, onSent }) {
+export function Upload({ booking, onClose, onSent }) {
   const [reference, setReference] = useState('')
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState(false)

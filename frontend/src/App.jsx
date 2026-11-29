@@ -15,8 +15,10 @@ import { TEMP_USERS, getEffectiveUsers } from './utils/accounts'
 import { sha256Hex } from './utils/hash'
 import AcceptManagerInvitePage from './pages/AcceptManagerInvitePage'
 import { setBranchScope } from './utils/branchScope'
+import { initialsAvatar } from './utils/initialsAvatar'
+import ConfirmEmailPage from './pages/ConfirmEmailPage'
+import { authFetch } from './utils/session'
 import { getSessionToken, setSessionToken } from './utils/session'
-import { loadMyProfile } from './utils/myProfile'
 import IdleGate from './components/idle/IdleGate'
 import SessionExpiredPage from './pages/SessionExpiredPage'
 import { clearLastActivity } from './session/sessionBus'
@@ -419,16 +421,19 @@ function App() {
     })
   }
 
-  // A patient's saved name and photo (from the server) are applied to the signed-in user as soon as the app knows who
+  // The saved name and photo (from the server) are applied to the signed-in user as soon as the app knows who
   // they are, so every page and sidebar shows them after a reload or a fresh login, not only the profile page.
   useEffect(() => {
-    if (!isAuthenticated || !['Patient', 'Owner'].includes(currentUser?.role) || !currentUser?.email) return undefined
+    if (!isAuthenticated || !['Patient', 'Therapist', 'Owner', 'Manager'].includes(currentUser?.role) || !currentUser?.email) return undefined
     let cancelled = false
-    loadMyProfile(currentUser.email).then((saved) => {
+    // Name and photo come from /api/profile.
+    const read = authFetch('/api/profile').then(({ profile }) => ({ name: profile.name, avatar: profile.photoUrl || initialsAvatar(profile.name), accountEmail: profile.email })).catch(() => null)
+    read.then((saved) => {
       if (cancelled || !saved) return
       const patch = {}
       if (saved.name && saved.name !== currentUser.name) patch.name = saved.name
       if (saved.avatar && saved.avatar !== currentUser.avatar) patch.avatar = saved.avatar
+      if (saved.accountEmail && saved.accountEmail !== currentUser.email) patch.accountEmail = saved.accountEmail // a confirmed email change
       if (Object.keys(patch).length) handleUpdateUser(patch)
     })
     return () => { cancelled = true }
@@ -450,6 +455,7 @@ function App() {
       <IdleGate isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout} />
       <DowntimeProvider isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout}>
       <Routes>
+        <Route path="/confirm-email" element={<ConfirmEmailPage />} />
         <Route path="/accept-manager-invite" element={<AcceptManagerInvitePage />} />
         <Route path="/session-expired" element={<SessionExpiredPage />} />
         <Route 
@@ -1255,7 +1261,7 @@ function App() {
           path="/owner/profile"
           element={
             isAuthenticated ? (
-              currentUser?.role === 'Owner' ? (
+              isBranchStaff(currentUser?.role) ? (
                 <OwnerProfilePage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} onUpdateUser={handleUpdateUser} />
               ) : (
                 <Navigate to={getHomePath(currentUser?.role)} replace />

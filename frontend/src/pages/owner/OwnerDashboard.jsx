@@ -1,275 +1,220 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { CalendarDays, ChevronDown, Clock, CreditCard, Receipt, ShieldCheck, UserPlus, User, Users, CircleCheck } from 'lucide-react'
 import OwnerPageShell from './OwnerPageShell'
 import { getOwnerMenuItems } from './ownerSidebarConfig'
-import { CategoryBarChart, TrendLineChart, DonutChart } from './DashboardCharts'
 import { authFetch } from '../../utils/session'
-import './DashboardCharts.css'
+import { getBranchScope, setBranchScope } from '../../utils/branchScope'
+import { Sparkline, RevenueChart, MixDonut, WeekChart } from './dashboard/DashboardWidgets'
+import './dashboard/OwnerDashboard.css'
 
-// ── Icons ──────────────────────────────────────────────
-function CalendarIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="4" width="18" height="18" rx="2" />
-      <path d="M16 2v4M8 2v4M3 10h18" />
-    </svg>
-  )
-}
-function PatientsIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
-    </svg>
-  )
-}
-function StaffIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="9" cy="8" r="3.2" />
-      <path d="M3 20c0-3.4 2.7-6 6-6s6 2.6 6 6" />
-      <path d="M16 5.2a3 3 0 0 1 0 5.8" />
-      <path d="M21 20c0-2.8-1.8-5-4.5-5.7" />
-    </svg>
-  )
-}
-function SalesIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9 8h4a2.5 2.5 0 0 1 0 5H9m0-5v9m0-4h5" />
-    </svg>
-  )
-}
-function TrendUpIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-      <path d="M18 15l-6-6-6 6" />
-    </svg>
-  )
-}
-function TrendDownIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-      <path d="M6 9l6 6 6-6" />
-    </svg>
-  )
-}
-
-// ── Formatting ─────────────────────────────────────────
-const peso = (n) => {
-  const v = Number(n) || 0
-  if (v >= 10000) return `₱${Math.round(v / 100) / 10}K`
-  return `₱${Math.round(v).toLocaleString('en-PH')}`
-}
-
-function ago(iso) {
-  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+export const peso = (centavos) => `₱${(Number(centavos || 0) / 100).toLocaleString('en-PH', { maximumFractionDigits: 2 })}`
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+const longDay = (d = new Date()) => d.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', weekday: 'long', month: 'short', day: 'numeric' })
+const shortDay = (ymd) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+const fmt12 = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}` : '' }
+export function ago(iso, now = Date.now()) {
+  const mins = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000))
   if (mins < 1) return 'Just now'
   if (mins < 60) return `${mins}m ago`
   if (mins < 1440) return `${Math.round(mins / 60)}h ago`
   const days = Math.round(mins / 1440)
-  return days === 1 ? 'Yesterday' : `${days} days ago`
+  return days === 1 ? '1 day ago' : `${days} days ago`
 }
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const Pill = ({ delta }) => (delta ? <span className={`od-pill ${delta.tone}`}>{delta.text}</span> : null)
 
-// Builds the four KPI cards from the API response. A percentage is only shown when
-// the earlier figure is large enough for it to mean something; otherwise the plain change.
-function buildKpis(k) {
-  const appt = k.totalAppointments
-  const pts = k.totalPatients
-  const staff = k.totalStaff
-
-  const sales = k.grossSales
-  const salesDiff = sales.value - sales.lastMonth
-  const salesTrend = sales.lastMonth >= 1000 && sales.changePct != null
-    ? { text: `${sales.changePct >= 0 ? '+' : ''}${sales.changePct}% vs last month`, tone: sales.changePct > 0 ? 'up' : sales.changePct < 0 ? 'down' : 'flat' }
-    : { text: salesDiff === 0 ? 'Same as last month' : `${salesDiff > 0 ? '+' : '−'}${peso(Math.abs(salesDiff))} vs last month`, tone: salesDiff > 0 ? 'up' : salesDiff < 0 ? 'down' : 'flat' }
-
-  return [
-    { label: 'Total Appointments', value: String(appt.value), meta: `${appt.confirmed} confirmed · ${appt.pending} pending`, trend: `${appt.today} today`, trendTone: appt.today > 0 ? 'up' : 'flat', color: 'teal', Icon: CalendarIcon, path: '/owner/appointments' },
-    { label: 'Total Patients', value: String(pts.value), meta: `${pts.active} active · ${plural(pts.newThisMonth, 'new patient', 'new patients')} this month`, trend: `+${pts.newThisWeek} this week`, trendTone: pts.newThisWeek > 0 ? 'up' : 'flat', color: 'blue', Icon: PatientsIcon, path: '/owner/patients' },
-    { label: 'Total Staff', value: String(staff.value), meta: `${staff.online} clocked in today`, trend: `${staff.inSession} in session`, trendTone: staff.inSession > 0 ? 'up' : 'flat', color: 'purple', Icon: StaffIcon, path: '/owner/staff' },
-    { label: 'Gross Sales', value: peso(sales.value), meta: 'This month', trend: salesTrend.text, trendTone: salesTrend.tone, color: 'amber', Icon: SalesIcon, path: '/owner/billing' },
-  ]
+function Attention({ icon: Icon, hot, title, text, button, to }) {
+  return (
+    <article className={`od-card od-attn${hot ? ' hot' : ''}`}>
+      <span className="od-ico"><Icon size={22} aria-hidden="true" /></span>
+      <div><h2>{title}</h2><p>{text}</p></div>
+      <Link className={`od-btn${hot ? ' primary' : ''}`} to={to}>{button}</Link>
+    </article>
+  )
 }
 
-const PLACEHOLDER_KPIS = ['Total Appointments', 'Total Patients', 'Total Staff', 'Gross Sales'].map((label, i) => ({
-  label, value: '—', meta: 'Loading…', trend: '', trendTone: 'flat', color: ['teal', 'blue', 'purple', 'amber'][i], Icon: [CalendarIcon, PatientsIcon, StaffIcon, SalesIcon][i], path: null,
-}))
+function Kpi({ tone, icon: Icon, value, label, detail, delta, points, to }) {
+  return (
+    <Link className={`od-card od-kpi ${tone}`} to={to}>
+      <div className="od-kpi-top"><span className="od-ico"><Icon size={22} aria-hidden="true" /></span><Pill delta={delta} /></div>
+      <div className="od-kpi-mid"><div><strong>{value}</strong><span>{label}</span></div><Sparkline points={points} /></div>
+      <p>{detail}</p>
+    </Link>
+  )
+}
 
-// ── Main Component ─────────────────────────────────────
+function Panel({ title, subtitle, extra, className = '', children }) {
+  return (
+    <section className={`od-card od-panel ${className}`} aria-label={title}>
+      <header><div><h2>{title}</h2><p>{subtitle}</p></div>{extra}</header>
+      {children}
+    </section>
+  )
+}
+
+function Operations({ ops, where }) {
+  const pct = ops.expected ? Math.round((ops.clockedIn / ops.expected) * 100) : 0
+  const waiting = ops.expected - ops.clockedIn
+  return (
+    <Panel title="Today's operations" subtitle={`Live status across ${where}`}>
+      {ops.sessions.length ? (
+        <ul className="od-sessions">
+          {ops.sessions.slice(0, 6).map((s) => <li key={s.id}><b>{fmt12(s.start)}</b><span>{s.patient} · {s.service}</span><em>{s.status}</em></li>)}
+          {ops.sessions.length > 6 && <li><span>and {ops.sessions.length - 6} more</span></li>}
+        </ul>
+      ) : (
+        <div className="od-empty-day">
+          <img src="/pao/png/pao-idle.png" alt="" />
+          <div>
+            <strong>No sessions today</strong>
+            <p>{ops.next ? <>Next up: <b>{shortDay(ops.next.date)} · {fmt12(ops.next.start)}</b> {ops.next.patient}, {ops.next.service}</> : 'Nothing confirmed ahead yet.'}</p>
+          </div>
+        </div>
+      )}
+      <div className="od-clock">
+        <div><strong>Staff clocked in</strong><b>{ops.clockedIn} of {ops.expected}</b></div>
+        <div className="od-bar" role="progressbar" aria-valuemin={0} aria-valuemax={ops.expected || 1} aria-valuenow={ops.clockedIn} aria-label="Staff clocked in today"><i style={{ width: `${pct}%` }} /></div>
+        <p>{ops.expected === 0 ? 'No staff expected today.' : waiting ? `${waiting} not clocked in yet. ` : 'Everyone is in. '}<Link to="/owner/staff">View attendance</Link></p>
+      </div>
+    </Panel>
+  )
+}
+
+function Branches({ rows }) {
+  const open = (id) => { if (!id) return; setBranchScope(id); window.location.assign(`/owner/dashboard?branch=${id}`) }
+  const who = (r) => {
+    if (r.state === 'ok') return <span>{r.person}{r.isMain ? ' · Owner' : ''}</span>
+    if (r.state === 'unlinked') return <span>—</span>
+    return <span className="od-warn">{r.state === 'invited' ? 'Invite pending' : r.state === 'no_owner' ? 'No owner' : 'No manager'}</span>
+  }
+  return (
+    <Panel title="Branches" subtitle="Sales and sessions this month, and each branch's patients" className="od-branches">
+      <div className="od-table">
+        <table>
+          <thead><tr><th scope="col">Branch</th><th scope="col">Owner / Manager</th><th scope="col">Appts</th><th scope="col">Patients</th><th scope="col">Sales</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id || 'rest'} className={r.id ? 'click' : ''} onClick={() => open(r.id)}>
+                <th scope="row">{r.id ? <button type="button" onClick={(e) => { e.stopPropagation(); open(r.id) }}>{r.name}</button> : r.name}{r.isMain && <span className="od-main">MAIN</span>}</th>
+                <td>{who(r)}</td><td>{r.appointments}</td><td>{r.patients}</td><td className={r.centavos ? 'od-money' : ''}>{peso(r.centavos)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  )
+}
+
+const ACTIVITY_ICON = { payment: CreditCard, patient: UserPlus, booking: CalendarDays }
+function Activity({ items, where, wide }) {
+  return (
+    <Panel title="Recent activity" subtitle={`Latest updates across ${where}`} className={wide ? 'wide' : ''}>
+      {items.length === 0 ? <p className="od-none">Nothing has happened here yet.</p> : (
+        <ul className="od-activity">
+          {items.map((a, i) => {
+            const Icon = ACTIVITY_ICON[a.type] || CalendarDays
+            const detail = a.type === 'payment' ? `${peso(a.centavos)}${a.detail ? ` (${a.detail})` : ''}` : a.detail
+            return <li key={`${a.at}-${i}`}><span className={`od-ico ${a.type}`}><Icon size={19} aria-hidden="true" /></span><p><strong>{a.title}</strong> · {detail}</p><time dateTime={a.at}>{ago(a.at)}</time></li>
+          })}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
 export default function OwnerDashboard({ user, onLogout, betaTier }) {
   const navigate = useNavigate()
+  const isOwner = user?.role !== 'Manager'
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const scope = isOwner ? getBranchScope() : ''
 
   const load = useCallback(() => {
-    setError('')
-    authFetch('/api/owner/dashboard').then(setData).catch((err) => setError(err.message))
-  }, [])
+    setError(''); setLoading(true)
+    authFetch('/api/owner/dashboard', { query: isOwner ? { branchId: scope || 'all' } : undefined })
+      .then(setData)
+      .catch((e) => {
+        if (e.status === 404 && scope) { setBranchScope(''); navigate('/owner/dashboard', { replace: true }); window.location.reload(); return }
+        setError(e.message)
+      })
+      .finally(() => setLoading(false))
+  }, [isOwner, scope, navigate])
   useEffect(() => { load() }, [load])
 
-  const kpis = data ? buildKpis(data.kpis) : PLACEHOLDER_KPIS
-  const mix = data ? data.patientMix : null
-  const patientMix = mix ? [
-    { label: 'Active', value: mix.active, color: '#4a6b5d' },
-    { label: 'New (no sessions)', value: mix.new, color: 'var(--viz-series-blue)' },
-    { label: 'Inactive', value: mix.inactive, color: 'var(--viz-series-amber)' },
-  ] : []
+  const count = data?.scope.branchCount
+  const where = data?.scope.branchName || 'the clinic'
+  const overview = !data ? '' : data.scope.branchName ? `Overview of ${data.scope.branchName}` : `Overview of all ${WORDS[count] || count} branches`
+  const a = data?.attention
+  const k = data?.kpis
+  const rev = data?.revenue
+  const drop = rev && rev[4]?.centavos > rev[5]?.centavos ? Math.round(((rev[4].centavos - rev[5].centavos) / rev[4].centavos) * 100) : 0
 
   return (
-    <OwnerPageShell
-      user={user}
-      onLogout={onLogout}
-      title="Dashboard"
-      subtitle="Overview of clinic operations, people, and revenue"
-      icon="📈"
-      menuItems={getOwnerMenuItems(betaTier)}
-    >
-      <div className="owner-dashboard-charts">
+    <OwnerPageShell user={user} onLogout={onLogout} title="Dashboard" subtitle={[longDay(), overview].filter(Boolean).join(' · ')} icon="" menuItems={getOwnerMenuItems(betaTier)}>
+      <div className="od">
         {error && (
-          <div className="admin-list-item" role="alert" style={{ marginBottom: 12 }}>
-            <div><h4>Could not load the dashboard</h4><p>{error}</p></div>
-            <button type="button" className="admin-btn-secondary" onClick={load}>Try again</button>
+          <div className="od-card od-error" role="alert">
+            <div><strong>Could not load the dashboard</strong><p>{error}</p></div>
+            <button type="button" className="od-btn" onClick={load}>Try again</button>
           </div>
         )}
-
-        {/* ── KPI Cards ── */}
-        <div className="viz-kpi-grid">
-          {kpis.map(({ label, value, meta, trend, trendTone, color, Icon, path }) => (
-            <div
-              key={label}
-              className={`viz-kpi-card ${color} ${path ? 'viz-kpi-clickable' : ''}`}
-              onClick={path ? () => navigate(path) : undefined}
-              role={path ? 'button' : undefined}
-              tabIndex={path ? 0 : undefined}
-              onKeyDown={path ? (e) => e.key === 'Enter' && navigate(path) : undefined}
-            >
-              <div className="viz-kpi-top">
-                <div className="viz-kpi-icon"><Icon /></div>
-                {trend && (
-                  <span className={`viz-kpi-trend ${trendTone}`}>
-                    {trendTone === 'up' && <TrendUpIcon />}
-                    {trendTone === 'down' && <TrendDownIcon />}
-                    {trend}
-                  </span>
-                )}
-              </div>
-              <div className="viz-kpi-value">{value}</div>
-              <div className="viz-kpi-label">{label}</div>
-              <div className="viz-kpi-meta">{meta}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* ── Charts Row ── */}
-        <div className="viz-charts-row">
-          <div className="viz-col-stack">
-            <section className="admin-panel">
-              <div className="admin-panel-header">
-                <div>
-                  <h3>Revenue Overview</h3>
-                  <p>Gross sales, last 6 months</p>
-                </div>
-              </div>
-              <div className="viz-panel-body">
-                {data ? <TrendLineChart data={data.revenueTrend} formatValue={peso} /> : <p className="viz-empty">Loading…</p>}
-              </div>
-            </section>
-
-            <section className="admin-panel">
-              <div className="admin-panel-header">
-                <div>
-                  <h3>Weekly Appointments</h3>
-                  <p>{data?.busiest ? `Busiest day: ${data.busiest.label}, ${data.busiest.value} booked` : 'No appointments booked this week'}</p>
-                </div>
-              </div>
-              <div className="viz-panel-body">
-                {data ? <CategoryBarChart data={data.weekly} markToday /> : <p className="viz-empty">Loading…</p>}
-              </div>
-            </section>
+        {!data ? (loading && (
+          <div aria-busy="true" aria-label="Loading the dashboard" className="od-grid">
+            {Array.from({ length: 3 }, (_, i) => <div key={`a${i}`} className="od-card od-skel attn" />)}
+            {Array.from({ length: 4 }, (_, i) => <div key={`k${i}`} className="od-card od-skel kpi" />)}
+            <div className="od-card od-skel big" /><div className="od-card od-skel side" />
           </div>
-
-          <div className="viz-col-stack">
-            <section className="admin-panel">
-              <div className="admin-panel-header">
-                <div>
-                  <h3>Patient Mix</h3>
-                  <p>Roster breakdown by status</p>
-                </div>
-              </div>
-              {mix ? <DonutChart data={patientMix} centerValue={String(mix.total)} centerSub="Patients" /> : <p className="viz-empty">Loading…</p>}
-            </section>
-
-            <section className="admin-panel">
-              <div className="admin-panel-header">
-                <div>
-                  <h3>Today's Operations</h3>
-                  <p>Live status across the clinic</p>
-                </div>
-              </div>
-              <div className="admin-list">
-                {(data?.operations || []).map((o) => (
-                  <div key={o.title} className="admin-list-item">
-                    <div><h4>{o.title}</h4><p>{o.detail}</p></div>
-                    <span className={`admin-pill ${o.tone === 'good' ? 'green' : 'yellow'}`}>{o.pill}</span>
-                  </div>
-                ))}
-                {!data && <p className="viz-empty">Loading…</p>}
-              </div>
-            </section>
-          </div>
-        </div>
-
-        {/* ── Bottom Row ── */}
-        <div className="viz-bottom-row">
-          <section className="admin-panel">
-            <div className="admin-panel-header">
-              <div>
-                <h3>Action Items</h3>
-                <p>Follow-ups that need ownership</p>
-              </div>
+        )) : (
+          <>
+            <div className="od-attention">
+              {a.payments.count
+                ? <Attention icon={ShieldCheck} hot title={`${plural(a.payments.count, 'payment')} to verify`} text={`${peso(a.payments.centavos)} waiting for your check`} button="Review" to="/owner/appointments?filter=payments" />
+                : <Attention icon={CircleCheck} title="All caught up" text="No payments waiting to be verified" button="Appointments" to="/owner/appointments" />}
+              {a.leave.count
+                ? <Attention icon={CalendarDays} title={plural(a.leave.count, 'leave request')} text={isOwner ? 'Waiting for your review' : 'Waiting for the Owner to review'} button={isOwner ? 'Review' : 'View staff'} to="/owner/staff" />
+                : <Attention icon={CircleCheck} title="All caught up" text="No leave requests waiting" button="Staff" to="/owner/staff" />}
+              {a.attendance.notClockedIn
+                ? <Attention icon={Clock} title={`${a.attendance.notClockedIn} staff not clocked in`} text="Attendance for today" button="View" to="/owner/staff" />
+                : <Attention icon={CircleCheck} title="All caught up" text={a.attendance.expected ? 'Everyone expected today is in' : 'No staff expected today'} button="Staff" to="/owner/staff" />}
             </div>
-            <div className="viz-task-list">
-              {!data && <p className="viz-empty">Loading…</p>}
-              {data && data.actionItems.length === 0 && <p className="viz-empty">Nothing needs your attention right now.</p>}
-              {(data?.actionItems || []).map((t) => (
-                <div key={t.text} className="viz-task-row" role="button" tabIndex={0} style={{ cursor: 'pointer' }}
-                  onClick={() => navigate(t.path)} onKeyDown={(e) => e.key === 'Enter' && navigate(t.path)}>
-                  <span className={`viz-task-dot ${t.priority}`} />
-                  <span className="viz-task-text">{t.text}</span>
-                  <span className={`viz-task-pri ${t.priority}`}>
-                    {t.priority.charAt(0).toUpperCase() + t.priority.slice(1)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
 
-          <section className="admin-panel">
-            <div className="admin-panel-header">
-              <div>
-                <h3>Recent Activity</h3>
-                <p>Latest updates across the clinic</p>
-              </div>
+            <div className="od-kpis">
+              <Kpi tone="green" icon={CalendarDays} value={k.appointments.value} label="Appointments" delta={k.appointments.delta} points={k.appointments.trend} to="/owner/appointments"
+                detail={`${k.appointments.today} today · ${k.appointments.confirmed} confirmed · ${k.appointments.pending} pending`} />
+              <Kpi tone="blue" icon={User} value={k.patients.value} label="Patients" delta={k.patients.delta} points={k.patients.trend} to="/owner/patients"
+                detail={`${k.patients.active} active · ${k.patients.newThisMonth} new this month`} />
+              <Kpi tone="purple" icon={Users} value={k.staff.value} label="Staff" delta={k.staff.delta} points={k.staff.trend} to="/owner/staff"
+                detail={`${k.staff.inSession} in session · ${k.staff.clockedIn} clocked in today`} />
+              <Kpi tone="amber" icon={Receipt} value={peso(k.sales.centavos)} label="Gross sales" delta={k.sales.delta} points={k.sales.trend} to={isOwner ? '/owner/billing' : '/owner/reports'}
+                detail={`This month, ${peso(k.sales.lastCentavos)} last month`} />
             </div>
-            <div className="viz-activity-list">
-              {!data && <p className="viz-empty">Loading…</p>}
-              {data && data.activity.length === 0 && <p className="viz-empty">No activity yet.</p>}
-              {(data?.activity || []).map((a, i) => (
-                <div key={`${a.at}-${i}`} className="viz-activity-row">
-                  <div className="viz-activity-icon">{a.icon}</div>
-                  <div className="viz-activity-info">
-                    <div className="viz-activity-text">{a.text}</div>
-                    <div className="viz-activity-time">{ago(a.at)}</div>
-                  </div>
-                </div>
-              ))}
+
+            <div className="od-row wide-left">
+              <Panel title="Revenue overview" subtitle="Gross sales, last 6 months"
+                extra={drop > 0 && <span className="od-pill down"><ChevronDown size={13} aria-hidden="true" /> {rev[5].label} is {drop}% below {rev[4].label}</span>}>
+                <RevenueChart months={rev} format={peso} />
+              </Panel>
+              <Panel title="Patient mix" subtitle="Roster breakdown by status"><MixDonut mix={data.patientMix} /></Panel>
             </div>
-          </section>
-        </div>
+
+            <div className="od-row halves">
+              <Panel title="Weekly appointments" subtitle={`${data.weekly.booked} booked this week${data.weekly.busiest ? ` · busiest day ${data.weekly.busiest}` : ''}`}
+                extra={<span className="od-legend"><i className="c" /> Confirmed <i className="p" /> Pending</span>}>
+                <WeekChart days={data.weekly.days} />
+              </Panel>
+              <Operations ops={data.operations} where={where} />
+            </div>
+
+            <div className={`od-row ${data.branches ? 'halves' : ''}`}>
+              {data.branches && <Branches rows={data.branches} />}
+              <Activity items={data.activity} where={data.scope.branchName || 'all branches'} wide={!data.branches} />
+            </div>
+          </>
+        )}
       </div>
     </OwnerPageShell>
   )

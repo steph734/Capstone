@@ -1,727 +1,310 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import Calendar from 'react-calendar'
+// Patient Home (/dashboard). Everything comes from GET /api/patient/home for the signed-in patient.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Accessibility, Bell, Brain, Calendar, Check, Clock, Gamepad2, Hand, Info, MapPin, Mic, Navigation, NotebookPen, Phone, Play, Upload as UploadIcon } from 'lucide-react'
 import PatientSidebar from '../components/PatientSidebar'
-import 'react-calendar/dist/Calendar.css'
-import './Dashboard.css'
 import SyncStatus from '../offline/SyncStatus'
 import useClinicPlan from '../hooks/useClinicPlan'
-import useHomePractice from '../games/shared/home/useHomePractice'
-import HomeCard from '../games/shared/home/HomeCard'
+import { Upload } from '../components/GuardianBookings'
+import { Chip, Dialog, ProfileFrame, Row } from '../components/profile/shared'
+import { authFetch, getSessionToken } from '../utils/session'
+import { flowApi } from '../utils/bookingFlowApi'
+import { formatClock } from '../utils/availabilitySlots'
+import './PageWithSidebar.css'
+import './admin/AdminPages.css'
+import './patient/PatientHome.css'
 
-// SVG Icons
-function MenuIcon() {
+const TZ = 'Asia/Manila'
+const dayOf = (key, opts) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts })
+const stamp = (d) => new Date(d).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const inDaysText = (n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`)
+const ago = (d, now = Date.now()) => {
+  const mins = Math.max(0, Math.floor((now - new Date(d).getTime()) / 60000))
+  if (mins < 60) return mins < 1 ? 'just now' : `${mins}m ago`
+  return mins < 1440 ? `${Math.floor(mins / 60)}h ago` : `${Math.floor(mins / 1440)}d ago`
+}
+const surname = (name) => String(name || 'your therapist')
+
+const STATES = {
+  awaiting_payment_check: { chip: 'Payment being checked', tone: 'warn', icon: Clock },
+  awaiting_therapist: { chip: 'Waiting for therapist', tone: 'info', icon: Clock },
+  payment_rejected: { chip: 'Payment needs a new receipt', tone: 'warn', icon: Info },
+  confirmed: { chip: 'Confirmed', tone: 'ok', icon: Check },
+}
+function message(a) {
+  if (a.stage === 'awaiting_payment_check') return { tone: 'warn', icon: Clock, text: `The clinic is checking your receipt.${a.holdUntil ? ` Your slot is held until ${stamp(a.holdUntil)}.` : ''}` }
+  if (a.stage === 'awaiting_therapist') return { tone: 'info', icon: Check, text: `${a.verified ? 'Payment verified. ' : ''}${surname(a.therapist)} will confirm your session soon.` }
+  if (a.stage === 'payment_rejected') return { tone: 'warn', icon: Info, text: `${a.reason || 'The clinic could not accept your receipt. Upload a new one to keep your slot.'}${a.holdUntil ? ` Held until ${stamp(a.holdUntil)}.` : ''}` }
+  return { tone: 'ok', icon: Check, text: a.verified ? `Payment verified by the clinic.${a.receipt ? ` Receipt ${a.receipt}.` : ''}` : 'Your therapist confirmed this session. Payment is due at the clinic.' }
+}
+
+export function AppointmentCard({ a, onDetails, onCancel, onUpload, onCalendar }) {
+  const navigate = useNavigate()
+  if (!a) {
+    return (
+      <section className="pf-card ph-appt" aria-label="Upcoming appointment">
+        <h2>Upcoming appointment</h2>
+        <div className="ph-empty">
+          <img src="/pao-plush.png" alt="" />
+          <div><h3>No session booked yet</h3><p>Pick a day and time with your therapist. Your slot is held for 24 hours while the clinic checks your payment.</p></div>
+          <button type="button" className="pf-btn primary" onClick={() => navigate('/appointments')}>Book a session</button>
+        </div>
+      </section>
+    )
+  }
+  const state = STATES[a.stage]
+  const msg = message(a)
+  const toTherapist = () => navigate(a.therapistId ? `/messages?with=${a.therapistId}` : '/messages')
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <line x1="3" y1="6" x2="21" y2="6" />
-      <line x1="3" y1="12" x2="21" y2="12" />
-      <line x1="3" y1="18" x2="21" y2="18" />
-    </svg>
+    <section className="pf-card ph-appt" aria-label="Upcoming appointment">
+      <h2>Upcoming appointment</h2>
+      <div className="ph-title">
+        <span className="pf-ico"><Calendar size={20} aria-hidden="true" /></span>
+        <div><h3>{a.service}</h3><p>{[a.therapist && `with ${a.therapist}`, a.branch].filter(Boolean).join(' · ')}</p></div>
+        <Chip tone={state.tone} icon={state.icon}>{state.chip}</Chip>
+      </div>
+      <div className="ph-when">
+        <span><Calendar size={17} aria-hidden="true" /> {dayOf(a.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
+        <span><Clock size={17} aria-hidden="true" /> {formatClock(a.start)}{a.end ? ` - ${formatClock(a.end)}` : ''}</span>
+        {a.stage === 'confirmed' && <Chip tone="warn">{inDaysText(a.inDays)}</Chip>}
+      </div>
+      <p className={`ph-msg ${msg.tone}`}><msg.icon size={16} aria-hidden="true" /> <span>{msg.text}</span></p>
+      <div className="ph-actions">
+        {a.stage === 'payment_rejected' && <button type="button" className="pf-btn primary" onClick={onUpload}><UploadIcon size={16} aria-hidden="true" /> Upload new receipt</button>}
+        <button type="button" className={`pf-btn${a.stage === 'payment_rejected' ? '' : ' primary'}`} onClick={onDetails}>View details</button>
+        {a.stage === 'awaiting_payment_check' && <button type="button" className="pf-btn" onClick={onCancel}>Cancel request</button>}
+        {a.stage === 'awaiting_therapist' && <button type="button" className="pf-btn" onClick={toTherapist}>Message therapist</button>}
+        {a.stage === 'confirmed' && <><button type="button" className="pf-btn" onClick={toTherapist} title="Message your therapist to move this session">Reschedule</button><button type="button" className="pf-btn" onClick={onCalendar}>Add to calendar</button></>}
+      </div>
+      {a.more > 0 && <Link className="ph-more" to="/appointments">+{a.more} more</Link>}
+    </section>
   )
 }
 
-function BellIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-    </svg>
-  )
-}
-
-function CalendarIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="3" y="4" width="18" height="18" rx="2" />
-      <line x1="16" y1="2" x2="16" y2="6" />
-      <line x1="8" y1="2" x2="8" y2="6" />
-      <line x1="3" y1="10" x2="21" y2="10" />
-    </svg>
-  )
-}
-
-function ClockIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="12" cy="12" r="10" />
-      <polyline points="12 6 12 12 16 14" />
-    </svg>
-  )
-}
-
-function HandHeartIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M11 8c0-2.21-1.79-4-4-4S3 5.79 3 8s1.79 4 4 4 4-1.79 4-4z" />
-      <path d="M18.5 6c-1.38 0-2.5 1.12-2.5 2.5 0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5S19.88 6 18.5 6z" />
-      <path d="M12 14v7" />
-      <path d="M16 17l-4 4-4-4" />
-    </svg>
-  )
-}
-
-function ChatIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-    </svg>
-  )
-}
-
-function DumbbellIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M6.5 6.5l11 11" />
-      <path d="M6.5 17.5l11-11" />
-      <circle cx="5" cy="5" r="2" />
-      <circle cx="19" cy="19" r="2" />
-      <circle cx="5" cy="19" r="2" />
-      <circle cx="19" cy="5" r="2" />
-    </svg>
-  )
-}
-
-function BrainIcon() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M12 2a4 4 0 0 1 4 4c0 .73-.19 1.41-.54 2" />
-      <path d="M12 2a4 4 0 0 0-4 4c0 .73.19 1.41.54 2" />
-      <path d="M8 12a4 4 0 0 1-4-4" />
-      <path d="M16 12a4 4 0 0 0 4-4" />
-      <path d="M12 22c-2.21 0-4-1.79-4-4v-4" />
-      <path d="M12 22c2.21 0 4-1.79 4-4v-4" />
-    </svg>
-  )
-}
-
-function ChartIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4a6b5d" strokeWidth="2">
-      <line x1="12" y1="20" x2="12" y2="10" />
-      <line x1="18" y1="20" x2="18" y2="4" />
-      <line x1="6" y1="20" x2="6" y2="16" />
-    </svg>
-  )
-}
-
-function PencilNoteIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4a6b5d" strokeWidth="2">
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  )
-}
-
-function XIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <line x1="18" y1="6" x2="6" y2="18" />
-      <line x1="6" y1="6" x2="18" y2="18" />
-    </svg>
-  )
-}
-
-function MapPinIcon() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M21 10c0 6-9 12-9 12s-9-6-9-12a9 9 0 0 1 18 0z" />
-      <circle cx="12" cy="10" r="3" />
-    </svg>
-  )
-}
-
-function DirectionsIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <polygon points="3 11 22 2 13 21 11 13 3 11" />
-    </svg>
-  )
-}
-
-function WaveIcon() {
-  return (
-    <svg className="welcome-wave" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M7 11V6.5a1.5 1.5 0 0 1 3 0V10" />
-      <path d="M10 10V5a1.5 1.5 0 0 1 3 0v5" />
-      <path d="M13 10V6a1.5 1.5 0 0 1 3 0v5" />
-      <path d="M16 8.5a1.5 1.5 0 0 1 3 0V13a7 7 0 0 1-7 7h-1a7 7 0 0 1-6.3-3.9L4 13.4a1.5 1.5 0 0 1 2.6-1.5L7.7 14" />
-    </svg>
-  )
-}
-
-// Small progress donut used for the hero stat pills
-function MiniRing({ value, color }) {
-  const r = 16
+function Donut({ percent, color, size, stroke, children }) {
+  const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
-  const pct = Math.max(0, Math.min(100, value))
   return (
-    <svg className="mini-ring" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-      <circle cx="22" cy="22" r={r} fill="none" stroke="#dcebe4" strokeWidth="5" />
-      <circle
-        cx="22" cy="22" r={r} fill="none" stroke={color} strokeWidth="5"
-        strokeLinecap="round" transform="rotate(-90 22 22)"
-        strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)}
-      />
-    </svg>
+    <span className="ph-donut">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#e6efeb" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" transform={`rotate(-90 ${size / 2} ${size / 2})`} strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(100, Math.max(0, percent)) / 100)} />
+      </svg>
+      {children && <span>{children}</span>}
+    </span>
+  )
+}
+const Ring = ({ label, value, percent, color }) => <div className="ph-ring"><Donut percent={percent} color={color} size={44} stroke={6} /><div><small>{label}</small><strong>{value}</strong></div></div>
+
+function welcomeLine(d, games) {
+  const next = d.nextConfirmed
+  const session = next ? (d.weekSessions > 1 ? `You have ${d.weekSessions} sessions in the next 7 days.` : `Your next session is on ${dayOf(next, { weekday: 'long', month: 'short', day: 'numeric' })}.`) : 'You have no confirmed session yet.'
+  if (!games || !d.stats) return session
+  const { streak, playedToday } = d.stats
+  const play = streak ? (playedToday ? `You are on a ${streak} day streak.` : `Play one game today to keep your ${streak} day streak going.`) : 'Play a game today to start a streak.'
+  return `${session} ${play}`
+}
+
+function Bellbox({ email, count, onRead }) {
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState(null)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !box.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', close)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close) }
+  }, [open])
+  const toggle = async () => {
+    setOpen((o) => !o)
+    if (open) return
+    try {
+      const data = await authFetch('/api/notifications', { query: { email } })
+      setItems(data.notifications || [])
+      if (data.unread) { await authFetch('/api/notifications', { method: 'POST', body: { email } }); onRead() }
+    } catch { setItems([]) }
+  }
+  return (
+    <div className="ph-bell" ref={box}>
+      <button type="button" className="ph-iconbtn" onClick={toggle} aria-expanded={open} aria-label={count ? `Notifications, ${count} unread` : 'Notifications'}><Bell size={20} aria-hidden="true" />{count > 0 && <span className="ph-badge">{count > 99 ? '99+' : count}</span>}</button>
+      {open && (
+        <div className="ph-pop">
+          {!items ? <div>Loading…</div> : !items.length ? <div>No notifications.</div> : items.slice(0, 10).map((n) => <div key={n.id || n._id}><strong>{n.title}</strong><p>{n.body}</p></div>)}
+        </div>
+      )}
+    </div>
   )
 }
 
-const CLINIC = {
-  name: 'TherapyPro — Main Branch',
-  address: 'BGC, Taguig City, Metro Manila',
-  mapsQuery: 'TherapyPro Main Branch BGC Taguig',
-}
+const TYPES = [
+  ['occupational', 'Occupational Therapy', 'Improve daily skills', Hand],
+  ['speech', 'Speech Therapy', 'Support speech and language', Mic],
+  ['physical', 'Physical Therapy', 'Improve movement and strength', Accessibility],
+  ['cognitive', 'Cognitive Therapy', 'Enhance thinking and learning', Brain],
+]
 
 export default function Dashboard({ onLogout, user, betaTier }) {
   const navigate = useNavigate()
-  const clinicPlan = useClinicPlan(user?.role === 'Patient')
-  const homePractice = useHomePractice(user?.role === 'Patient' && clinicPlan.gamified !== false)
+  const plan = useClinicPlan(user?.role === 'Patient')
+  const games = plan.gamified !== false // games unlock with the clinic's plan
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [currentUser] = useState(user || {
-    name: 'Alvrin',
-    role: 'Patient',
-    avatar: '/therapy-pro-logo.png'
-  })
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const [dialog, setDialog] = useState(null)
+  const [busy, setBusy] = useState(false)
 
-  const [showAppointmentDetails, setShowAppointmentDetails] = useState(false)
-
-  // Calendar State
-  const [selectedDate, setSelectedDate] = useState(new Date())
-  const [showCalendar, setShowCalendar] = useState(false)
-  const [appointmentDates] = useState([
-    new Date(2026, 5, 29), // June 29, 2026
-    new Date(2026, 6, 5),  // July 5, 2026
-    new Date(2026, 6, 12), // July 12, 2026
-  ])
-
-  // Progress / gamification stats shown in the hero
-  const [weeklyProgress] = useState(75)
-  const [gameStats] = useState({
-    level: 9,
-    xp: 340,
-    xpTarget: 500,
-    gamesThisWeek: 5,
-    streakDays: 4,
-  })
-
-  // Therapy Modal State
-  const [selectedTherapy, setSelectedTherapy] = useState(null)
-
-  // Notification State
-  const [notificationCount, setNotificationCount] = useState(2)
-  const [showNotifications, setShowNotifications] = useState(false)
-  const [notifications] = useState([
-    { id: 1, message: 'Speech Therapy session tomorrow at 10:00 AM', time: '1h ago', read: false },
-    { id: 2, message: 'Great progress this week! Keep it up!', time: '3h ago', read: false }
-  ])
-
-  const [appointment] = useState({
-    type: 'Speech Therapy',
-    therapist: 'Stephen Tatel',
-    date: 'June 29, 2026',
-    time: '10:00 AM',
-    inDays: 3,
-  })
-
-  const recentNotes = [
-    { icon: <ChartIcon />, title: 'Great progress today!', description: 'Alvrin was able to complete all activities', time: '2h ago' },
-    { icon: <PencilNoteIcon />, title: 'Homework assigned', description: "Practice 10 words from this week's list", time: '1d ago' },
-  ]
-
-  // Therapy categories data
-  const therapyCategories = {
-    occupational: {
-      title: 'Occupational Therapy',
-      description: 'Improve daily skills',
-      exercises: [
-        'Button fastening practice',
-        'Handwriting exercises',
-        'Fine motor skill games'
-      ],
-      milestones: ['Self-feeding mastered', 'Dressing independently']
-    },
-    speech: {
-      title: 'Speech Therapy',
-      description: 'Support speech & language',
-      exercises: [
-        'Articulation drills',
-        'Reading aloud practice',
-        'Pronunciation exercises'
-      ],
-      milestones: ['Clear consonant sounds', 'Full sentence communication']
-    },
-    physical: {
-      title: 'Physical Therapy',
-      description: 'Improve movement & strength',
-      exercises: [
-        'Leg stretches',
-        'Balance exercises',
-        'Core strengthening'
-      ],
-      milestones: ['Walking 50m unassisted', 'Climbing stairs independently']
-    },
-    cognitive: {
-      title: 'Cognitive Therapy',
-      description: 'Enhance thinking & learning',
-      exercises: [
-        'Memory card games',
-        'Puzzle solving',
-        'Pattern recognition'
-      ],
-      milestones: ['Remembering daily routines', 'Following multi-step instructions']
-    }
-  }
-
-  // Request notification permission on mount
-  useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission()
-    }
+  const load = useCallback(async (fresh = false) => {
+    setError('')
+    try { setData(await authFetch('/api/patient/home', fresh ? { query: { fresh: '1' } } : {})) } catch (e) { setError(e.message) }
   }, [])
+  useEffect(() => { load() }, [load])
+  useEffect(() => { const again = () => load(); window.addEventListener('focus', again); return () => window.removeEventListener('focus', again) }, [load])
+  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 5000); return () => clearTimeout(t) }, [toast])
 
-  const handleTherapyClick = (category) => {
-    setSelectedTherapy(category)
+  const a = data?.appointment
+  const cancel = async () => {
+    setBusy(true)
+    try { await flowApi.cancelRequest(a.id); setDialog(null); setToast('Your request was cancelled.'); await load(true) } catch (e) { setDialog(null); setToast(e.message) }
+    setBusy(false)
+  }
+  const calendar = async () => {
+    try {
+      const res = await fetch(`/api/patient/appointments/${a.id}/ics`, { headers: { Authorization: `Bearer ${getSessionToken()}` } })
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not create the calendar file.')
+      const url = URL.createObjectURL(await res.blob())
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'therapypro-session.ics' })
+      document.body.appendChild(link); link.click(); link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) { setToast(e.message) }
   }
 
-  const handleNotificationClick = () => {
-    setShowNotifications(!showNotifications)
-    if (!showNotifications) {
-      setNotificationCount(0)
-    }
-  }
-
-  const sendTestNotification = () => {
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification('Therapy Pro Reminder', {
-        body: 'You have a Speech Therapy session at 10:00 AM today!',
-        icon: '/therapy-pro-logo.png',
-        badge: '/therapy-pro-logo.png'
-      })
-    }
-  }
-
-  const tileClassName = ({ date }) => {
-    const isAppointment = appointmentDates.some(
-      appointmentDate =>
-        appointmentDate.toDateString() === date.toDateString()
-    )
-    return isAppointment ? 'appointment-day' : null
-  }
-
-  const xpRemaining = gameStats.xpTarget - gameStats.xp
-  const levelRingR = 42
-  const levelRingC = 2 * Math.PI * levelRingR
-
+  const state = { profile: data, error, load: () => load(true), toast }
   return (
-    <div className="dashboard-layout">
-      {/* Patient Sidebar */}
-      <PatientSidebar
-        user={currentUser}
-        onLogout={onLogout}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        betaTier={betaTier}
-        profilePath="/patient/profile"
-      />
-
-      {/* Main Dashboard Content */}
-      <div className="dashboard-main">
-        {/* Mobile Menu Toggle */}
-        <button
-          className="mobile-menu-btn"
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Open menu"
-        >
-          <MenuIcon />
-        </button>
-
-        {/* Top Header Bar */}
-        <header className="dashboard-top-header">
-          <div className="header-left">
-            <img src="/therapy-pro-logo.png" alt="Therapy Pro" className="header-logo-img" />
-            <span className="header-brand">Therapy Pro</span>
+    <div className="page-with-sidebar admin-page-shell ph-page">
+      <PatientSidebar user={user} onLogout={onLogout} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} betaTier={betaTier} profilePath="/patient/profile" />
+      <main className="page-content admin-page-content">
+        <button className="mobile-menu-toggle" onClick={() => setSidebarOpen(true)} aria-label="Open menu">☰</button>
+        <div className="page-header admin-page-header">
+          <div>
+            <h1>{data ? `${data.greeting}, ${data.firstName}` : 'Home'}</h1>
+            <p>{data ? [dayOf(data.date, { weekday: 'long', month: 'short', day: 'numeric' }), data.branch?.name].filter(Boolean).join(' · ') : ' '}</p>
           </div>
-
-          <div className="header-right">
-            <SyncStatus />
-            <button
-              className="header-notification-btn"
-              aria-label="Notifications"
-              onClick={handleNotificationClick}
-            >
-              <BellIcon />
-              {notificationCount > 0 && (
-                <span className="header-notification-badge">{notificationCount}</span>
-              )}
-            </button>
-
-            {/* Notifications Dropdown */}
-            {showNotifications && (
-              <div className="header-notifications-dropdown">
-                <div className="notifications-header">
-                  <h3>Notifications</h3>
-                  <button onClick={sendTestNotification} className="test-notification-btn">
-                    Test
-                  </button>
-                </div>
-                <div className="notifications-list">
-                  {notifications.map(notif => (
-                    <div key={notif.id} className="notification-item">
-                      <p className="notification-message">{notif.message}</p>
-                      <span className="notification-time">{notif.time}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </header>
-
-        {/* Dashboard Content */}
-        <main className="dashboard-content-area">
-          {/* Welcome Hero */}
-          <div className="welcome-banner">
-            <div className="welcome-text">
-              <h1 className="welcome-title">
-                Welcome back, {currentUser.name}
-                <WaveIcon />
-              </h1>
-              <p className="welcome-subtitle">
-                Track appointments, notes, and therapy progress all in one place.
-              </p>
-
-              <div className="hero-stats">
-                <div className="hero-stat">
-                  <MiniRing value={weeklyProgress} color="#4a6b5d" />
-                  <div className="hero-stat-text">
-                    <span className="hero-stat-label">Weekly goals</span>
-                    <span className="hero-stat-value">{weeklyProgress}% met</span>
-                  </div>
-                </div>
-                <div className="hero-stat">
-                  <MiniRing value={(gameStats.gamesThisWeek / 7) * 100} color="#7c5cff" />
-                  <div className="hero-stat-text">
-                    <span className="hero-stat-label">Games this week</span>
-                    <span className="hero-stat-value">{gameStats.gamesThisWeek} played</span>
-                  </div>
-                </div>
-                <div className="hero-stat">
-                  <MiniRing value={(gameStats.streakDays / 7) * 100} color="#f59e0b" />
-                  <div className="hero-stat-text">
-                    <span className="hero-stat-label">Current streak</span>
-                    <span className="hero-stat-value">{gameStats.streakDays} days</span>
-                  </div>
-                </div>
-                {homePractice.plan && (
-                  <div className="hero-stat">
-                    <MiniRing value={homePractice.data.week.goal ? (homePractice.data.week.played / homePractice.data.week.goal) * 100 : 0} color="#2563eb" />
-                    <div className="hero-stat-text">
-                      <span className="hero-stat-label">Home practice</span>
-                      <span className="hero-stat-value">{homePractice.data.week.played} of {homePractice.data.week.goal} plays</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="hero-level-card">
-              <div className="hero-level-ring">
-                <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">
-                  <circle cx="48" cy="48" r={levelRingR} fill="none" stroke="#e6efe9" strokeWidth="7" />
-                  <circle
-                    cx="48" cy="48" r={levelRingR} fill="none" stroke="#f59e0b" strokeWidth="7"
-                    strokeLinecap="round" transform="rotate(-90 48 48)"
-                    strokeDasharray={levelRingC}
-                    strokeDashoffset={levelRingC * (1 - gameStats.xp / gameStats.xpTarget)}
-                  />
-                </svg>
-                <div className="hero-level-ring-label">
-                  <span className="hero-level-num">{gameStats.level}</span>
-                  <span className="hero-level-word">Level</span>
-                </div>
-              </div>
-              <p className="hero-level-xp">
-                {gameStats.xp} / {gameStats.xpTarget} XP · {xpRemaining} to level {gameStats.level + 1}
-              </p>
-              <button
-                className="hero-play-btn"
-                disabled={clinicPlan.gamified === false}
-                title={clinicPlan.gamified === false ? "Games unlock when the clinic is on the Gold plan" : undefined}
-                onClick={() => navigate('/patient/gamified-activities')}
-              >
-                Play a game
-              </button>
-            </div>
-          </div>
-
-          {/* Home practice from the therapist */}
-          <HomeCard hp={homePractice} onPlay={(g) => navigate('/patient/gamified-activities', { state: { play: g.name } })} />
-
-          {/* Upcoming Appointment */}
-          <div className="appointment-card">
-            <div className="appointment-header">
-              <div className="appointment-icon">
-                <CalendarIcon />
-              </div>
-              <h2 className="appointment-heading">Upcoming Appointment</h2>
-              <span className="appointment-badge">In {appointment.inDays} days</span>
-            </div>
-
-            {showCalendar ? (
-              <div className="calendar-widget">
-                <Calendar
-                  value={selectedDate}
-                  onChange={setSelectedDate}
-                  tileClassName={tileClassName}
-                  minDate={new Date()}
-                />
-                <p className="calendar-hint">
-                  <span className="appointment-dot"></span> Days with appointments
-                </p>
-              </div>
-            ) : (
-              <div className="appointment-body">
-                <div className="appointment-title-row">
-                  <span className="appt-type-icon"><CalendarIcon /></span>
+          <div className="pf-chips-row"><SyncStatus />{data && <Bellbox email={user?.email} count={data.unread} onRead={() => setData((d) => ({ ...d, unread: 0 }))} />}<span className="pf-role">Patient</span></div>
+        </div>
+        <div className="content-container admin-content-container">
+          <ProfileFrame state={state}>
+            {(d) => (
+              <div className="ph">
+                <section className="pf-card ph-welcome" aria-label="Welcome">
                   <div>
-                    <h3 className="appointment-type">{appointment.type}</h3>
-                    <p className="appointment-therapist">with {appointment.therapist}</p>
+                    <h2>Welcome back, {d.firstName}</h2>
+                    <p>{d.hasRecord ? welcomeLine(d, games) : 'Book your first session to get started.'}</p>
+                    {games && d.stats && (
+                      <div className="ph-rings">
+                        {d.stats.weekly && <Ring label="Weekly goals" value={`${d.stats.weekly.percent}% met`} percent={d.stats.weekly.percent} color="#234b3f" />}
+                        <Ring label="Games this week" value={`${d.stats.gamesThisWeek} played`} percent={(d.stats.gamesThisWeek / 7) * 100} color="#6d4bea" />
+                        <Ring label="Current streak" value={`${d.stats.streak} ${d.stats.streak === 1 ? 'day' : 'days'}`} percent={(d.stats.streak / 7) * 100} color="#e8892b" />
+                      </div>
+                    )}
+                  </div>
+                  <img className="ph-pao" src="/pao-plush.png" alt="Pao the panda" />
+                  {games && d.level && (
+                    <div className="ph-level">
+                      <Donut percent={(d.level.xp / d.level.max) * 100} color="#e8892b" size={110} stroke={9}><b>{d.level.level}</b><small>Level</small></Donut>
+                      <p>{d.level.xp} / {d.level.max} XP · {d.level.toNext} to level {d.level.level + 1}</p>
+                      <button type="button" className="pf-btn play" onClick={() => navigate('/patient/gamified-activities')}><Play size={15} aria-hidden="true" /> Play a game</button>
+                    </div>
+                  )}
+                </section>
+
+                <div className="ph-cols">
+                  <AppointmentCard a={d.appointment} onDetails={() => setDialog('details')} onCancel={() => setDialog('cancel')} onUpload={() => setDialog('upload')} onCalendar={calendar} />
+                  {d.branch && (
+                    <section className="pf-card ph-clinic" aria-label="Your clinic">
+                      <h2>Your clinic</h2>
+                      <svg className="ph-map" viewBox="0 0 600 160" role="img" aria-label={`Map illustration for ${d.branch.name}`}>
+                        <path d="M0 110 C120 70 190 150 300 100 S480 70 600 95" fill="none" stroke="#fff" strokeWidth="18" />
+                        <path d="M180 0 L230 160 M430 0 L400 160" stroke="#fff" strokeWidth="9" />
+                        <rect x="250" y="18" width="62" height="38" rx="8" fill="#d3e3db" /><rect x="460" y="110" width="62" height="38" rx="8" fill="#d3e3db" />
+                        <path d="M300 106 c-14-18-22-28-22-40 a22 22 0 0 1 44 0 c0 12-8 22-22 40 z" fill="#234b3f" /><circle cx="300" cy="65" r="8" fill="#fff" />
+                      </svg>
+                      <h3>{d.branch.name}</h3>
+                      <p>{d.branch.address}</p>
+                      <div className="ph-clinic-meta">
+                        {d.branch.hours && <span><Clock size={14} aria-hidden="true" /> {d.branch.hours}</span>}
+                        {d.branch.phone && <span><Phone size={14} aria-hidden="true" /> {d.branch.phone}</span>}
+                      </div>
+                      <div className="ph-actions">
+                        {d.branch.address && <a className="pf-btn primary" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${d.branch.name}, ${d.branch.address}`)}`} target="_blank" rel="noopener noreferrer"><Navigation size={16} aria-hidden="true" /> Get directions</a>}
+                        {d.branch.phone && <a className="pf-btn" href={`tel:${d.branch.phone.replace(/[^\d+]/g, '')}`}><Phone size={16} aria-hidden="true" /> Call</a>}
+                      </div>
+                    </section>
+                  )}
+                  <div className="ph-right">
+                    <section className="pf-card" aria-label="Notes from your therapist">
+                      <div className="ph-head"><h2>Notes from your therapist</h2><button type="button" className="pf-btn sm" onClick={() => navigate('/notes')}>See all</button></div>
+                      {!d.notes.length && <p className="pf-muted">No notes have been shared with you yet.</p>}
+                      {d.notes.map((n) => (
+                        <article key={n.id} className="ph-note">
+                          <span className="pf-ico"><NotebookPen size={18} aria-hidden="true" /></span>
+                          <div>
+                            <strong>{n.title}</strong>
+                            {n.preview && <p>{n.preview}</p>}
+                            {n.homework && <div className="ph-bar"><span role="progressbar" aria-valuemin={0} aria-valuemax={n.homework.goal} aria-valuenow={n.homework.done} aria-label="Homework progress"><i style={{ width: `${(n.homework.done / n.homework.goal) * 100}%` }} /></span>{n.homework.done} of {n.homework.goal} done</div>}
+                            <em>{n.therapist} · {ago(n.sharedAt)}</em>
+                          </div>
+                        </article>
+                      ))}
+                    </section>
+                    {games && d.practice && (
+                      <section className="pf-card" aria-label="Today's practice">
+                        <div className="ph-head"><h2>Today&apos;s practice</h2><Chip tone="xp">+{d.practice.xp} XP</Chip></div>
+                        <div className="ph-practice">
+                          <span className="pf-ico"><Gamepad2 size={20} aria-hidden="true" /></span>
+                          <div><strong>{d.practice.name}</strong><p>{d.practice.open ? `From your therapist's home practice. Up to ${d.practice.minutes} minutes a day.` : 'Opens during your home practice time.'}</p></div>
+                          <button type="button" className="pf-btn sm play" disabled={!d.practice.open} onClick={() => navigate('/patient/gamified-activities', { state: { play: d.practice.name } })}><Play size={14} aria-hidden="true" /> Play</button>
+                        </div>
+                      </section>
+                    )}
                   </div>
                 </div>
 
-                <div className="appointment-details">
-                  <div className="detail-item">
-                    <CalendarIcon />
-                    <span>{appointment.date}</span>
-                  </div>
-                  <div className="detail-item">
-                    <ClockIcon />
-                    <span>{appointment.time}</span>
+                <div className="ph-types-wrap">
+                  <h2 className="ph-section">Therapy types</h2>
+                  <div className="ph-types" style={{ marginTop: 12 }}>
+                    {TYPES.map(([key, title, text, Icon]) => (
+                      <div key={key} className={`ph-type ${key}`}>
+                        <span className="pf-ico"><Icon size={19} aria-hidden="true" /></span>
+                        {d.therapyPlan.includes(key) && <Chip>Your plan</Chip>}
+                        <h3>{title}</h3><p>{text}</p>
+                        {!d.therapyPlan.includes(key) && <small>Ask your therapist</small>}
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
             )}
-
-            <div className="appointment-actions">
-              <button className="appt-action-btn" onClick={() => setShowAppointmentDetails(true)}>
-                View Details
-              </button>
-              <button className="appt-action-btn" onClick={() => setShowCalendar(!showCalendar)}>
-                {showCalendar ? 'Hide Calendar' : 'View Calendar'}
-              </button>
-            </div>
-          </div>
-
-          {/* Clinic + Recent Notes */}
-          <div className="dashboard-two-col">
-            <div className="clinic-card">
-              <div className="clinic-header">
-                <div className="clinic-icon">
-                  <MapPinIcon />
-                </div>
-                <h2 className="clinic-heading">Our Clinic</h2>
-              </div>
-              <div className="clinic-body">
-                <a
-                  className="clinic-map-thumb"
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(CLINIC.mapsQuery)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Open clinic location in Google Maps"
-                >
-                  <div className="clinic-map-art">
-                    <span className="clinic-map-pin"><MapPinIcon /></span>
-                  </div>
-                </a>
-                <h3 className="clinic-name">{CLINIC.name}</h3>
-                <p className="clinic-address">{CLINIC.address}</p>
-                <a
-                  className="get-directions-btn"
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(CLINIC.mapsQuery)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <DirectionsIcon />
-                  Get Directions
-                </a>
-              </div>
-            </div>
-
-            <div className="recent-notes-section">
-              <div className="section-header">
-                <h2 className="section-title">Recent Notes</h2>
-                <button className="see-all-btn" onClick={() => navigate('/notes')}>See all</button>
-              </div>
-
-              <div className="notes-list-card">
-                {recentNotes.map((n, i) => (
-                  <div key={i} className="note-row">
-                    <div className="note-row-icon">{n.icon}</div>
-                    <div className="note-row-content">
-                      <h3 className="note-row-title">{n.title}</h3>
-                      <p className="note-row-desc">{n.description}</p>
-                    </div>
-                    <span className="note-row-time">{n.time}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Therapy Types */}
-          <div className="services-section">
-            <h2 className="section-title">Therapy Types</h2>
-            <div className="services-grid">
-              <div
-                className="service-card blue clickable"
-                onClick={() => handleTherapyClick('occupational')}
-              >
-                <div className="service-icon">
-                  <HandHeartIcon />
-                </div>
-                <div className="service-info">
-                  <h3 className="service-title">Occupational Therapy</h3>
-                  <p className="service-description">Improve daily skills</p>
-                </div>
-              </div>
-
-              <div
-                className="service-card green clickable"
-                onClick={() => handleTherapyClick('speech')}
-              >
-                <div className="service-icon">
-                  <ChatIcon />
-                </div>
-                <div className="service-info">
-                  <h3 className="service-title">Speech Therapy</h3>
-                  <p className="service-description">Support speech & language</p>
-                </div>
-              </div>
-
-              <div
-                className="service-card peach clickable"
-                onClick={() => handleTherapyClick('physical')}
-              >
-                <div className="service-icon">
-                  <DumbbellIcon />
-                </div>
-                <div className="service-info">
-                  <h3 className="service-title">Physical Therapy</h3>
-                  <p className="service-description">Improve movement & strength</p>
-                </div>
-              </div>
-
-              <div
-                className="service-card yellow clickable"
-                onClick={() => handleTherapyClick('cognitive')}
-              >
-                <div className="service-icon">
-                  <BrainIcon />
-                </div>
-                <div className="service-info">
-                  <h3 className="service-title">Cognitive Therapy</h3>
-                  <p className="service-description">Enhance thinking & learning</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </main>
-      </div>
-
-      {/* Appointment Details Modal */}
-      {showAppointmentDetails && (
-        <div className="modal-overlay" onClick={() => setShowAppointmentDetails(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{appointment.type}</h2>
-              <button
-                className="modal-close"
-                onClick={() => setShowAppointmentDetails(false)}
-                aria-label="Close"
-              >
-                <XIcon />
-              </button>
-            </div>
-            <div className="modal-body">
-              <section className="modal-section">
-                <h3>When &amp; Where</h3>
-                <ul className="exercise-list">
-                  <li className="exercise-item"><span className="exercise-bullet">•</span>{appointment.date} at {appointment.time}</li>
-                  <li className="exercise-item"><span className="exercise-bullet">•</span>with {appointment.therapist}</li>
-                  <li className="exercise-item"><span className="exercise-bullet">•</span>at {CLINIC.name}</li>
-                </ul>
-              </section>
-              <section className="modal-section">
-                <h3>Good to Know</h3>
-                <ul className="milestone-list">
-                  <li className="milestone-item"><span className="milestone-check">✓</span>Please arrive 10 minutes early</li>
-                  <li className="milestone-item"><span className="milestone-check">✓</span>Bring your therapy notebook</li>
-                </ul>
-              </section>
-              <button
-                className="modal-action-btn"
-                onClick={() => setShowAppointmentDetails(false)}
-              >
-                Got It
-              </button>
-            </div>
-          </div>
+          </ProfileFrame>
         </div>
+      </main>
+
+      {dialog === 'details' && a && (
+        <Dialog title="Appointment details" onClose={() => setDialog(null)} footer={<><Link className="pf-btn" to="/appointments">Open Appointments</Link><button type="button" className="pf-btn primary" onClick={() => setDialog(null)}>Close</button></>}>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            <Row icon={Calendar} label="When" note={a.mode}>{`${dayOf(a.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ${formatClock(a.start)}`}</Row>
+            <Row icon={Info} label="Session" note={a.therapist ? `with ${a.therapist}` : undefined}>{a.service}</Row>
+            <Row icon={MapPin} label="Where">{a.branch}</Row>
+          </ul>
+          <p className={`ph-msg ${message(a).tone}`}><span>{message(a).text}</span></p>
+        </Dialog>
       )}
-
-      {/* Therapy Modal */}
-      {selectedTherapy && (
-        <div className="modal-overlay" onClick={() => setSelectedTherapy(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{therapyCategories[selectedTherapy].title}</h2>
-              <button
-                className="modal-close"
-                onClick={() => setSelectedTherapy(null)}
-              >
-                <XIcon />
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <section className="modal-section">
-                <h3>Today's Exercises</h3>
-                <ul className="exercise-list">
-                  {therapyCategories[selectedTherapy].exercises.map((exercise, index) => (
-                    <li key={index} className="exercise-item">
-                      <span className="exercise-bullet">•</span>
-                      {exercise}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              <section className="modal-section">
-                <h3>Milestones Achieved</h3>
-                <ul className="milestone-list">
-                  {therapyCategories[selectedTherapy].milestones.map((milestone, index) => (
-                    <li key={index} className="milestone-item">
-                      <span className="milestone-check">✓</span>
-                      {milestone}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              <button
-                className="modal-action-btn"
-                onClick={() => {
-                  setSelectedTherapy(null)
-                  navigate(`/therapy/${selectedTherapy}`)
-                }}
-              >
-                View Full {therapyCategories[selectedTherapy].title} Plan
-              </button>
-            </div>
-          </div>
-        </div>
+      {dialog === 'cancel' && a && (
+        <Dialog title="Cancel this request?" onClose={() => setDialog(null)} locked={busy} footer={<><button type="button" className="pf-btn" onClick={() => setDialog(null)} disabled={busy}>Keep it</button><button type="button" className="pf-btn primary" onClick={cancel} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel request'}</button></>}>
+          <p className="pf-muted">Your time on {dayOf(a.date, { weekday: 'long', month: 'short', day: 'numeric' })} is released. If you already sent the payment, the clinic is told so it can check and refund it.</p>
+        </Dialog>
       )}
+      {dialog === 'upload' && a && <Upload booking={{ id: a.id, method: a.method }} onClose={() => setDialog(null)} onSent={() => { setDialog(null); setToast('New receipt sent.'); load(true) }} />}
     </div>
   )
 }

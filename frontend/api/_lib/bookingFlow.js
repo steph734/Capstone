@@ -1,7 +1,7 @@
 // Server side of the booking approval flow (see bookingFlowRules.js for the stages).
 // Every change is a conditional update, so doing it twice never changes timestamps or sends a second notice.
 import { ObjectId } from 'mongodb'
-import { activeSlotFilter, slotKey, extendSlotLock, expireStaleHolds, dateKeyOf } from './bookingCore.js'
+import { activeSlotFilter, slotKey, extendSlotLock, releaseSlotLock, markAvailability, expireStaleHolds, dateKeyOf } from './bookingCore.js'
 import { reviewQr } from './paymentAttempts.js'
 import { audit as paymentAudit, submitProof } from './paymentProof.js'
 import { notifyPatient, notifyOwners, notifyTherapist, notifyGuardianInApp, sessionWhen } from './paymentNotifications.js'
@@ -157,6 +157,27 @@ export async function guardianResubmit(db, user, appointmentId, { reference, fil
   const out = await submitProof(db, attempt, a, { reference, file, key, now }) // same size / type / reference checks as the first upload
   if (!out.replay) await notifyOwners(db, a, { changed: true })
   return { already: Boolean(out.replay), stage: 'awaiting_payment_check' }
+}
+
+// The guardian takes back a request whose payment has not been checked yet. If money was sent, the Owner is told.
+export async function guardianCancel(db, user, appointmentId, now = new Date()) {
+  const a = await appointmentById(db, appointmentId)
+  if (!owns(a, user)) throw new ReviewError(403, 'NOT_ALLOWED', 'This booking is not yours.')
+  if (a.status === 'Cancelled') return { already: true, stage: 'cancelled' }
+  if (stageOf(a) !== 'awaiting_payment_check') throw new ReviewError(409, 'ALREADY_DECIDED', 'This request can no longer be cancelled here. Message your therapist or the clinic.')
+  const claim = await db.collection('appointments').updateOne({ _id: a._id, status: 'Pending', payment_state: 'pending_verification' }, { $set: {
+    status: 'Cancelled', cancelled_reason: 'Cancelled by the guardian', payment_state: 'cancelled', review_state: null, hold_expires_at: null, updated_at: now,
+  } })
+  if (!claim.matchedCount) throw new ReviewError(409, 'ALREADY_DECIDED', 'This payment was just checked. Refresh the page.')
+  if (a.employee_id) await releaseSlotLock(db, slotKey(a.employee_id, a.session_date, a.start_time), a._id).catch(() => {})
+  await markAvailability(db, a, false)
+  const attempt = await latestAttempt(db, a._id)
+  if (attempt && attempt.status === 'pending_verification') {
+    await db.collection('payment_attempts').updateOne({ _id: attempt._id, status: 'pending_verification' }, { $set: { status: 'expired', failure_code: 'payment_not_received', updated_at: now } })
+    await paymentAudit(db, attempt, 'cancelled_by_guardian', user.email)
+  }
+  await notifyOwners(db, a, { title: 'Booking request cancelled', body: `${a.patient_name || 'A patient'}'s request for ${sessionWhen(a)} was cancelled before the payment check. If the payment arrived, please refund it.` }).catch((e) => console.error('owner notice failed:', e.message))
+  return { already: false, stage: 'cancelled', appointment: a }
 }
 
 /* ───────── Therapist ───────── */

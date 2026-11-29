@@ -8,6 +8,7 @@ import crypto from 'crypto'
 
 import { NOT_A_REAL_BOOKING } from './pricing.js'
 import { notifyPatient } from './paymentNotifications.js'
+import { insideWeeklyHours } from './weeklyHours.js'
 
 const { ObjectId } = mongoose.Types
 
@@ -208,6 +209,14 @@ export async function extendSlotLock(db, key, appointmentId, ttlMs, now = new Da
 export async function releaseSlotLock(db, key, appointmentId) {
   await db.collection('slot_holds').updateOne({ _id: key, appointment_id: appointmentId }, { $set: { released: true, updated_at: new Date() } })
 }
+
+// Is this time outside the therapist's weekly hours (set on their profile)?
+export async function outsideWeeklyHours(db, employeeId, sessionDate, start, end = null) {
+  if (!employeeId || !start) return false
+  const e = await db.collection('employees').findOne({ _id: employeeId }, { projection: { availability: 1 } })
+  return !insideWeeklyHours(e?.availability, sessionDate, start, end)
+}
+export const OUTSIDE_HOURS = { error: 'This time is outside the therapist’s weekly hours. Please pick another time.', code: 'OUTSIDE_HOURS' }
 
 // The therapist's own "available slots" list: mark a slot booked / free again (best-effort, as before).
 export async function markAvailability(db, appointment, booked) {

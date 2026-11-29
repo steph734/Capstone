@@ -1,249 +1,147 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { BookOpen, Calendar, Lock, Mail, Pencil, Phone, Stethoscope, User, Users } from 'lucide-react'
 import PatientSidebar from '../components/PatientSidebar'
-import { logActivity } from '../utils/auditLog'
-import { loadMyProfile, saveMyProfile, photoToAvatar, readLocalProfile } from '../utils/myProfile'
-import './therapist/TherapistProfilePage.css'
+import SyncStatus from '../offline/SyncStatus'
+import NotificationBell from '../components/NotificationBell'
+import { Chip, Counter, Dialog, EditModal, Field, Hero, PasswordModal, ProfileFrame, Row, SecurityCard, longDate, useProfile } from '../components/profile/shared'
+import { initialsOf } from '../utils/initialsAvatar'
+import { authFetch } from '../utils/session'
+import { ABOUT_MAX } from '../../api/_lib/profileRules'
 import './PageWithSidebar.css'
 import './admin/AdminPages.css'
 
-const DEFAULT_PROFILE = {
-  name: 'Alvrin',
-  title: 'Patient – Occupational Therapy',
-  diagnosis: 'Anxiety Disorder',
-  dateOfBirth: 'March 12, 2012',
-  guardian: 'Self / Parent',
-  email: 'patient@gmail.com',
-  phone: '+63 912 000 0001',
-  school: 'Makati Science High School',
-  therapist: 'Dr. Sarah Reyes',
-  joined: 'September 1, 2025',
-  bio: '',
-  avatar: 'https://i.pravatar.cc/150?img=33',
-}
+const THERAPY = { occupational: 'Occupational Therapy', speech: 'Speech Therapy', physical: 'Physical Therapy', cognitive: 'Cognitive Therapy', behavioral: 'Behavioral Therapy' }
+const dayLabel = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : 'None booked')
 
-const AVATAR_OPTIONS = [
-  'https://i.pravatar.cc/150?img=33',
-  'https://i.pravatar.cc/150?img=12',
-  'https://i.pravatar.cc/150?img=15',
-  'https://i.pravatar.cc/150?img=8',
-]
-
-// This account's own details: what it saved before (this browser's copy of it), otherwise what the account itself
-// says (name, email, photo). Never another account's profile.
-function baseProfile(user) {
-  const own = readLocalProfile(user?.email) || {}
-  const photo = user?.avatar && user.avatar !== '/therapy-pro-logo.png' ? user.avatar : ''
-  return { ...DEFAULT_PROFILE, name: user?.name || DEFAULT_PROFILE.name, email: user?.email || DEFAULT_PROFILE.email, ...(photo ? { avatar: photo } : {}), ...own }
-}
-
-function EditIcon() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
-}
-function SaveIcon() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>
-}
-function CameraIcon() {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 15.2c1.77 0 3.2-1.43 3.2-3.2S13.77 8.8 12 8.8 8.8 10.23 8.8 12s1.43 3.2 3.2 3.2zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
-}
-
-function Field({ icon, label, value, editing, field, draft, onChange }) {
+function AboutModal({ about, onClose, onSaved }) {
+  const [text, setText] = useState(about)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const save = async () => {
+    if (text.trim().length > ABOUT_MAX) return setError(`Keep this to ${ABOUT_MAX} characters.`)
+    setBusy(true)
+    try { await authFetch('/api/profile', { method: 'PATCH', body: { about: text } }); return onSaved() } catch (e) { setError(e.fields?.about || e.message); return setBusy(false) }
+  }
   return (
-    <div className="trp-field-row">
-      <div className="trp-field-icon">{icon}</div>
-      <div className="trp-field-body">
-        <span className="trp-field-lbl">{label}</span>
-        {editing
-          ? <input className="trp-field-input" value={draft[field]} onChange={e => onChange(field, e.target.value)} />
-          : <span className="trp-field-val">{value}</span>}
-      </div>
-    </div>
+    <Dialog title="About me" onClose={onClose} locked={busy} footer={(
+      <>
+        <p className="pf-hint">Your therapist can see these changes.</p>
+        <button type="button" className="pf-btn" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="pf-btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save note'}</button>
+      </>
+    )}>
+      <Field id="pf-note" label="A short note about yourself" area rows={5} value={text} onChange={(e) => { setText(e.target.value); setError('') }} error={error} />
+      <Counter value={text} max={ABOUT_MAX} />
+    </Dialog>
+  )
+}
+
+function PatientEdit({ profile, ...props }) {
+  const r = profile.patient
+  const extra = { about: profile.about || '', ...(r ? { date_of_birth: r.birthDate || '', school: r.school || '' } : {}) }
+  return (
+    <EditModal profile={profile} extra={extra} footnote="Your therapist can see these changes." {...props}>
+      {({ form, set, errors }) => (
+        <>
+          {r && (
+            <div className="pf-two">
+              <Field id="pf-dob" label="Date of birth" type="date" min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={form.date_of_birth} onChange={set('date_of_birth')} error={errors.date_of_birth} hint={r.isSelf ? undefined : `For the patient ${r.recordName}`} />
+              <Field id="pf-school" label="School" value={form.school} onChange={set('school')} error={errors.school} maxLength={120} />
+            </div>
+          )}
+          <Field id="pf-about" label="About me" area rows={4} value={form.about} onChange={set('about')} error={errors.about} />
+          <Counter value={form.about} max={ABOUT_MAX} />
+          <p className="pf-info"><Lock size={15} aria-hidden="true" /> Diagnosis, therapist and guardian details are set by your clinic. Ask your therapist if something needs to change.</p>
+        </>
+      )}
+    </EditModal>
   )
 }
 
 export default function PatientProfilePage({ user, onLogout, betaTier, onUpdateUser }) {
+  const navigate = useNavigate()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [profile, setProfile] = useState(() => baseProfile(user))
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(profile)
-  const [toast, setToast] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState('')
-  const fileRef = useRef(null)
-
-  useEffect(() => { if (editing) { setDraft(profile); setSaveError('') } }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The saved profile comes from the server, so it is the same after a reload, a logout and on another device.
-  useEffect(() => {
-    let cancelled = false
-    loadMyProfile(user?.email).then((saved) => { if (!cancelled && saved && !editing) setProfile({ ...baseProfile(user), ...saved }) })
-    return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.email])
-
-  const handleSave = async () => {
-    if (!String(draft.name || '').trim()) { setSaveError('Please enter your name.'); return }
-    setSaving(true); setSaveError('')
-    let saved
-    try {
-      saved = await saveMyProfile(user?.email, { ...draft, name: draft.name.trim() })
-    } catch (err) {
-      setSaving(false)
-      setSaveError(err.fields ? Object.values(err.fields)[0] : err.message || 'Could not save your profile. Please try again.')
-      return
-    }
-    setSaving(false)
-    const next = { ...draft, ...saved }
-    setProfile(next)
-    // The sidebar and every other page read the signed-in user, so the new name and photo show up everywhere at once.
-    onUpdateUser?.({ name: next.name, avatar: next.avatar })
-    setEditing(false)
-    setToast('Profile saved successfully!')
-    setTimeout(() => setToast(''), 2800)
-    logActivity({
-      role: 'Patient',
-      user: user?.name || draft.name,
-      email: user?.email || draft.email,
-      actionIcon: '👤',
-      action: 'Profile',
-      description: `Updated profile information for ${draft.name}`,
-      entity: `Patient · ${draft.name}`,
-      status: 'Success',
-    })
-  }
-
-  const set = (field, val) => setDraft(prev => ({ ...prev, [field]: val }))
-  const cycleAvatar = () => {
-    const idx = AVATAR_OPTIONS.indexOf(draft.avatar)
-    set('avatar', AVATAR_OPTIONS[(idx + 1) % AVATAR_OPTIONS.length])
-  }
-  const pickPhoto = async (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try { set('avatar', await photoToAvatar(file)); setSaveError('') } catch (err) { setSaveError(err.message) }
-  }
-
-  const iconProps = { editing, draft, onChange: set }
+  const state = useProfile(onUpdateUser)
+  const { profile: p, load, setToast } = state
+  const [dialog, setDialog] = useState(null)
+  const r = p?.patient
+  const done = (message) => { setDialog(null); setToast(message); load() }
+  // An adult with no guardian on file has no guardian card.
+  const showGuardian = r && (r.guardian || r.age === null || r.age < 18)
 
   return (
     <div className="page-with-sidebar admin-page-shell">
-      <PatientSidebar
-        user={user}
-        onLogout={onLogout}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        betaTier={betaTier}
-        profilePath="/patient/profile"
-      />
-
+      <PatientSidebar user={user} onLogout={onLogout} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} betaTier={betaTier} profilePath="/patient/profile" />
       <main className="page-content admin-page-content">
         <button className="mobile-menu-toggle" onClick={() => setSidebarOpen(true)} aria-label="Open menu">☰</button>
-
         <div className="page-header admin-page-header">
-          <div>
-            <h1>My Profile</h1>
-            <p>View and update your personal information</p>
-          </div>
+          <div><h1>My Profile</h1><p>View and update your personal information</p></div>
+          <div className="pf-chips-row"><SyncStatus /><NotificationBell email={user?.email} /><span className="pf-role">Patient</span></div>
         </div>
-
         <div className="content-container admin-content-container">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-
-            {/* Header */}
-            <div className="trp-header">
-              <h1 className="trp-title">My Profile</h1>
-              <div className="trp-header-actions">
-                {editing ? (
-                  <>
-                    <button className="trp-cancel-btn" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
-                    <button className="trp-save-btn" onClick={handleSave} disabled={saving}><SaveIcon /> {saving ? 'Saving…' : 'Save Changes'}</button>
-                  </>
-                ) : (
-                  <button className="trp-edit-btn" onClick={() => setEditing(true)}><EditIcon /> Edit Profile</button>
-                )}
-              </div>
-            </div>
-
-            {/* Hero */}
-            <div className="trp-hero">
-              <div className="trp-avatar-wrap">
-                <img className="trp-avatar" src={editing ? draft.avatar : profile.avatar} alt={profile.name} />
-                {editing && <button className="trp-avatar-edit-btn" onClick={() => fileRef.current?.click()} aria-label="Upload a photo" title="Upload a photo"><CameraIcon /></button>}
-                <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={pickPhoto} style={{ display: 'none' }} />
-                {editing && <button type="button" onClick={cycleAvatar} style={{ marginTop: 8, background: 'none', border: 'none', color: 'inherit', textDecoration: 'underline', fontSize: 12, cursor: 'pointer' }}>Use a sample photo</button>}
-              </div>
-              <div className="trp-hero-body">
-                {editing
-                  ? <input className="trp-name-field" value={draft.name} onChange={e => set('name', e.target.value)} />
-                  : <h2 className="trp-hero-name">{profile.name}</h2>}
-                <p className="trp-hero-title">{profile.title}</p>
-                <div className="trp-hero-badges">
-                  <span className="trp-badge trp-badge-teal">{profile.diagnosis}</span>
-                  <span className="trp-badge trp-badge-green">Active Patient</span>
-                </div>
-                <div className="trp-hero-stats">
-                  <div className="trp-hero-stat"><span className="trp-hero-stat-num">36</span><span className="trp-hero-stat-lbl">Sessions Done</span></div>
-                  <div className="trp-hero-stat"><span className="trp-hero-stat-num">85%</span><span className="trp-hero-stat-lbl">Progress</span></div>
-                  <div className="trp-hero-stat"><span className="trp-hero-stat-num">Jul 10</span><span className="trp-hero-stat-lbl">Next Session</span></div>
-                </div>
-              </div>
-            </div>
-
-            {/* Stats strip */}
-            <div className="trp-stats-strip">
-              {[
-                { icon: '🗓️', num: '36', lbl: 'Sessions Done', cls: 'trp-stat-teal' },
-                { icon: '✅', num: '128', lbl: 'Exercises Done', cls: 'trp-stat-blue' },
-                { icon: '📈', num: '85%', lbl: 'Progress Score', cls: 'trp-stat-purple' },
-                { icon: '⭐', num: '4.9', lbl: 'Therapist Rating', cls: 'trp-stat-amber' },
-              ].map(s => (
-                <div key={s.lbl} className="trp-stat-card">
-                  <div className={`trp-stat-icon ${s.cls}`} style={{ fontSize: '20px' }}>{s.icon}</div>
-                  <span className="trp-stat-num">{s.num}</span>
-                  <span className="trp-stat-lbl">{s.lbl}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Grid */}
-            <div className="trp-grid">
-              <div className="trp-card">
-                <h3 className="trp-card-title">Personal Information</h3>
-                <div className="trp-field-list">
-                  <Field label="Full Name" value={profile.name} field="name" icon="👤" {...iconProps} />
-                  <Field label="Email Address" value={profile.email} field="email" icon="✉️" {...iconProps} />
-                  <Field label="Phone Number" value={profile.phone} field="phone" icon="📞" {...iconProps} />
-                  <Field label="Date of Birth" value={profile.dateOfBirth} field="dateOfBirth" icon="🎂" {...iconProps} />
-                  <Field label="School / Institution" value={profile.school} field="school" icon="🏫" {...iconProps} />
-                  <Field label="Guardian" value={profile.guardian} field="guardian" icon="👨‍👩‍👦" {...iconProps} />
-                </div>
-              </div>
-
-              <div className="trp-card">
-                <h3 className="trp-card-title">Medical Information</h3>
-                <div className="trp-field-list">
-                  <Field label="Diagnosis" value={profile.diagnosis} field="diagnosis" icon="🩺" {...iconProps} />
-                  <Field label="Assigned Therapist" value={profile.therapist} field="therapist" icon="👩‍⚕️" {...iconProps} />
-                  <Field label="Member Since" value={profile.joined} field="joined" icon="📅" {...iconProps} />
-                  <div className="trp-field-row" style={{ alignItems: 'flex-start', paddingTop: '14px' }}>
-                    <div className="trp-field-icon" style={{ marginTop: '2px' }}>📝</div>
-                    <div className="trp-field-body">
-                      <span className="trp-field-lbl">About Me</span>
-                      {editing
-                        ? <textarea className="trp-bio-field" value={draft.bio} onChange={e => set('bio', e.target.value)} rows={5} />
-                        : <p className="trp-bio-text">{profile.bio || 'Add a short note about yourself.'}</p>}
-                    </div>
+          <ProfileFrame state={state}>
+            {() => (
+              <>
+                <Hero profile={p} onEdit={() => setDialog('edit')}
+                  subtitle={`Patient${r?.therapy ? ` · ${THERAPY[r.therapy]}` : ''}`}
+                  chips={() => <>{r?.diagnosis && <Chip>{r.diagnosis}</Chip>}{r && <Chip tone={r.active ? 'ok' : 'warn'}>{r.active ? 'Active patient' : 'Inactive patient'}</Chip>}</>}
+                  stats={[['Sessions done', p.stats.sessionsDone], ['Exercises done', p.stats.exercisesDone], ['Progress', p.stats.progress === null ? '—' : `${p.stats.progress}%`], ['Next session', dayLabel(p.stats.nextSession)]]} />
+                {!r && <p className="pf-card pf-error">No patient record is linked to your account yet. It is created with your first booking.</p>}
+                {r && !r.isSelf && <p className="pf-info">The medical, school and guardian details below belong to the patient record of {r.recordName}.</p>}
+                <div className="pf-grid">
+                  <div className="pf-col">
+                    <section className="pf-card" aria-label="Personal information">
+                      <h2>Personal information</h2>
+                      <ul>
+                        <Row icon={User} label="Full name">{p.name}</Row>
+                        <Row icon={Mail} label="Email address">{p.email}</Row>
+                        <Row icon={Phone} label="Phone number">{p.phone}</Row>
+                        <Row icon={Calendar} label="Date of birth" note={r?.age !== null && r?.age !== undefined ? `Age ${r.age}` : undefined}>{longDate(r?.birthDate && `${r.birthDate}T00:00:00Z`, 'UTC')}</Row>
+                        <Row icon={BookOpen} label="School">{r?.school}</Row>
+                      </ul>
+                    </section>
+                    <section className="pf-card" aria-label="About me">
+                      <div className="pf-card-head"><h2>About me</h2><button type="button" className="pf-btn sm" onClick={() => setDialog('about')}><Pencil size={14} aria-hidden="true" /> {p.about ? 'Edit' : 'Add note'}</button></div>
+                      <p className="pf-muted">{p.about || 'Add a short note about yourself, like what you enjoy or how you like to be helped in sessions.'}</p>
+                    </section>
+                  </div>
+                  <div className="pf-col">
+                    {r && (
+                      <section className="pf-card" aria-label="Medical information">
+                        <h2>Medical information</h2>
+                        <ul>
+                          <Row icon={Stethoscope} label="Diagnosis" action={<span className="pf-lock"><Lock size={13} aria-hidden="true" /> Set by therapist</span>}>{r.diagnosis}</Row>
+                          <Row icon={Users} label="Assigned therapist" note={r.therapist?.specialization}
+                            action={r.therapist ? <button type="button" className="pf-btn sm" onClick={() => navigate(`/messages?with=${r.therapist.id}`)}><Mail size={15} aria-hidden="true" /> Message</button> : null}>{r.therapist?.name || 'Not assigned yet'}</Row>
+                          <Row icon={Calendar} label="Member since">{longDate(r.memberSince)}</Row>
+                        </ul>
+                      </section>
+                    )}
+                    {showGuardian && (
+                      <section className="pf-card" aria-label="Guardian">
+                        <h2>Guardian</h2>
+                        {r.guardian ? (
+                          <div className="pf-boss">
+                            <span className="pf-boss-face" aria-hidden="true">{initialsOf(r.guardian.name)}</span>
+                            <div><strong>{r.guardian.name}</strong><em>{[r.guardian.relationship, r.guardian.phone].filter(Boolean).join(' · ')}</em></div>
+                            <Chip>Primary guardian</Chip>
+                          </div>
+                        ) : <p className="pf-muted">No guardian is on file.</p>}
+                        <p className="pf-note">Your guardian receives appointment and payment updates. Ask the clinic to change guardian details.</p>
+                      </section>
+                    )}
+                    <SecurityCard profile={p} onPassword={() => setDialog('password')} />
                   </div>
                 </div>
-              </div>
-            </div>
-
-          </div>
+              </>
+            )}
+          </ProfileFrame>
         </div>
       </main>
-
-      {saveError && editing && <div className="trp-toast" role="alert" style={{ background: '#b4233c' }}>{saveError}</div>}
-      {toast && <div className="trp-toast">{toast}</div>}
+      {dialog === 'edit' && p && <PatientEdit profile={p} onClose={() => setDialog(null)} onPartialSave={load} onSaved={done} />}
+      {dialog === 'about' && p && <AboutModal about={p.about || ''} onClose={() => setDialog(null)} onSaved={() => done('Note saved.')} />}
+      {dialog === 'password' && p && <PasswordModal email={p.email} onClose={() => setDialog(null)} onDone={() => done('Password changed.')} />}
     </div>
   )
 }

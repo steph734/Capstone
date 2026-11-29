@@ -1,5 +1,7 @@
 import mongoose from 'mongoose'
 import { getDb } from '../mongo.js'
+import { hasWeeklyHours, insideWeeklyHours, dayOfDate } from '../weeklyHours.js'
+import { AVAILABILITY_SLOTS } from '../../../src/utils/availabilitySlots.js'
 
 // GET /api/appointments/therapist-slots?employeeId=...&date=YYYY-MM-DD -> the
 // same-day time slots that therapist confirmed after clocking in (see
@@ -32,7 +34,18 @@ export default async function handler(req, res) {
     })
     // `slots` is an array of { start, end, status, appointment } — the
     // booking page treats an entry as open only while status is 'available'.
-    return res.status(200).json({ date, slots: record ? record.slots : null })
+    // The therapist's weekly hours narrow whatever is offered.
+    const hours = (await db.collection('employees').findOne({ _id: new mongoose.Types.ObjectId(employeeId) }, { projection: { availability: 1 } }))?.availability
+    let slots = record ? record.slots : null
+    if (hasWeeklyHours(hours)) {
+      const day = new Date(`${date}T00:00:00Z`)
+      const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
+      const inside = (s) => s.status === 'booked' || insideWeeklyHours(hours, day, s.start, s.end)
+      if (slots) slots = slots.filter(inside)
+      else if (hours.find((d) => d.day === dayOfDate(day))?.off !== false) slots = []
+      else if (date === today) slots = AVAILABILITY_SLOTS.map((s) => ({ start: s.start, end: s.end, status: 'available' })).filter(inside)
+    }
+    return res.status(200).json({ date, slots })
   } catch (err) {
     console.error('appointments/therapist-slots error:', err)
     return res.status(500).json({ error: err.message || 'Could not load availability.' })

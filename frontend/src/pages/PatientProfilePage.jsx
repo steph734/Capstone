@@ -71,7 +71,7 @@ export default function PatientProfilePage({ user, onLogout, betaTier, onUpdateU
   const showGuardian = r && (r.guardian || r.age === null || r.age < 18)
 
   return (
-    <div className="page-with-sidebar admin-page-shell">
+    <div className="page-with-sidebar admin-page-shell pf-page">
       <PatientSidebar user={user} onLogout={onLogout} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} betaTier={betaTier} profilePath="/patient/profile" />
       <main className="page-content admin-page-content">
         <button className="mobile-menu-toggle" onClick={() => setSidebarOpen(true)} aria-label="Open menu">☰</button>
@@ -79,7 +79,7 @@ export default function PatientProfilePage({ user, onLogout, betaTier, onUpdateU
           <div><h1>My Profile</h1><p>View and update your personal information</p></div>
           <div className="pf-chips-row"><SyncStatus /><NotificationBell email={user?.email} /><span className="pf-role">Patient</span></div>
         </div>
-        <div className="content-container admin-content-container">
+        <div className="admin-content-container">
           <ProfileFrame state={state}>
             {() => (
               <>

@@ -1,7 +1,8 @@
 // Everything on the Patient's Home page, from one request. Read only.
 // The patient record is chosen from the session (patientRecord.js); every query below is limited to it.
-import { activeRecord } from './patientRecord.js'
-import { assignedTherapist, therapyPlan, therapyKey, startsAt } from './profileClinical.js'
+import { accountRecords, activeRecord } from './patientRecord.js'
+import { onboardingFor } from './patientOnboarding.js'
+import { assignedTherapist, therapyKey, startsAt } from './profileClinical.js'
 import { manilaDay } from './ownerDashboard.js'
 import { stageOf } from './bookingFlowRules.js'
 import { decryptField } from './soapCrypto.js'
@@ -19,6 +20,28 @@ export function greetingFor(now = new Date()) {
   const hour = new Date(now.getTime() + 8 * 3600000).getUTCHours()
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 }
+const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+// What the therapist sent home: the active home practice plan, else open exercise assignments. Patients cannot create either.
+async function homeTherapy(db, patient, plan) {
+  if (plan?.games?.length) {
+    const games = await db.collection('games').find({ _id: { $in: plan.games.map((g) => g.game_id) }, status: { $ne: 'draft' } }, { projection: { name: 1 } }).toArray()
+    const days = (plan.days || []).length === 7 ? 'Every day' : [...(plan.days || [])].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEK[d]).join(', ')
+    return [...plan.games].sort((a, b) => a.order - b.order).map((g) => games.find((x) => String(x._id) === String(g.game_id))).filter(Boolean).map((g) => ({ name: g.name, due: days, game: g.name }))
+  }
+  const open = await db.collection('exercise_assignments').find({ patient_id: patient._id, status: 'Assigned', is_archived: { $ne: true } }).sort({ due_date: 1 }).limit(5).toArray()
+  return open.map((e) => ({ name: e.exercise_name, due: e.due_date ? `Due ${new Date(`${e.due_date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })}` : '', game: e.exercise_name }))
+}
+
+// The therapy plan tiles: only an ACTIVE plan counts (an assignment's therapy types, or a running home practice plan).
+export async function activeTherapyKeys(db, patient, plan) {
+  const links = await db.collection('patient_assign').find({ patient_id: patient._id, status: 'active' }).toArray()
+  const keys = links.flatMap((l) => l.therapy_types || []).map(therapyKey).filter(Boolean)
+  if (keys.length) return [...new Set(keys)]
+  const by = plan?.therapist_id ? await db.collection('employees').findOne({ _id: plan.therapist_id }, { projection: { position: 1, specialty: 1 } }) : null
+  const key = therapyKey(by?.position) || therapyKey(by?.specialty)
+  return key ? [key] : []
+}
+
 // Consecutive days with a finished game, ending today (or yesterday when nothing is played yet today).
 export function streakOf(dates, now = new Date()) {
   const played = new Set(dates.map((d) => manilaDay(d)))
@@ -99,10 +122,13 @@ export function clinicHoursToday(hours, now = new Date()) {
 }
 
 export async function buildPatientHome(db, user, { now = new Date(), ip = null } = {}) {
-  const patient = await activeRecord(db, user)
+  const records = await accountRecords(db, user)
+  const patient = await activeRecord(db, user, records)
+  const onboarding = await onboardingFor(db, user, { now, records })
   const unread = await db.collection('notifications').countDocuments({ recipient_email: String(user.email || '').toLowerCase(), read: false })
-  const base = { greeting: greetingFor(now), firstName: firstName(user.full_name), date: manilaDay(now), unread }
-  if (!patient) return { ...base, hasRecord: false, branch: null, level: null, stats: null, appointment: null, notes: [], practice: null, therapyPlan: [] }
+  const base = { greeting: greetingFor(now), firstName: firstName(user.full_name), date: manilaDay(now), unread, onboarding }
+  // A brand new patient has no record yet: Level 1 with 0 XP, and every box is empty.
+  if (!patient) return { ...base, hasRecord: false, branch: null, level: { level: 1, xp: 0, max: xpForNext(1), toNext: xpForNext(1) }, stats: null, appointment: null, notes: [], practice: null, therapyPlan: [], therapistName: null, homeTherapy: [] }
 
   const [therapist, pao, plays, appts] = await Promise.all([
     assignedTherapist(db, patient),
@@ -150,7 +176,9 @@ export async function buildPatientHome(db, user, { now = new Date(), ip = null }
     notes: await therapistNotes(db, user, patient, plan, weekly, ip),
     practice,
     branch: b ? { name: b.branch_name, address: b.address || '', phone: b.contact_number || '', hours: clinicHoursToday(b.hours, now) } : null,
-    therapyPlan: therapyPlan(therapist),
+    therapyPlan: await activeTherapyKeys(db, patient, plan),
+    therapistName: therapist?.name || appointment?.therapist || null,
+    homeTherapy: await homeTherapy(db, patient, plan),
   }
 }
 

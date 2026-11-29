@@ -86,7 +86,7 @@ export default function TherapistProfilePage({ user, onLogout, menuItems, onUpda
   )
 
   return (
-    <TherapistPageShell user={user} onLogout={onLogout} title="My Profile" subtitle="View and manage your professional profile" menuItems={menuItems} headerRight={header}>
+    <TherapistPageShell user={user} onLogout={onLogout} title="My Profile" subtitle="View and manage your professional profile" menuItems={menuItems} headerRight={header} bare>
       <ProfileFrame state={state}>
         {() => (
           <>

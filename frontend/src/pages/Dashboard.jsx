@@ -1,7 +1,8 @@
 // Patient Home (/dashboard). Everything comes from GET /api/patient/home for the signed-in patient.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Accessibility, Bell, Brain, Calendar, Check, Clock, Gamepad2, Hand, Info, MapPin, Mic, Navigation, NotebookPen, Phone, Play, Upload as UploadIcon } from 'lucide-react'
+import { Accessibility, Bell, Brain, Calendar, Check, Clock, FileText, Gamepad2, Hand, Info, MapPin, Mic, Navigation, NotebookPen, Phone, Play, Upload as UploadIcon } from 'lucide-react'
+import GettingStarted, { Cheer, HomeTherapy } from './patient/GettingStarted'
 import PatientSidebar from '../components/PatientSidebar'
 import SyncStatus from '../offline/SyncStatus'
 import useClinicPlan from '../hooks/useClinicPlan'
@@ -38,15 +39,15 @@ function message(a) {
   return { tone: 'ok', icon: Check, text: a.verified ? `Payment verified by the clinic.${a.receipt ? ` Receipt ${a.receipt}.` : ''}` : 'Your therapist confirmed this session. Payment is due at the clinic.' }
 }
 
-export function AppointmentCard({ a, onDetails, onCancel, onUpload, onCalendar }) {
+export function AppointmentCard({ a, firstVisit, onDetails, onCancel, onUpload, onCalendar }) {
   const navigate = useNavigate()
   if (!a) {
     return (
       <section className="pf-card ph-appt" aria-label="Upcoming appointment">
         <h2>Upcoming appointment</h2>
-        <div className="ph-empty">
+        <div className={`ph-empty${firstVisit ? ' stacked' : ''}`}>
           <img src="/pao-plush.png" alt="" />
-          <div><h3>No session booked yet</h3><p>Pick a day and time with your therapist. Your slot is held for 24 hours while the clinic checks your payment.</p></div>
+          <div><h3>No session booked yet</h3><p>{firstVisit ? 'Pick a day and time.' : 'Pick a day and time with your therapist.'} Your slot is held for 24 hours while the clinic checks your payment.</p></div>
           <button type="button" className="pf-btn primary" onClick={() => navigate('/appointments')}>Book a session</button>
         </div>
       </section>
@@ -153,6 +154,8 @@ export default function Dashboard({ onLogout, user, betaTier }) {
   const [toast, setToast] = useState('')
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [cheer, setCheer] = useState(null) // XP just awarded for finishing Getting started
+  const claiming = useRef(false)
 
   const load = useCallback(async (fresh = false) => {
     setError('')
@@ -161,6 +164,19 @@ export default function Dashboard({ onLogout, user, betaTier }) {
   useEffect(() => { load() }, [load])
   useEffect(() => { const again = () => load(); window.addEventListener('focus', again); return () => window.removeEventListener('focus', again) }, [load])
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 5000); return () => clearTimeout(t) }, [toast])
+
+  // All steps finished: the server checks them again and awards the XP once.
+  const onboarding = data?.onboarding
+  const allDone = Boolean(onboarding?.show && onboarding.done === onboarding.steps.length)
+  const firstVisit = Boolean(onboarding?.show && !allDone)
+  useEffect(() => {
+    if (!allDone || claiming.current) return
+    claiming.current = true
+    authFetch('/api/patient/onboarding/complete', { method: 'POST', body: {} })
+      .then((out) => { if (out.awarded) setCheer(out.awarded); return load(true) })
+      .catch((e) => console.warn('getting started:', e.message))
+      .finally(() => { claiming.current = false })
+  }, [allDone, load])
 
   const a = data?.appointment
   const cancel = async () => {
@@ -192,15 +208,18 @@ export default function Dashboard({ onLogout, user, betaTier }) {
           </div>
           <div className="pf-chips-row"><SyncStatus />{data && <Bellbox email={user?.email} count={data.unread} onRead={() => setData((d) => ({ ...d, unread: 0 }))} />}<span className="pf-role">Patient</span></div>
         </div>
-        <div className="content-container admin-content-container">
+        <div className="admin-content-container">
           <ProfileFrame state={state}>
             {(d) => (
-              <div className="ph">
+              <div className={`ph${firstVisit ? ' first' : ''}`}>
                 <section className="pf-card ph-welcome" aria-label="Welcome">
                   <div>
-                    <h2>Welcome back, {d.firstName}</h2>
-                    <p>{d.hasRecord ? welcomeLine(d, games) : 'Book your first session to get started.'}</p>
-                    {games && d.stats && (
+                    <h2>{firstVisit ? 'Welcome to TherapyPro' : 'Welcome back'}, {d.firstName}</h2>
+                    <p>{firstVisit ? `Let us get you started. ${d.onboarding.steps.length === 3 ? 'Three' : 'Two'} small steps and you are ready for your first session.` : welcomeLine(d, games)}</p>
+                    {firstVisit && (
+                      <div className="ph-bar ph-progress"><span role="progressbar" aria-valuemin={0} aria-valuemax={d.onboarding.steps.length} aria-valuenow={d.onboarding.done} aria-label="Getting started progress"><i style={{ width: `${(d.onboarding.done / d.onboarding.steps.length) * 100}%` }} /></span>{d.onboarding.done} of {d.onboarding.steps.length} steps</div>
+                    )}
+                    {!firstVisit && games && d.stats && (
                       <div className="ph-rings">
                         {d.stats.weekly && <Ring label="Weekly goals" value={`${d.stats.weekly.percent}% met`} percent={d.stats.weekly.percent} color="#234b3f" />}
                         <Ring label="Games this week" value={`${d.stats.gamesThisWeek} played`} percent={(d.stats.gamesThisWeek / 7) * 100} color="#6d4bea" />
@@ -218,8 +237,16 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                   )}
                 </section>
 
+                {firstVisit && <GettingStarted steps={d.onboarding.steps} />}
+
                 <div className="ph-cols">
-                  <AppointmentCard a={d.appointment} onDetails={() => setDialog('details')} onCancel={() => setDialog('cancel')} onUpload={() => setDialog('upload')} onCalendar={calendar} />
+                  <AppointmentCard firstVisit={firstVisit} a={d.appointment} onDetails={() => setDialog('details')} onCancel={() => setDialog('cancel')} onUpload={() => setDialog('upload')} onCalendar={calendar} />
+                  {!d.branch && (
+                    <section className="pf-card ph-clinic" aria-label="Your clinic">
+                      <h2>Your clinic</h2>
+                      <div className="ph-blank"><span className="pf-ico"><MapPin size={20} aria-hidden="true" /></span><strong>No clinic yet</strong><p>Your clinic appears here after you book a session.</p></div>
+                    </section>
+                  )}
                   {d.branch && (
                     <section className="pf-card ph-clinic" aria-label="Your clinic">
                       <h2>Your clinic</h2>
@@ -244,7 +271,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                   <div className="ph-right">
                     <section className="pf-card" aria-label="Notes from your therapist">
                       <div className="ph-head"><h2>Notes from your therapist</h2><button type="button" className="pf-btn sm" onClick={() => navigate('/notes')}>See all</button></div>
-                      {!d.notes.length && <p className="pf-muted">No notes have been shared with you yet.</p>}
+                      {!d.notes.length && <div className="ph-blank"><span className="pf-ico"><FileText size={20} aria-hidden="true" /></span><strong>No notes yet</strong><p>After your first session, {d.therapistName || 'your therapist'} will share progress notes and tips here.</p></div>}
                       {d.notes.map((n) => (
                         <article key={n.id} className="ph-note">
                           <span className="pf-ico"><NotebookPen size={18} aria-hidden="true" /></span>
@@ -257,7 +284,8 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                         </article>
                       ))}
                     </section>
-                    {games && d.practice && (
+                    {firstVisit && <HomeTherapy items={d.homeTherapy} therapist={d.therapistName} canPlay={games} />}
+                    {!firstVisit && games && d.practice && (
                       <section className="pf-card" aria-label="Today's practice">
                         <div className="ph-head"><h2>Today&apos;s practice</h2><Chip tone="xp">+{d.practice.xp} XP</Chip></div>
                         <div className="ph-practice">
@@ -289,6 +317,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
         </div>
       </main>
 
+      {cheer && <Cheer xp={cheer} onClose={() => setCheer(null)} />}
       {dialog === 'details' && a && (
         <Dialog title="Appointment details" onClose={() => setDialog(null)} footer={<><Link className="pf-btn" to="/appointments">Open Appointments</Link><button type="button" className="pf-btn primary" onClick={() => setDialog(null)}>Close</button></>}>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

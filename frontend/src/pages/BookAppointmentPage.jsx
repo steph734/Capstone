@@ -119,7 +119,7 @@ export default function BookAppointmentPage({ user }) {
   // calendar page before getting here — this page only displays them. If
   // they're missing (e.g. the URL was opened directly), bounce back there.
   const therapistObj  = location.state?.therapist || null
-  const sessionMode   = location.state?.sessionMode || 'in-person'
+  const sessionMode   = location.state?.sessionMode || SESSION_MODES[0].id
   const pickedTime    = location.state?.pickedTime || null
   const sessionModeObj = SESSION_MODES.find(m => m.id === sessionMode)
 

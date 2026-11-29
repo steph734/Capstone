@@ -331,6 +331,7 @@ app.all('/api/badges/create', badgesCreate)
 app.all('/api/badges/:id', badgesItem)
 app.all('/api/patient/progress', patientProgress)
 app.all('/api/patient/home', patientHomeRoutes.home) // Patient Home page
+app.all('/api/patient/onboarding/complete', patientHomeRoutes.onboardingComplete)
 app.all('/api/patient/appointments/:id/ics', patientHomeRoutes.ics)
 app.all('/api/therapist/gamified/overview', therapistGamifiedOverview)
 app.all('/api/therapist/gamified/patients/:patientId', therapistGamifiedPatient)

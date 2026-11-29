@@ -96,7 +96,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
 
   /* ── Therapist / session mode / time slot picked for the selected date ── */
   const [selectedTherapist, setSelectedTherapist] = useState(null)
-  const [sessionMode, setSessionMode]             = useState('in-person')
+  const [sessionMode, setSessionMode]             = useState(SESSION_MODES[0].id)
   const [pickedTime, setPickedTime]               = useState(null)
 
   /* Days booked in MongoDB for the month in view, for the chosen therapist (or anyone when none is chosen yet). Re-fetched when

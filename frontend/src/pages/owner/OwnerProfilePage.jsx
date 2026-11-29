@@ -55,7 +55,7 @@ export default function OwnerProfilePage({ user, onLogout, betaTier, onUpdateUse
   )
 
   return (
-    <OwnerPageShell user={user} onLogout={onLogout} betaTier={betaTier} title="My Profile" subtitle={`View and manage your ${owner ? 'clinic owner' : 'branch manager'} profile`}>
+    <OwnerPageShell bare user={user} onLogout={onLogout} betaTier={betaTier} title="My Profile" subtitle={`View and manage your ${owner ? 'clinic owner' : 'branch manager'} profile`}>
       <ProfileFrame state={state}>
         {() => (
           <>

@@ -37,6 +37,9 @@ const MODE_MAP = {
   'in-person': { session_mode: 'In-Person', session_type: null },
   cognitive: { session_mode: 'In-Person', session_type: 'Cognitive' },
   speech: { session_mode: 'In-Person', session_type: 'Speech' },
+  physical: { session_mode: 'In-Person', session_type: 'Physical' },
+  occupational: { session_mode: 'In-Person', session_type: 'Occupational' },
+  // No longer offered in the form; kept for a page that was already open during the change.
   behavioral: { session_mode: 'In-Person', session_type: 'Behavioral' },
 }
 

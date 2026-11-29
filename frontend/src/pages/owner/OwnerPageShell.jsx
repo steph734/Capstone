@@ -8,7 +8,7 @@ import BranchSwitcher from './BranchSwitcher'
 import '../PageWithSidebar.css'
 import '../admin/AdminPages.css'
 
-export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, children, menuItems, betaTier, beta, headerActions }) {
+export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, children, menuItems, betaTier, beta, headerActions, bare }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   // Default to the owner nav so a page that forgets to pass menuItems doesn't
   // fall back to the patient menu inside PatientSidebar.
@@ -54,7 +54,7 @@ export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, 
           </div>
         </div>
 
-        <div className="content-container admin-content-container">
+        <div className={bare ? 'admin-content-container' : 'content-container admin-content-container'}>
           {children}
         </div>
       </main>

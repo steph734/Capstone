@@ -201,7 +201,8 @@ export async function updatePatient(db, user, value, now) {
     if (Object.keys(set).length || Object.keys(unset).length) await db.collection('patients').updateOne({ _id: p._id }, { $set: { ...set, updated_at: now }, ...(Object.keys(unset).length ? { $unset: unset } : {}) })
     if (value.school === '') await db.collection('user_profiles').updateOne({ user_id: user._id }, { $unset: { 'profile.school': '' } })
   }
-  await saveAccount(db, user, value, now)
+  const shown = !('phone' in value) && !user.phone && p && isSelf(p, user) ? p.contact_number : ''
+  await saveAccount(db, user, shown ? { ...value, phone: shown } : value, now)
   if (phoneChanged) await notifyMinorGuardians(db, user, `The phone number on the account was changed to ${value.phone || '(removed)'}.`, now).catch((e) => console.error('guardian notice failed:', e.message))
 }
 

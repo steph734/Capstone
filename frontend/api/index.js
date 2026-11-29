@@ -177,6 +177,7 @@ import adminPlanSubscribers from './_lib/routes/admin-plan-subscribers.js'
 import adminBranches from './_lib/routes/admin-branches.js'
 import adminBranchItem from './_lib/routes/admin-branch-item.js'
 import adminBranchOwners from './_lib/routes/admin-branch-owners.js'
+import branchManagers, { managerInvite } from './_lib/routes/branch-managers.js'
 import paoProfile from './_lib/routes/pao-profile.js'
 import paoBadges from './_lib/routes/pao-badges.js'
 import paoWardrobe from './_lib/routes/pao-wardrobe.js'
@@ -498,6 +499,8 @@ app.all('/api/admin/plan-features', adminPlanFeatures)
 app.all('/api/admin/branch-owners', adminBranchOwners)
 app.all('/api/admin/branches/:id', adminBranchItem)
 app.all('/api/admin/branches', adminBranches)
+app.all('/api/branch-managers', branchManagers) // assign / invite / remove branch Managers (?action=)
+app.all('/api/manager-invite', managerInvite) // public: accept an emailed Manager invite
 
 // Pao progression (XP, levels, stats, badges, wardrobe unlocks).
 app.all('/api/pao', paoProfile)

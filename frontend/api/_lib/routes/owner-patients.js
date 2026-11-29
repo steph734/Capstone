@@ -1,5 +1,6 @@
 import { getMongo } from '../mongo.js'
 import { requireSession } from '../session.js'
+import { BRANCH_STAFF, branchScope, scopedDb } from '../branchScope.js'
 
 // GET /api/owner/patients -> every record in the `patients` collection, with
 // the therapist / branch / session figures derived from `appointments` (there
@@ -34,9 +35,9 @@ export default async function handler(req, res) {
   }
   try {
     await getMongo()
-    const ctx = await requireSession(req, res, { roles: ['Owner', 'Super Admin'] })
+    const ctx = await requireSession(req, res, { roles: BRANCH_STAFF })
     if (!ctx) return
-    const { db } = ctx
+    const db = scopedDb(ctx.db, branchScope(ctx.user, req))
 
     const [patients, appts, employees, branches] = await Promise.all([
       db.collection('patients').find({}).toArray(),

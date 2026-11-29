@@ -5,6 +5,7 @@
 import { getSessionToken } from './session'
 import { sessionEnded } from '../session/sessionBus'
 import { notifyDowntime } from '../downtime/api'
+import { getBranchScope } from './branchScope'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
 
@@ -30,6 +31,8 @@ export function installAuthFetch() {
     if (!token) return realFetch(input, init)
     const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined))
     if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`)
+    const branch = getBranchScope() // the Owner's branch switcher; the server ignores or refuses it for everyone else
+    if (branch) headers.set('x-branch-scope', branch)
     return realFetch(input, { ...(init || {}), headers }).then((res) => endedByServer(res, token))
   }
 }

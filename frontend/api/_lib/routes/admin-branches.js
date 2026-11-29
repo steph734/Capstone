@@ -1,11 +1,11 @@
 import { getMongo } from '../mongo.js'
 import { Branch } from '../models/branch.js'
 import { requireSession } from '../session.js'
-import { sendEmail } from '../brevo.js'
 import {
-  SUBMIT_STATUSES, validateBranchInput, resolveOwner, loadOwners, loadBranchStats,
+  SUBMIT_STATUSES, validateBranchInput, loadPeople, loadBranchStats,
   serializeBranch, branchNameTaken, auditBranch,
 } from '../adminBranches.js'
+import { checkManagerChoice, applyManagerChoice } from '../branchManagerChoice.js'
 import { tinProblem, billingChanges, readableValidatorError, BILLING_API_KEYS } from '../branchBilling.js'
 
 // GET  /api/admin/branches -> every branch with derived stats, for the Super Admin page.
@@ -28,9 +28,9 @@ export default async function handler(req, res) {
         loadBranchStats(ctx.db),
         ctx.db.collection('employees').countDocuments({ branch_id: { $ne: null }, created_at: { $gte: monthStart } }),
       ])
-      const owners = await loadOwners(ctx.db, rows.map((b) => b.owner_id))
+      const people = await loadPeople(ctx.db, rows)
       return res.json({
-        branches: rows.map((b) => serializeBranch(b, { stats, owner: owners.get(String(b.owner_id)) })),
+        branches: rows.map((b) => serializeBranch(b, { stats, people })),
         therapistsThisMonth,
       })
     }
@@ -43,10 +43,11 @@ export default async function handler(req, res) {
     const status = draft ? 'Draft' : String(body.status || 'Under review')
     if (!draft && !SUBMIT_STATUSES.includes(status)) fields.status = 'Choose Under review or Active.'
 
-    const owner = await resolveOwner(ctx.db, body.owner)
-    if (owner.error) fields.owner = owner.error
-    if (!draft && status === 'Active' && !owner.owner_id && !owner.owner_invite_email) {
-      fields.owner = 'An active branch needs an owner. Pick or invite one in step 2.'
+    // A new branch is never the main one: it gets a Manager (an existing account, or an invite).
+    const choice = await checkManagerChoice(ctx.db, null, body.manager)
+    if (choice.error) fields.manager = choice.error
+    if (!draft && status === 'Active' && !choice.userId) {
+      fields.manager = 'A branch can only be Active once it has a Manager. Choose one, or save it as a draft.'
     }
     if (Object.keys(fields).length) return res.status(422).json({ error: 'Please fix the highlighted fields.', code: 'VALIDATION_ERROR', fields })
 
@@ -58,8 +59,6 @@ export default async function handler(req, res) {
     const branch = await Branch.create({
       ...value,
       status,
-      owner_id: owner.owner_id,
-      owner_invite_email: owner.owner_invite_email,
       submitted_at: draft ? undefined : now,
       created_at: now,
       updated_at: now,
@@ -71,19 +70,9 @@ export default async function handler(req, res) {
       await auditBranch(ctx, 'branch_billing_changed', branch, `Set ${c.field} of branch "${branch.branch_name}".`, c)
     }
 
-    if (owner.owner_invite_email && !draft) {
-      const text = `You have been named the owner of ${branch.branch_name} on TherapyPro. A Super Admin will contact you with your sign-in details.`
-      sendEmail({
-        to: owner.owner_invite_email,
-        subject: `You have been invited to manage ${branch.branch_name} on TherapyPro`,
-        html: `<p>${text.replace(branch.branch_name, `<strong>${branch.branch_name.replace(/</g, '&lt;')}</strong>`)}</p>`,
-        plain: text,
-      }).catch((err) => console.error('branch owner invite email failed:', err.message))
-    }
-
-    const lean = branch.toObject()
-    const owners = await loadOwners(ctx.db, [lean.owner_id])
-    return res.status(201).json({ branch: serializeBranch(lean, { stats: null, owner: owners.get(String(lean.owner_id)) }) })
+    const outcome = await applyManagerChoice({ ...ctx, origin: req.headers.origin }, branch.toObject(), choice)
+    const lean = await ctx.db.collection('branchs').findOne({ _id: branch._id })
+    return res.status(201).json({ branch: serializeBranch(lean, { stats: null, people: await loadPeople(ctx.db, [lean]) }), ...outcome })
   } catch (err) {
     if (err?.code === 121) return res.status(422).json({ error: readableValidatorError(err), code: 'VALIDATION_ERROR' })
     if (err?.code === 11000 && /tin/.test(String(err.message))) return res.status(409).json({ error: 'This TIN is already used by another branch.', code: 'DUPLICATE_TIN', fields: { tin: 'This TIN is already used by another branch.' } })

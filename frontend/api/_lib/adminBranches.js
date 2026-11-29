@@ -5,6 +5,7 @@
 import { ObjectId } from 'mongodb'
 import { audit } from './noteAccess.js'
 import { validateBilling, billingView } from './branchBilling.js'
+import { inviteSummary } from './inviteSummary.js'
 
 export const SERVICES = ['Speech', 'Occupational', 'Physical', 'Cognitive', 'Behavioral']
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
@@ -50,7 +51,7 @@ function cleanHours(input) {
 
 // Validates the editable branch fields. `draft` only requires a name, so an
 // admin can save half-finished work at any step. Returns { fields, value }.
-const ALLOWED_KEYS = ['name', 'city', 'province', 'street', 'phone', 'email', 'capacity', 'status', 'services', 'hours', 'owner', 'draft', 'action', 'reason', 'tin', 'billingEmail', 'website', 'paymentInstructions', 'defaultInvoiceTerms']
+const ALLOWED_KEYS = ['name', 'city', 'province', 'street', 'phone', 'email', 'capacity', 'status', 'services', 'hours', 'owner', 'manager', 'draft', 'action', 'reason', 'tin', 'billingEmail', 'website', 'paymentInstructions', 'defaultInvoiceTerms']
 
 export function validateBranchInput(body, { draft }) {
   const fields = {}
@@ -108,9 +109,9 @@ export function fullAddress(b) {
 }
 
 // What still stands between a branch and going live.
-export function missingRequirements(b, hasOwner) {
+export function missingRequirements(b, hasPerson) {
   const missing = []
-  if (!hasOwner) missing.push('Branch owner')
+  if (!hasPerson) missing.push(b.is_main === true ? 'Branch owner' : 'Branch manager')
   if (!b.contact_number) missing.push('Contact number')
   if (!(b.services || []).length) missing.push('Services offered')
   if (!b.hours) missing.push('Operating hours')
@@ -158,10 +159,17 @@ export async function loadBranchStats(db, range = null) {
   return stats
 }
 
-export function serializeBranch(b, { stats, owner }) {
+// The main branch needs its Owner, every other branch a Manager who has accepted.
+export const hasPerson = (b) => Boolean(b.is_main === true ? b.owner_user_id || b.owner_id : b.manager_user_id)
+const person = (u) => (u ? { id: String(u._id), name: u.full_name, email: u.email, pending: false } : null)
+
+// `people` is the map from loadPeople().
+export function serializeBranch(b, { stats, people = new Map() }) {
+  const isMain = b.is_main === true
+  const owner = isMain ? people.get(String(b.owner_user_id || b.owner_id)) : null
+  const manager = isMain ? null : people.get(String(b.manager_user_id))
   const s = stats?.get(String(b._id)) || { therapists: 0, patients: new Set(), sessions: 0 }
   const status = normalizeStatus(b.status)
-  const hasOwner = Boolean(owner || b.owner_invite_email)
   return {
     id: String(b._id),
     name: b.branch_name,
@@ -179,10 +187,12 @@ export function serializeBranch(b, { stats, owner }) {
     therapists: s.therapists,
     patients: s.patients.size,
     sessionsThisMonth: s.sessions,
-    owner: owner
-      ? { id: String(owner._id), name: owner.full_name, email: owner.email, pending: false }
-      : b.owner_invite_email ? { id: null, name: '', email: b.owner_invite_email, pending: true } : null,
-    missing: status === 'Under review' || status === 'Draft' ? missingRequirements(b, hasOwner) : [],
+    isMain,
+    owner: person(owner),
+    manager: person(manager),
+    managerInvite: isMain || manager ? null : inviteSummary(b.manager_invite), // never the token hash
+    needsManager: !isMain && !manager && status !== 'Archived',
+    missing: status === 'Under review' || status === 'Draft' ? missingRequirements(b, hasPerson(b)) : [],
     declineReason: b.decline_reason || '',
     submittedAt: b.submitted_at || null,
     createdAt: b.created_at || (b._id.getTimestamp ? b._id.getTimestamp() : null),
@@ -221,6 +231,8 @@ export async function resolveOwner(db, owner) {
   }
   return { owner_id: null, owner_invite_email: email }
 }
+
+export const loadPeople = (db, branches) => loadOwners(db, branches.flatMap((b) => [b.owner_user_id, b.owner_id, b.manager_user_id]))
 
 export async function loadOwners(db, ids) {
   const list = [...new Set(ids.filter(Boolean).map(String))]

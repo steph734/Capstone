@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, Building2, Check, Info, Mail, Map as MapIcon, MapPin, Phone, Stethoscope, UserPlus, X,
+  ArrowLeft, ArrowRight, Building2, Check, Info, Mail, Map as MapIcon, MapPin, Phone, Stethoscope, X,
 } from 'lucide-react'
 import { authFetch } from '../../../utils/session'
 import { DAYS, PROVINCES, SERVICES, defaultHours, isEmail, isPhPhone } from './branchConstants'
 import TaxBillingSection from './TaxBillingSection'
+import ManagerStep from './ManagerStep'
 import {
   billingErrors, billingFromBranch, payloadBilling, tinChangeNeedsConfirm, tinRequired,
 } from './billingFields'
 
-const STEPS = ['Branch details', 'Owner', 'Services & hours']
+// Step 2 is the Owner on the main branch, the Manager everywhere else.
+const stepsFor = (isMain) => ['Branch details', isMain ? 'Owner' : 'Manager', 'Services & hours']
 
 // Which step each server-side field error belongs to.
 const stepOfField = (key) => {
-  if (key === 'owner') return 1
+  if (key === 'owner' || key === 'manager') return 1
   if (key === 'services' || key === 'hours' || key.startsWith('hours.')) return 2
   return 0
 }
@@ -29,15 +31,14 @@ function formFromBranch(b) {
     capacity: b?.capacity ?? '',
     ...billingFromBranch(b),
     status: b && (b.status === 'Active' || b.status === 'Under review') ? b.status : 'Under review',
-    ownerMode: b?.owner?.pending ? 'invite' : 'existing',
     ownerId: b?.owner?.id || '',
-    inviteEmail: b?.owner?.pending ? b.owner.email : '',
+    manager: { mode: b?.managerInvite ? 'invite' : 'existing', userId: b?.manager?.id || '', email: '' },
     services: b?.services || [],
     hours: b?.hours || defaultHours(),
   }
 }
 
-function validateStep(step, f, { takenNames, isDraftOrNew, needTin }) {
+function validateStep(step, f, { takenNames, isDraftOrNew, needTin, isMain, branch }) {
   const e = {}
   if (step === 0) {
     Object.assign(e, billingErrors(f, { needTin }))
@@ -55,9 +56,14 @@ function validateStep(step, f, { takenNames, isDraftOrNew, needTin }) {
     else if (!Number.isInteger(cap) || cap < 1 || cap > 500) e.capacity = 'Capacity must be a whole number from 1 to 500.'
   }
   if (step === 1) {
-    if (f.ownerMode === 'invite' && f.inviteEmail.trim() && !isEmail(f.inviteEmail)) e.owner = 'Enter a valid email address to invite.'
-    const hasOwner = f.ownerMode === 'existing' ? Boolean(f.ownerId) : Boolean(f.inviteEmail.trim())
-    if (isDraftOrNew && f.status === 'Active' && !hasOwner) e.owner = 'An active branch needs an owner. Pick or invite one.'
+    if (isMain) {
+      if (isDraftOrNew && f.status === 'Active' && !f.ownerId) e.owner = 'The main branch needs an Owner.'
+    } else {
+      const m = f.manager
+      if (m.mode === 'invite' && m.email.trim() && !isEmail(m.email)) e.manager = 'Enter a valid email address to invite.'
+      const accepted = Boolean(branch?.manager) || (m.mode === 'existing' && Boolean(m.userId))
+      if (isDraftOrNew && f.status === 'Active' && !accepted) e.manager = 'A branch can only be Active once it has a Manager. Choose one, or save it as a draft.'
+    }
   }
   if (step === 2) {
     if (!f.services.length) e.services = 'Select at least one service.'
@@ -92,8 +98,11 @@ function IconInput({ icon: Icon, error, ...props }) {
   )
 }
 
-export default function AddBranchModal({ branch, owners, existingBranches, onClose, onSaved, initialSection }) {
+export default function AddBranchModal({ branch, owners, existingBranches, onClose, onSaved, initialSection, onManagerChanged }) {
   const editing = Boolean(branch)
+  const isMain = branch?.isMain === true
+  const STEPS = stepsFor(isMain)
+  const [confirmReplace, setConfirmReplace] = useState(false)
   const isDraftOrNew = !editing || branch.status === 'Draft'
   const initial = useMemo(() => formFromBranch(branch), [branch])
   const initialJson = useMemo(() => JSON.stringify(initial), [initial])
@@ -139,6 +148,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
 
   useEffect(() => {
     // "Add TIN" on a branch card opens this form on the Tax & billing section.
+    if (initialSection === 'manager') setStep(1)
     if (initialSection === 'billing') { billingRef.current?.scrollIntoView?.({ block: 'center' }); document.getElementById('br-tin')?.focus() } else dialogRef.current?.focus()
   }, [initialSection])
 
@@ -154,9 +164,9 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
     status: form.status,
     services: form.services,
     hours: form.hours,
-    owner: form.ownerMode === 'existing'
-      ? (form.ownerId ? { id: form.ownerId } : null)
-      : (form.inviteEmail.trim() ? { inviteEmail: form.inviteEmail.trim() } : null),
+    ...(isMain
+      ? { owner: form.ownerId ? { id: form.ownerId } : null }
+      : { manager: form.manager.mode === 'existing' ? (form.manager.userId ? { userId: form.manager.userId } : null) : (form.manager.email.trim() ? { inviteEmail: form.manager.email.trim() } : null) }),
     draft,
   })
 
@@ -168,7 +178,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
         method: editing ? 'PATCH' : 'POST',
         body: payload(draft),
       })
-      onSaved(data.branch, draft ? 'draft' : editing ? 'updated' : 'created')
+      onSaved(data.branch, draft ? 'draft' : editing ? 'updated' : 'created', data.warning)
     } catch (err) {
       if (err.fields && Object.keys(err.fields).length) {
         setErrors((cur) => ({ ...cur, ...err.fields }))
@@ -180,7 +190,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
   }
 
   const goNext = () => {
-    const e = validateStep(step, form, { takenNames, isDraftOrNew, needTin })
+    const e = validateStep(step, form, { takenNames, isDraftOrNew, needTin, isMain, branch })
     setErrors(e)
     if (Object.keys(e).length) return
     setStep((s) => s + 1)
@@ -188,12 +198,14 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
 
   const submit = () => {
     const all = {}
-    for (let s = 0; s < STEPS.length; s += 1) Object.assign(all, validateStep(s, form, { takenNames, isDraftOrNew, needTin }))
+    for (let s = 0; s < STEPS.length; s += 1) Object.assign(all, validateStep(s, form, { takenNames, isDraftOrNew, needTin, isMain, branch }))
     setErrors(all)
     const keys = Object.keys(all)
     if (keys.length) { setStep(Math.min(...keys.map(stepOfField))); return }
     // Changing the TIN of an Active branch only affects NEW invoices: confirm first.
     if (tinChangeNeedsConfirm({ editing, branch, tin: form.tin })) { setConfirmTin(true); return }
+    // Replacing a Manager takes their access away: confirm first.
+    if (!isMain && branch?.manager && form.manager.mode === 'existing' && form.manager.userId && form.manager.userId !== branch.manager.id) { setConfirmReplace(true); return }
     send(false)
   }
 
@@ -286,36 +298,25 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
                   </Field>
                 )}
               </div>
-              <p className="br-note"><Info size={16} aria-hidden="true" /> Next, choose or invite the branch owner. The owner can then add therapists from their Staff page.</p>
+              <p className="br-note"><Info size={16} aria-hidden="true" /> Next, choose who runs this branch.</p>
             </>
           )}
 
-          {step === 1 && (
+          {step === 1 && (isMain ? (
             <>
               <p className="br-eyebrow">Branch owner</p>
-              <div className="br-seg wide" role="radiogroup" aria-label="Owner type">
-                <button type="button" role="radio" aria-checked={form.ownerMode === 'existing'} className={form.ownerMode === 'existing' ? 'on' : ''}
-                  onClick={() => set('ownerMode', 'existing')}>Existing owner</button>
-                <button type="button" role="radio" aria-checked={form.ownerMode === 'invite'} className={form.ownerMode === 'invite' ? 'on' : ''}
-                  onClick={() => set('ownerMode', 'invite')}>Invite by email</button>
-              </div>
-              {form.ownerMode === 'existing' ? (
-                <Field label="Owner account" htmlFor="br-owner" error={errors.owner}
-                  hint={owners.length ? 'Owners can manage this branch and its therapists.' : 'No owner accounts yet. Invite one by email instead.'}>
-                  <div className={`br-input${errors.owner ? ' has-error' : ''}`}>
-                    <select id="br-owner" value={form.ownerId} onChange={(e) => set('ownerId', e.target.value)}>
-                      <option value="">No owner yet</option>
-                      {owners.map((o) => <option key={o.id} value={o.id}>{o.name} ({o.email})</option>)}
-                    </select>
-                  </div>
-                </Field>
-              ) : (
-                <Field label="Owner email" htmlFor="br-invite" error={errors.owner} hint="We email the owner so they know they were assigned. An owner is required before the branch can go Active.">
-                  <IconInput icon={UserPlus} id="br-invite" type="email" value={form.inviteEmail} error={errors.owner} onChange={(e) => set('inviteEmail', e.target.value)} placeholder="owner@example.com" />
-                </Field>
-              )}
+              <Field label="Owner account" htmlFor="br-owner" error={errors.owner} hint="The Owner sees every branch. Only an existing Owner account can be chosen.">
+                <div className={`br-input${errors.owner ? ' has-error' : ''}`}>
+                  <select id="br-owner" value={form.ownerId} onChange={(e) => set('ownerId', e.target.value)}>
+                    <option value="">No owner yet</option>
+                    {owners.map((o) => <option key={o.id} value={o.id}>{o.name} ({o.email})</option>)}
+                  </select>
+                </div>
+              </Field>
             </>
-          )}
+          ) : (
+            <ManagerStep branch={branch} value={form.manager} error={errors.manager} onChange={(v) => set('manager', v)} onChanged={onManagerChanged} />
+          ))}
 
           {step === 2 && (
             <>
@@ -387,6 +388,19 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
               <div className="br-confirm-actions">
                 <button type="button" className="br-btn btn-line" onClick={() => setConfirmTin(false)} autoFocus>Keep the old TIN</button>
                 <button type="button" className="br-btn primary" onClick={() => { setConfirmTin(false); send(false) }}>Change TIN</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {confirmReplace && (
+          <div className="br-confirm-layer" role="alertdialog" aria-labelledby="br-replace-title">
+            <div className="br-confirm">
+              <h3 id="br-replace-title">Replace the manager?</h3>
+              <p className="brm-warn">{branch?.manager?.name} will lose access to {branch?.name} right away.</p>
+              <div className="br-confirm-actions">
+                <button type="button" className="br-btn btn-line" onClick={() => setConfirmReplace(false)} autoFocus>Keep {branch?.manager?.name}</button>
+                <button type="button" className="br-btn primary" onClick={() => { setConfirmReplace(false); send(false) }}>Replace manager</button>
               </div>
             </div>
           </div>

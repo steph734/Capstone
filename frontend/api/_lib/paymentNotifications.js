@@ -84,7 +84,11 @@ export async function notifyOwners(db, appointment, { changed = false, title, bo
   let delivered = false
   try {
     const owners = await db.collection('users').find({ role: 'Owner', is_archived: { $ne: true } }, { projection: { email: 1 } }).toArray()
-    for (const o of owners) delivered = (await inApp(db, o.email, tpl, '/owner/appointments')) || delivered
+    // The Manager of the booking's branch hears it too.
+    const emp = appointment.employee_id ? await db.collection('employees').findOne({ _id: appointment.employee_id }) : null
+    const branch = emp?.branch_id ? await db.collection('branchs').findOne({ _id: emp.branch_id }) : null
+    const manager = branch?.manager_user_id ? await db.collection('users').findOne({ _id: branch.manager_user_id }) : null
+    for (const o of manager ? [...owners, manager] : owners) delivered = (await inApp(db, o.email, tpl, '/owner/appointments')) || delivered
   } catch (err) { console.error('owner notice failed:', err.message) }
   return { inApp: delivered }
 }

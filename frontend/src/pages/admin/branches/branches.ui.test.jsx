@@ -68,7 +68,7 @@ describe('Add / Edit branch modal', () => {
     const out = html(<AddBranchModal branch={null} owners={[]} existingBranches={[]} onClose={() => {}} onSaved={() => {}} />)
     expect(out.indexOf('Branch email')).toBeLessThan(out.indexOf('Tax &amp; billing'))
     expect(out.indexOf('Tax &amp; billing')).toBeLessThan(out.indexOf('Therapist capacity'))
-    for (const s of ['Cancel', 'Save as draft', 'Next: Owner']) expect(out).toContain(s)
+    for (const s of ['Cancel', 'Save as draft', 'Next: Manager']) expect(out).toContain(s)
   })
   it('the Edit form loads the TIN and billing fields from the branch', () => {
     const b = { id: 'x', name: 'Davao', status: 'Active', city: 'Davao', province: 'Davao del Sur', street: 'Main', phone: '0917 123 4567', capacity: 5, tin: '456-657-670-00001', billingEmail: 'b@x.ph', website: 'www.x.ph', paymentInstructions: 'Pay at desk', defaultInvoiceTerms: 'Net 7', services: [], hours: null, owner: null }

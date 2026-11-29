@@ -13,6 +13,8 @@ import { loadAccessibilityPrefs, applyAccessibilityPrefs } from './utils/accessi
 import { getResetPassword } from './utils/passwordResets'
 import { TEMP_USERS, getEffectiveUsers } from './utils/accounts'
 import { sha256Hex } from './utils/hash'
+import AcceptManagerInvitePage from './pages/AcceptManagerInvitePage'
+import { setBranchScope } from './utils/branchScope'
 import { getSessionToken, setSessionToken } from './utils/session'
 import { loadMyProfile } from './utils/myProfile'
 import IdleGate from './components/idle/IdleGate'
@@ -110,9 +112,12 @@ import PatientProfilePage from './pages/PatientProfilePage'
 // Prototype accounts and the "effective login email" logic live in
 // ./utils/accounts so the forgot-password flow can resolve accounts the same way.
 
+// Owner screens a branch Manager also gets (the server limits them to the Manager's branch).
+const isBranchStaff = (role) => role === 'Owner' || role === 'Manager'
+
 const getHomePath = (role) => {
   if (role === 'Super Admin') return '/admin/dashboard'
-  if (role === 'Owner') return '/owner/dashboard'
+  if (role === 'Owner' || role === 'Manager') return '/owner/dashboard'
   if (role === 'Therapist') return '/therapist/dashboard'
   return '/dashboard'
 }
@@ -297,6 +302,7 @@ function App() {
           return { success: false, requires2fa: true, email: data.email || typedEmail, message: data.message }
         } else if (res.ok && data.user) {
           setSessionToken(data.token || '')
+          setBranchScope('')
           matchedUser = { avatar: '/therapy-pro-logo.png', ...data.user }
         } else if (res.status === 503 && data.code === 'SYSTEM_DOWNTIME') {
           // The system is down for an update and this role may not sign in: Login shows the maintenance screen, not an error.
@@ -444,6 +450,7 @@ function App() {
       <IdleGate isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout} />
       <DowntimeProvider isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout}>
       <Routes>
+        <Route path="/accept-manager-invite" element={<AcceptManagerInvitePage />} />
         <Route path="/session-expired" element={<SessionExpiredPage />} />
         <Route 
           path="/" 
@@ -540,7 +547,7 @@ function App() {
           path="/owner/dashboard"
           element={
             isAuthenticated ? (
-              currentUser?.role === 'Owner' ? (
+              isBranchStaff(currentUser?.role) ? (
                 <OwnerDashboard user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={currentUser?.role === 'Super Admin' ? '/admin/dashboard' : '/dashboard'} replace />
@@ -555,7 +562,7 @@ function App() {
           path="/owner/appointments"
           element={
             isAuthenticated ? (
-              currentUser?.role === 'Owner' ? (
+              isBranchStaff(currentUser?.role) ? (
                 <OwnerAppointmentsPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={currentUser?.role === 'Super Admin' ? '/admin/dashboard' : '/dashboard'} replace />
@@ -570,7 +577,7 @@ function App() {
           path="/owner/patients"
           element={
             isAuthenticated ? (
-              currentUser?.role === 'Owner' ? (
+              isBranchStaff(currentUser?.role) ? (
                 <OwnerPatientsPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={currentUser?.role === 'Super Admin' ? '/admin/dashboard' : '/dashboard'} replace />
@@ -585,7 +592,7 @@ function App() {
           path="/owner/staff"
           element={
             isAuthenticated ? (
-              currentUser?.role === 'Owner' ? (
+              isBranchStaff(currentUser?.role) ? (
                 <OwnerStaffPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={currentUser?.role === 'Super Admin' ? '/admin/dashboard' : '/dashboard'} replace />
@@ -600,7 +607,7 @@ function App() {
           path="/owner/reports"
           element={
             isAuthenticated ? (
-              currentUser?.role === 'Owner' ? (
+              isBranchStaff(currentUser?.role) ? (
                 <OwnerReportsPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={currentUser?.role === 'Super Admin' ? '/admin/dashboard' : '/dashboard'} replace />

@@ -5,6 +5,7 @@ import { ReportError, parseRange } from '../reportsRange.js'
 import { MODULES, buildTables } from '../ownerReports.js'
 import { toCsv, toPdf, exportFileName, MAX_EXPORT_ROWS } from '../reportsExport.js'
 import { one, sendReportError } from './owner-reports-summary.js'
+import { branchScope, scopedDb } from '../branchScope.js'
 
 const FORMATS = ['csv', 'pdf', 'json'] // json feeds the on-page "View report" table
 
@@ -18,7 +19,7 @@ export default async function handler(req, res) {
   }
   try {
     await getMongo()
-    const ctx = await requireSession(req, res, { roles: ['Owner'] })
+    const ctx = await requireSession(req, res, { roles: ['Owner', 'Manager'] })
     if (!ctx) return
     const module = one(req.params?.module)
     if (module !== 'all' && module !== 'custom' && !MODULES.includes(module)) throw new ReportError('INVALID_MODULE', 'Unknown report module.', 400)
@@ -32,7 +33,7 @@ export default async function handler(req, res) {
     if (!FORMATS.includes(format)) throw new ReportError('INVALID_FORMAT', 'Format must be csv or pdf.', 400)
     const range = parseRange(one(req.query?.from), one(req.query?.to))
 
-    const tables = await buildTables(ctx.db, module, range, chosen)
+    const tables = await buildTables(scopedDb(ctx.db, branchScope(ctx.user, req)), module, range, chosen)
     const rows = tables.reduce((n, t) => n + Math.min(t.rows.length, MAX_EXPORT_ROWS), 0)
 
     if (format === 'json') {

@@ -11,6 +11,7 @@ import { tooManyRequests } from '../rateLimit.js'
 import { MAX_RECEIPT_BYTES } from '../paymentProofRules.js'
 import { ReviewError } from '../requestReview.js'
 import * as flow from '../bookingFlow.js'
+import { branchScope, branchEmployeeIds } from '../branchScope.js'
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_RECEIPT_BYTES + 1, files: 1, fields: 4 } }).single('receipt')
 const runUpload = (req, res) => new Promise((resolve, reject) => upload(req, res, (err) => {
@@ -20,13 +21,13 @@ const runUpload = (req, res) => new Promise((resolve, reject) => upload(req, res
 }))
 
 const ACTIONS = {
-  ownerPaymentQueue: { method: 'GET', roles: ['Owner'] },
-  ownerVerifyPayment: { method: 'POST', roles: ['Owner'] },
-  ownerRejectPayment: { method: 'POST', roles: ['Owner'] },
+  ownerPaymentQueue: { method: 'GET', roles: ['Owner', 'Manager'] },
+  ownerVerifyPayment: { method: 'POST', roles: ['Owner', 'Manager'] },
+  ownerRejectPayment: { method: 'POST', roles: ['Owner', 'Manager'] },
   guardianBookings: { method: 'GET', roles: ['Patient'] },
   guardianResubmitPayment: { method: 'POST', roles: ['Patient'] },
   therapistRespond: { method: 'POST', roles: ['Therapist'] },
-  badge: { method: 'GET', roles: ['Owner', 'Therapist', 'Patient', 'Super Admin'] },
+  badge: { method: 'GET', roles: ['Owner', 'Manager', 'Therapist', 'Patient', 'Super Admin'] },
 }
 
 export default async function handler(req, res) {
@@ -42,12 +43,17 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store')
     if (rule.method === 'POST' && await tooManyRequests(res, `flow:${user._id}`, { max: 60, windowMs: 10 * 60 * 1000 })) return
     const employee = user.role === 'Therapist' ? await employeeFor(db, user) : null
+    // Owner and Manager screens are limited to a branch: the Manager's own, or the one the Owner picked.
+    const scope = ['Owner', 'Manager'].includes(user.role) ? branchScope(user, req) : null
+    const staff = scope ? await branchEmployeeIds(db, scope) : null
     const log = (what, appt, meta = {}) => audit(db, { user, action: what, patientId: appt?.patient_id || null, ip, meta: { appointment: String(appt?._id), ...meta } }).catch(() => {})
     // the appointment document itself is never sent back
     const reply = (result) => { const out = { ...result }; delete out.appointment; return res.status(200).json({ ok: true, ...out }) }
 
-    if (action === 'badge') return res.status(200).json({ count: await flow.badgeCount(db, user.role, employee) })
-    if (action === 'ownerPaymentQueue') return res.status(200).json(await flow.ownerQueue(db))
+    if (action === 'badge') return res.status(200).json({ count: await flow.badgeCount(db, user.role, employee, staff) })
+    if (action === 'ownerPaymentQueue') return res.status(200).json(await flow.ownerQueue(db, new Date(), staff))
+    // A Manager cannot decide another branch's payment.
+    if (user.role === 'Manager' && ['ownerVerifyPayment', 'ownerRejectPayment'].includes(action)) await flow.assertInBranch(db, req.body?.appointmentId, staff)
     if (action === 'guardianBookings') return res.status(200).json(await flow.guardianBookings(db, user))
     if (action === 'ownerVerifyPayment') {
       const out = await flow.ownerVerify(db, user, req.body?.appointmentId)

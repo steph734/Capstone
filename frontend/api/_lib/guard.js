@@ -42,6 +42,7 @@ export function sanitizeQuery(req, res, next) {
 // (a booking token, Stripe's signature, the cron secret, a one-time link) or is public information.
 const PUBLIC = [
   /^\/api\/server-time$/,
+  /^\/api\/manager-invite$/, // needs the signed-nowhere-else, emailed one-time invite token
   /^\/api\/system$/, // system downtime: status is public, the cron uses CRON_SECRET, every other action checks the Super Admin session itself
   /^\/api\/auth\/(signup|verify-otp|resend-otp|login|verify-login-otp|send-reset-otp|verify-reset-otp|reauth|logout)$/,
   /^\/api\/reset-password$/, // needs the signed one-time reset token
@@ -98,6 +99,20 @@ const LIMITS = [
   { re: /^\/api\/owner\/reports\/[^/]+\/export$/, name: 'report-export', max: 30, windowMs: 15 * MIN },
   { re: /^\/api\/owner\/invoices\/[^/]+\/(send|remind)$/, name: 'invoice-mail', max: 40, windowMs: 60 * MIN },
 ]
+
+// A Manager runs ONE branch. Everything is refused except these routes, and each of them limits itself to that branch
+// (see branchScope.js). A new route is therefore closed to Managers until it is added here on purpose.
+const MANAGER_ROUTES = [
+  { re: /^\/api\/owner\/(dashboard|appointments|patients|reports\/summary|reports\/[^/]+\/export)$/, get: true },
+  { re: /^\/api\/employees$/, get: true },
+  { re: /^\/api\/branches$/, get: true },
+  { re: /^\/api\/booking-flow$/ },
+  { re: /^\/api\/notifications(\/[^/]+)*$/ },
+  { re: /^\/api\/me\/(profile|entitlements)$/ },
+  { re: /^\/api\/auth\/[^/]+$/ },
+  { re: /^\/api\/(server-time|system)$/ },
+]
+export const managerMayCall = (method, path) => MANAGER_ROUTES.some((r) => r.re.test(path) && (!r.get || ['GET', 'HEAD'].includes(method)))
 
 // ── System Health protection (settings come from alert_settings, cached 60 s) ──
 const blockCache = new Map()
@@ -159,6 +174,10 @@ export async function apiGuard(req, res, next) {
     if (role !== 'Super Admin') {
       const down = await blockingFor(ctx.db || (await getDb()), role, ctx.session)
       if (down) return res.status(503).json(downtimeBody(down))
+    }
+
+    if (role === 'Manager' && !managerMayCall(req.method, path)) {
+      return res.status(403).json({ error: 'You do not have access to this.', code: 'FORBIDDEN' })
     }
 
     const rule = ROLE_RULES.find((r) => r.re.test(path) && (!r.notGet || !['GET', 'HEAD'].includes(req.method)))

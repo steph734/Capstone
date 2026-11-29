@@ -18,6 +18,11 @@ const branchSchema = new mongoose.Schema(
     // Assigned therapists are never stored: they are counted from `employees`.
     therapist_capacity: { type: Number, min: 0 },
     owner_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // Main branch: is_main + owner_user_id. Every other branch: manager_user_id or manager_invite. No defaults: omitted until set.
+    is_main: { type: Boolean },
+    owner_user_id: { type: mongoose.Schema.Types.ObjectId },
+    manager_user_id: { type: mongoose.Schema.Types.ObjectId },
+    manager_invite: { type: mongoose.Schema.Types.Mixed },
 
     // Tax & invoice details of THIS branch. All optional; never stored as '' (the collection validator rejects it).
     tin: { type: String, trim: true },

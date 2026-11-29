@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Archive, ArchiveRestore, Building2, CircleCheck, Clock, ChevronDown, ClipboardCheck, Eye, EllipsisVertical,
+  Mail, Archive, ArchiveRestore, Building2, CircleCheck, Clock, ChevronDown, ClipboardCheck, Eye, EllipsisVertical,
   LayoutGrid, List, Map as MapIcon, MapPin, Pencil, Phone, Plus, Receipt, Search, Stethoscope, TriangleAlert, X, Info,
 } from 'lucide-react'
 import AdminPageShell from './AdminPageShell'
 import { adminMenuItems } from './adminSidebarConfig'
 import AddBranchModal from './branches/AddBranchModal'
+import { daysLeft } from './branches/ManagerStep'
 import { DAYS, STATUS_META, initials } from './branches/branchConstants'
 import { authFetch } from '../../utils/session'
 import './branches/Branches.css'
@@ -14,6 +15,7 @@ import './branches/Branches.css'
 const TABS = [
   { key: 'all', label: 'All' },
   { key: 'active', label: 'Active' },
+  { key: 'manager', label: 'Needs a manager' },
   { key: 'review', label: 'Under review' },
   { key: 'archived', label: 'Archived' },
 ]
@@ -28,6 +30,7 @@ const matchesTab = (b, tab) => {
   if (b.status === 'Archived') return false
   if (tab === 'active') return b.status === 'Active'
   if (tab === 'review') return b.status === 'Under review'
+  if (tab === 'manager') return Boolean(b.needsManager)
   return true
 }
 
@@ -52,20 +55,38 @@ function Capacity({ b }) {
   )
 }
 
-function Owner({ b }) {
-  if (!b.owner) return <div className="br-owner none"><span className="br-avatar">?</span><div><strong>No owner assigned</strong></div></div>
-  return (
-    <div className="br-owner">
-      <span className="br-avatar">{initials(b.owner.name || b.owner.email)}</span>
-      <div>
-        <strong>{b.owner.name || b.owner.email}</strong>
-        <small>{b.owner.pending ? `Invited · ${b.owner.email}` : `Branch owner · ${b.owner.email}`}</small>
+// Who runs the branch: the Owner (main branch), the Manager, a pending invite, or nobody yet.
+function Person({ b, onAssign, onResend }) {
+  const person = b.isMain ? b.owner : b.manager
+  if (person) {
+    return (
+      <div className="br-owner">
+        <span className="br-avatar">{initials(person.name || person.email)}</span>
+        <div><small className="brm-role">{b.isMain ? 'Owner' : 'Branch manager'}</small><strong>{person.name || person.email}</strong><small>{person.email}</small></div>
       </div>
+    )
+  }
+  if (b.isMain) return <div className="brm-warn" role="status"><TriangleAlert size={16} aria-hidden="true" /><span><strong>No owner assigned</strong></span>{b.status !== 'Archived' && <button type="button" className="br-btn btn-line sm" onClick={() => onAssign?.(b)}>Assign owner</button>}</div>
+  if (b.status === 'Archived') return <div className="br-owner none"><span className="br-avatar">?</span><div><strong>No manager</strong></div></div>
+  if (b.managerInvite) {
+    return (
+      <div className="brm-warn" role="status">
+        <Mail size={16} aria-hidden="true" />
+        <span><strong>{b.managerInvite.expired ? 'Invite expired' : 'Manager invited'}</strong> {b.managerInvite.email}{!b.managerInvite.expired && <small>Invite expires in {daysLeft(b.managerInvite.expiresAt)} days</small>}</span>
+        <button type="button" className="br-btn btn-line sm" onClick={() => onResend?.(b)}>Resend</button>
+      </div>
+    )
+  }
+  return (
+    <div className="brm-warn" role="status">
+      <TriangleAlert size={16} aria-hidden="true" />
+      <span><strong>No manager assigned</strong><small>Needed before this branch can go Active</small></span>
+      <button type="button" className="br-btn btn-line sm" onClick={() => onAssign?.(b)}>Assign manager</button>
     </div>
   )
 }
 
-export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onRestore, onReview }) {
+export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onRestore, onReview, onResend }) {
   const review = b.status === 'Under review'
   const archived = b.status === 'Archived'
   const tone = STATUS_META[b.status]?.tone || 'gray'
@@ -73,6 +94,7 @@ export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onR
     <article className={`br-card ${tone}`}>
       <div className="br-cover">
         <StatusPill status={b.status} />
+        {b.isMain && <span className="brm-main">★ Main branch</span>}
         <div className="br-menu-wrap">
           <button type="button" className="br-icon-btn" aria-label={`Actions for ${b.name}`} aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={(e) => { e.stopPropagation(); onMenu(menuOpen ? null : b.id) }}>
@@ -125,7 +147,7 @@ export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onR
         ) : <Capacity b={b} />}
       </div>
       <div className="br-card-foot">
-        <Owner b={b} />
+        <Person b={b} onAssign={(x) => onEdit(x, 'manager')} onResend={onResend} />
         <div className="br-actions">
           {review ? (
             <>
@@ -151,7 +173,7 @@ function BranchTable({ rows, onView, onEdit, onArchive, onRestore, onReview }) {
     <div className="br-table-wrap">
       <table className="br-table">
         <thead>
-          <tr><th>Branch</th><th>Status</th><th>Location</th><th>Owner</th><th>Therapists</th><th>Patients</th><th>Sessions / mo</th><th><span className="sr-only">Actions</span></th></tr>
+          <tr><th>Branch</th><th>Status</th><th>Location</th><th>Owner / Manager</th><th>Therapists</th><th>Patients</th><th>Sessions / mo</th><th><span className="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           {rows.map((b) => (
@@ -159,7 +181,7 @@ function BranchTable({ rows, onView, onEdit, onArchive, onRestore, onReview }) {
               <td data-label="Branch"><strong>{b.name}</strong><small>{b.phone}</small></td>
               <td data-label="Status"><StatusPill status={b.status} /></td>
               <td data-label="Location">{b.address || '—'}</td>
-              <td data-label="Owner">{b.owner ? (b.owner.name || b.owner.email) : '—'}</td>
+              <td data-label="Owner / Manager">{(b.isMain ? b.owner?.name : b.manager?.name) || (b.managerInvite ? `Invited: ${b.managerInvite.email}` : '—')}{b.isMain ? ' (Owner)' : ''}</td>
               <td data-label="Therapists">{b.therapists}{b.capacity ? ` / ${b.capacity}` : ''}</td>
               <td data-label="Patients">{b.patients || '—'}</td>
               <td data-label="Sessions / mo">{b.sessionsThisMonth || '—'}</td>
@@ -215,7 +237,7 @@ function ViewDialog({ b, onClose }) {
           <div><dt>TIN</dt><dd>{b.tin || 'Not set'}</dd></div>
           {b.billingEmail && <div><dt>Billing email</dt><dd>{b.billingEmail}</dd></div>}
           <div><dt>Email</dt><dd>{b.email || '—'}</dd></div>
-          <div><dt>Owner</dt><dd>{b.owner ? `${b.owner.name || b.owner.email}${b.owner.pending ? ' (invited)' : ''}` : 'Not assigned'}</dd></div>
+          <div><dt>{b.isMain ? 'Owner' : 'Manager'}</dt><dd>{(b.isMain ? b.owner : b.manager) ? `${(b.isMain ? b.owner : b.manager).name} (${(b.isMain ? b.owner : b.manager).email})` : b.managerInvite ? `${b.managerInvite.email} (invited)` : 'Not assigned'}</dd></div>
           <div><dt>Therapists</dt><dd>{b.therapists}{b.capacity ? ` of ${b.capacity} slots` : ''}</dd></div>
           <div><dt>Patients</dt><dd>{b.patients}</dd></div>
           <div><dt>Sessions this month</dt><dd>{b.sessionsThisMonth}</dd></div>
@@ -389,7 +411,7 @@ export default function BranchesPage({ user, onLogout }) {
       if (!matchesTab(b, tab)) return false
       if (region && b.province !== region) return false
       if (!needle) return true
-      return [b.name, b.city, b.province, b.owner?.name, b.owner?.email].some((v) => v && v.toLowerCase().includes(needle))
+      return [b.name, b.city, b.province, b.owner?.name, b.owner?.email, b.manager?.name, b.manager?.email].some((v) => v && v.toLowerCase().includes(needle))
     })
     const by = {
       therapists: (a, c) => c.therapists - a.therapists || a.name.localeCompare(c.name),
@@ -402,10 +424,22 @@ export default function BranchesPage({ user, onLogout }) {
   const open = (type, branch, section) => { setMenuId(null); setDialog({ type, branch, section }) }
   const close = useCallback(() => setDialog(null), [])
 
-  const onSaved = (saved, kind) => {
+  const onResend = async (b) => {
+    try { const out = await authFetch('/api/branch-managers?action=resendManagerInvite', { method: 'POST', body: { branchId: b.id } }); flash(out.emailSent ? 'A new invite link was sent.' : 'The new link was saved but the email could not be sent.'); load() } catch (err) { flash(err.message) }
+  }
+  // The Manager step changed something right away (remove, resend, cancel): read the branch again.
+  const onManagerChanged = async () => {
+    try {
+      const list = await authFetch('/api/admin/branches')
+      setBranches(list.branches)
+      setDialog((d) => (d?.branch ? { ...d, branch: list.branches.find((x) => x.id === d.branch.id) || d.branch } : d))
+    } catch (err) { flash(err.message) }
+  }
+
+  const onSaved = (saved, kind, warning) => {
     setBranches((cur) => (cur.some((x) => x.id === saved.id) ? cur.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...cur]))
     setDialog(null)
-    flash(kind === 'draft' ? 'Draft saved.' : kind === 'updated' ? 'Branch updated.' : 'Branch created.')
+    flash(warning || (kind === 'draft' ? 'Draft saved.' : kind === 'updated' ? 'Branch updated.' : 'Branch created.'))
     load()
   }
   const onActionDone = (kind) => {
@@ -420,10 +454,11 @@ export default function BranchesPage({ user, onLogout }) {
     onArchive: (b) => open('archive', b),
     onRestore: (b) => open('restore', b),
     onReview: (b) => open('review', b),
+    onResend,
   }
 
   return (
-    <AdminPageShell user={user} onLogout={onLogout} title="Branches" subtitle="Clinic locations, their owners and therapists" icon="" menuItems={adminMenuItems}>
+    <AdminPageShell user={user} onLogout={onLogout} title="Branches" subtitle="The main branch has an Owner. Every other branch has its own Manager." icon="" menuItems={adminMenuItems}>
       <div className="br-page">
         <div className="br-toprow">
           <button type="button" className="br-btn primary" onClick={() => open('form', null)}><Plus size={17} /> Add branch</button>
@@ -504,7 +539,7 @@ export default function BranchesPage({ user, onLogout }) {
       </div>
 
       {dialog?.type === 'form' && (
-        <AddBranchModal branch={dialog.branch} initialSection={dialog.section} owners={owners} existingBranches={branches} onClose={close} onSaved={onSaved} />
+        <AddBranchModal key={dialog.branch?.id || 'new'} branch={dialog.branch} initialSection={dialog.section} onManagerChanged={onManagerChanged} owners={owners} existingBranches={branches} onClose={close} onSaved={onSaved} />
       )}
       {dialog?.type === 'view' && <ViewDialog b={dialog.branch} onClose={close} />}
       {dialog?.type === 'review' && <ReviewDialog b={dialog.branch} onClose={close} onDone={onActionDone} run={runAction} />}

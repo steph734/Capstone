@@ -24,9 +24,14 @@ async function appointmentById(db, id) {
 const releaseDue = (db, now) => expireStaleHolds(db, now).catch((e) => console.error('expireStaleHolds failed:', e.message))
 
 /* ───────── Owner ───────── */
-export async function ownerQueue(db, now = new Date()) {
+export async function assertInBranch(db, appointmentId, staff = []) {
+  const a = await appointmentById(db, appointmentId)
+  if (!staff.some((id) => String(id) === String(a.employee_id))) throw new ReviewError(403, 'FORBIDDEN_BRANCH', 'This booking belongs to another branch.')
+}
+
+export async function ownerQueue(db, now = new Date(), staff = null) {
   await releaseDue(db, now)
-  const appts = await db.collection('appointments').find({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true } }).sort({ created_at: -1 }).limit(100).toArray()
+  const appts = await db.collection('appointments').find({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true }, ...(staff ? { employee_id: { $in: staff } } : {}) }).sort({ created_at: -1 }).limit(100).toArray()
   const [employees, branches] = await Promise.all([
     db.collection('employees').find({}, { projection: { branch_id: 1 } }).toArray(),
     db.collection('branchs').find({}, { projection: { branch_name: 1 } }).toArray(),
@@ -178,9 +183,9 @@ export async function therapistRespond(db, employee, user, appointmentId, { acti
 }
 
 /* ───────── sidebar count ───────── */
-export async function badgeCount(db, role, employee) {
+export async function badgeCount(db, role, employee, staff = null) {
   const col = db.collection('appointments')
-  if (role === 'Owner') return col.countDocuments({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true } })
+  if (role === 'Owner' || role === 'Manager') return col.countDocuments({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true }, ...(staff ? { employee_id: { $in: staff } } : {}) })
   if (role === 'Therapist' && employee) {
     return col.countDocuments({ employee_id: employee._id, status: 'Pending', is_archived: { $ne: true }, review_state: { $ne: 'needs_proof' }, payment_state: { $nin: ['awaiting_payment', 'pending_verification', 'expired', 'failed', 'cancelled'] } })
   }

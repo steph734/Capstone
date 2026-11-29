@@ -4,6 +4,7 @@ import BetaTag from '../../components/BetaTag'
 import NotificationBell from '../../components/NotificationBell'
 import SyncStatus from '../../offline/SyncStatus'
 import { getOwnerMenuItems } from './ownerSidebarConfig'
+import BranchSwitcher from './BranchSwitcher'
 import '../PageWithSidebar.css'
 import '../admin/AdminPages.css'
 
@@ -42,6 +43,7 @@ export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, 
           </div>
           <div className="admin-header-right">
             <SyncStatus />
+            {user?.role === 'Owner' && <BranchSwitcher />}
             {headerActions}
             <NotificationBell email={user?.email} />
             <div className="admin-header-badge">

@@ -133,9 +133,13 @@ async function receipt(req, res) {
   let allowed = false
   if (tokenOf(req)) allowed = tokenMatches(tokenOf(req), appointment.access_token_hash)
   if (!allowed) {
-    const ctx = await requireSession(req, res, { roles: ['Owner', 'Therapist'], auditDenied: true })
+    const ctx = await requireSession(req, res, { roles: ['Owner', 'Manager', 'Therapist'], auditDenied: true })
     if (!ctx) return
     if (ctx.user.role === 'Owner') allowed = true // the Owner checks payments
+    else if (ctx.user.role === 'Manager') { // only receipts of their own branch
+      const staff = appointment.employee_id ? await ctx.db.collection('employees').findOne({ _id: appointment.employee_id }) : null
+      allowed = Boolean(ctx.user.branch_id && staff && String(staff.branch_id) === String(ctx.user.branch_id))
+    }
     else {
       // The therapist sees nothing but the status until the Owner has confirmed the payment.
       const employee = await employeeFor(ctx.db, ctx.user)

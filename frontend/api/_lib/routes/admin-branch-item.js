@@ -3,9 +3,10 @@ import { getMongo } from '../mongo.js'
 import { Branch } from '../models/branch.js'
 import { requireSession } from '../session.js'
 import {
-  SUBMIT_STATUSES, str, normalizeStatus, validateBranchInput, resolveOwner, loadOwners, loadBranchStats,
+  SUBMIT_STATUSES, str, normalizeStatus, validateBranchInput, resolveOwner, loadPeople, loadBranchStats, hasPerson,
   serializeBranch, branchNameTaken, auditBranch, missingRequirements,
 } from '../adminBranches.js'
+import { checkManagerChoice, applyManagerChoice } from '../branchManagerChoice.js'
 import { tinProblem, billingChanges, readableValidatorError, TIN_NEEDED_MESSAGE } from '../branchBilling.js'
 
 // GET   /api/admin/branches/:id  -> one branch (with its tax & billing details)
@@ -29,14 +30,15 @@ export default async function handler(req, res) {
     const branch = await Branch.findById(id)
     if (!branch) return res.status(404).json({ error: 'Branch not found.', code: 'NOT_FOUND' })
     if (req.method === 'GET') {
-      const [stats0, owners0] = await Promise.all([loadBranchStats(ctx.db), loadOwners(ctx.db, [branch.owner_id])])
-      return res.json({ branch: serializeBranch(branch.toObject(), { stats: stats0, owner: owners0.get(String(branch.owner_id)) }) })
+      const [stats0, people0] = await Promise.all([loadBranchStats(ctx.db), loadPeople(ctx.db, [branch])])
+      return res.json({ branch: serializeBranch(branch.toObject(), { stats: stats0, people: people0 }) })
     }
     const body = req.body || {}
     const billingBefore = branch.toObject()
     const before = normalizeStatus(branch.status)
     const now = new Date()
     const bad = (error, extra = {}) => res.status(400).json({ error, ...extra })
+    let outcome = {}
 
     if (body.action) {
       if (body.action === 'archive') {
@@ -51,6 +53,7 @@ export default async function handler(req, res) {
         if (before !== 'Archived') return bad('This branch is not archived.')
         const prev = branch.status_before_archive
         branch.status = prev && prev !== 'Archived' ? prev : 'Active'
+        if (branch.status === 'Active' && !hasPerson(branch)) branch.status = 'Draft' // no Manager: it cannot come back Active
         branch.archived_at = null
         branch.updated_at = now
         await branch.save()
@@ -58,7 +61,7 @@ export default async function handler(req, res) {
       } else if (body.action === 'approve') {
         if (before !== 'Under review') return bad('Only branches under review can be approved.')
         if (!branch.tin) return res.status(422).json({ error: TIN_NEEDED_MESSAGE, code: 'TIN_REQUIRED_FOR_ACTIVE', fields: { tin: TIN_NEEDED_MESSAGE } })
-        const missing = missingRequirements(branch, Boolean(branch.owner_id || branch.owner_invite_email))
+        const missing = missingRequirements(branch, hasPerson(branch))
         if (missing.length) return bad(`Cannot approve yet. Missing: ${missing.join(', ')}.`, { missing })
         branch.status = 'Active'
         branch.decline_reason = ''
@@ -92,15 +95,25 @@ export default async function handler(req, res) {
         if (!SUBMIT_STATUSES.includes(status)) fields.status = 'Choose Under review or Active.'
       }
 
+      const isMain = branch.is_main === true
       let ownerPatch = {}
-      if ('owner' in body) {
-        const owner = await resolveOwner(ctx.db, body.owner)
-        if (owner.error) fields.owner = owner.error
-        else ownerPatch = owner
+      let choice = {}
+      if (isMain) {
+        // Main branch: an existing Owner account only (no invite).
+        if ('owner' in body && body.owner) {
+          const owner = body.owner.id ? await resolveOwner(ctx.db, { id: body.owner.id }) : { error: 'Choose an existing Owner account.' }
+          if (owner.error) fields.owner = owner.error
+          else ownerPatch = { owner_id: owner.owner_id, owner_user_id: owner.owner_id }
+        }
+        if (!draft && status === 'Active' && !(ownerPatch.owner_id || hasPerson(branch))) fields.owner = 'The main branch needs an Owner.'
+      } else {
+        choice = await checkManagerChoice(ctx.db, branch.toObject(), body.manager)
+        if (choice.error) fields.manager = choice.error
+        // Moving INTO Active needs an accepted Manager. Branches that are already Active stay editable.
+        if (!draft && status === 'Active' && before !== 'Active' && !branch.manager_user_id && !choice.userId) {
+          fields.manager = 'A branch can only be Active once it has a Manager.'
+        }
       }
-      const ownerId = 'owner' in body ? ownerPatch.owner_id : branch.owner_id
-      const invite = 'owner' in body ? ownerPatch.owner_invite_email : branch.owner_invite_email
-      if (!draft && status === 'Active' && !ownerId && !invite) fields.owner = 'An active branch needs an owner.'
       if (Object.keys(fields).length) return res.status(422).json({ error: 'Please fix the highlighted fields.', code: 'VALIDATION_ERROR', fields })
 
       // TIN: required to move a branch INTO Active (a draft submitted as Active). A branch that is already Active and has
@@ -114,6 +127,7 @@ export default async function handler(req, res) {
       if (!draft && before === 'Draft') branch.submitted_at = now
       await branch.save()
       await auditBranch(ctx, 'branch_updated', branch, `Edited branch "${branch.branch_name}".`, { status_before: before, status_after: status })
+      outcome = await applyManagerChoice({ ...ctx, origin: req.headers.origin }, await ctx.db.collection('branchs').findOne({ _id: branch._id }), choice)
       // who / when / branch / field / old / new for every tax & billing field that really changed
       for (const c of billingChanges(billingBefore, branch.toObject())) {
         await auditBranch(ctx, 'branch_billing_changed', branch, `Changed ${c.field} of branch "${branch.branch_name}".`, c)
@@ -121,9 +135,8 @@ export default async function handler(req, res) {
     }
 
     const stats = await loadBranchStats(ctx.db)
-    const lean = branch.toObject()
-    const owners = await loadOwners(ctx.db, [lean.owner_id])
-    return res.json({ branch: serializeBranch(lean, { stats, owner: owners.get(String(lean.owner_id)) }) })
+    const lean = await ctx.db.collection('branchs').findOne({ _id: branch._id })
+    return res.json({ branch: serializeBranch(lean, { stats, people: await loadPeople(ctx.db, [lean]) }), ...outcome })
   } catch (err) {
     if (err?.code === 121) return res.status(422).json({ error: readableValidatorError(err), code: 'VALIDATION_ERROR' })
     if (err?.code === 11000 && /tin/.test(String(err.message))) return res.status(409).json({ error: 'This TIN is already used by another branch.', code: 'DUPLICATE_TIN', fields: { tin: 'This TIN is already used by another branch.' } })

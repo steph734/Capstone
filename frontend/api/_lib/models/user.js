@@ -13,8 +13,9 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       required: true,
-      enum: ['Super Admin', 'Owner', 'Therapist', 'Patient'],
+      enum: ['Super Admin', 'Owner', 'Manager', 'Therapist', 'Patient'],
     },
+    branch_id: { type: mongoose.Schema.Types.ObjectId }, // Managers only; omitted for every other role
     email: { type: String, required: true, trim: true, lowercase: true },
 
     is_verified: { type: Boolean, required: true, default: false },

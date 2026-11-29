@@ -14,6 +14,7 @@ import { Employee } from '../models/employee.js'
 import { Branch } from '../models/branch.js'
 import { sendApplicationReceivedEmail } from '../employeeEmails.js'
 import { requireSession } from '../session.js'
+import { BRANCH_STAFF, branchScope } from '../branchScope.js'
 
 const DOC_KEYS = ['ptr', 'prc', 'diploma', 'id']
 const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'])
@@ -65,8 +66,8 @@ async function uniqueUsername(base) {
   return candidate
 }
 
-async function handleList(req, res) {
-  const employees = await Employee.find()
+async function handleList(req, res, scope = null) {
+  const employees = await Employee.find(scope ? { branch_id: scope } : {})
     .sort({ created_at: -1 })
     .populate('branch_id', 'branch_name')
     .populate('user_id', 'is_verified')
@@ -237,14 +238,16 @@ export default async function handler(req, res) {
   try {
     await getMongo()
     // Staff records hold IDs, phone numbers and documents: Owner / Super Admin only.
-    if (!(await requireSession(req, res, { roles: ['Owner', 'Super Admin'] }))) return
-    if (req.method === 'GET') return await handleList(req, res)
+    const ctx = await requireSession(req, res, { roles: req.method === 'GET' ? BRANCH_STAFF : ['Owner', 'Super Admin'] })
+    if (!ctx) return
+    if (req.method === 'GET') return await handleList(req, res, branchScope(ctx.user, req))
     if (req.method === 'POST') return await handleCreate(req, res)
     res.setHeader('Allow', 'GET, POST')
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (err) {
     if (err?.status === 400) return res.status(400).json({ error: err.message })
     console.error('employees collection error:', err)
+    if (err.status === 403) return res.status(403).json({ error: err.message, code: err.code })
     return res.status(500).json({ error: req.method === 'GET' ? 'Could not load employees.' : 'Could not save the employee record.' })
   }
 }

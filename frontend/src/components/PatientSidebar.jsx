@@ -151,6 +151,7 @@ const ROLE_PROFILE_PATHS = {
 import useFlowBadge from '../hooks/useFlowBadge'
 
 const DEFAULT_PROFILE_PATH = '/patient/profile'
+const MANAGER_MENU = ['dashboard', 'appointments', 'patients', 'staff', 'reports']
 
 export default function PatientSidebar({
   user,
@@ -174,7 +175,10 @@ export default function PatientSidebar({
   const resolvedMenuItems = (menuItems ?? getPatientMenuItems(effectiveTier)).filter((it) => !(user?.role === 'Patient' && it.id === 'gamified-activities' && clinic.gamified === false)).map((it) => (it.id === 'gamified-activities' && homePractice.count > 0 ? { ...it, badge: homePractice.count } : it))
   // Owner: payments to verify. Therapist: requests waiting for their answer.
   const flowCount = useFlowBadge(user?.role)
-  const menu = flowCount > 0 ? resolvedMenuItems.map((it) => (it.id === 'appointments' ? { ...it, badge: flowCount } : it)) : resolvedMenuItems
+  // A branch Manager sees only their branch screens: no subscription, billing or clinic-wide pages.
+  const isManager = user?.role === 'Manager'
+  const allowed = isManager ? resolvedMenuItems.filter((it) => MANAGER_MENU.includes(it.id)) : resolvedMenuItems
+  const menu = flowCount > 0 ? allowed.map((it) => (it.id === 'appointments' ? { ...it, badge: flowCount } : it)) : allowed
   const unreadCount = useUnreadCount()
   const emailUnreadCount = useEmailUnreadCount(user?.email)
   const navigate = useNavigate()
@@ -199,7 +203,7 @@ export default function PatientSidebar({
   }
 
   const resolvedProfileName = profileName || user?.name || 'Maria Santos'
-  const resolvedProfileRole = profileRoleLabel || user?.role || 'Parent'
+  const resolvedProfileRole = isManager ? 'Branch Manager' : profileRoleLabel || user?.role || 'Parent'
   const resolvedAvatar = profileAvatar || user?.avatar || '/therapy-pro-logo.png'
   const resolvedProfilePath =
     profilePath ||
@@ -225,12 +229,14 @@ export default function PatientSidebar({
             <h3 className="profile-name">{resolvedProfileName}</h3>
             <p className="profile-role">{resolvedProfileRole}</p>
           </div>
+          {!isManager && (
           <button
             className="view-profile-btn"
             onClick={() => handleNavigation(resolvedProfilePath)}
           >
             View Profile
           </button>
+          )}
         </div>
 
         {/* Main Navigation */}

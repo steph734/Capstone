@@ -97,7 +97,7 @@ export function validateSchedule(input, { now = new Date(), startNow = false, ke
 }
 
 export const rolesFor = (audience = {}) => [
-  ...(audience.owners ? ['Owner'] : []),
+  ...(audience.owners ? ['Owner', 'Manager'] : []),
   ...(audience.therapists ? ['Therapist'] : []),
   ...(audience.patients ? ['Patient', 'Guardian'] : []),
 ]

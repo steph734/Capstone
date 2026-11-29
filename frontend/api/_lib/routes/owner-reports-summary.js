@@ -3,6 +3,7 @@ import { requireSession } from '../session.js'
 import { ReportError, parseRange, resolveCompare, COMPARE_MODES } from '../reportsRange.js'
 import { buildSummary, ensureReportIndexes } from '../ownerReports.js'
 import { cacheGet, cacheSet } from '../reportsCache.js'
+import { branchScope, scopedDb } from '../branchScope.js'
 
 // A query value must be a single string (the central guard already strips operators/objects).
 export const one = (v) => (typeof v === 'string' ? v : undefined)
@@ -22,7 +23,7 @@ export default async function handler(req, res) {
   }
   try {
     await getMongo()
-    const ctx = await requireSession(req, res, { roles: ['Owner'] })
+    const ctx = await requireSession(req, res, { roles: ['Owner', 'Manager'] })
     if (!ctx) return
     const q = req.query || {}
     const range = parseRange(one(q.from), one(q.to))
@@ -30,11 +31,12 @@ export default async function handler(req, res) {
     if (!COMPARE_MODES.includes(mode)) throw new ReportError('INVALID_DATE', 'Unknown comparison mode.')
     const compare = resolveCompare(range, mode, one(q.compareFrom), one(q.compareTo))
 
-    const key = [ctx.user._id, range.from, range.to, compare.from, compare.to].join('|')
+    const scope = branchScope(ctx.user, req)
+    const key = [ctx.user._id, String(scope || 'all'), range.from, range.to, compare.from, compare.to].join('|')
     let body = cacheGet(key)
     if (!body) {
       ensureReportIndexes(ctx.db)
-      const data = await buildSummary(ctx.db, range, compare)
+      const data = await buildSummary(scopedDb(ctx.db, scope), range, compare)
       body = { range: { from: range.from, to: range.to }, compareRange: compare, compare: mode, ...data }
       cacheSet(key, body)
     }

@@ -44,7 +44,7 @@ function fakeDb() {
         updateOne: async (q, u) => { const n = state.notes.find((x) => match(x, q)); Object.assign(n, u.$set) },
       },
       soap_note_versions: { insertOne: async (d) => { state.versions.push(d) } },
-      audit_logs: { insertOne: async () => {} },
+      auditlogs: { insertOne: async () => {} },
     }[name]),
   }
 }

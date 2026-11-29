@@ -60,7 +60,7 @@ export const ownerGetRoute = route('subscription qr latest', 'Owner', async (ctx
 })
 
 export const ownerSubmitRoute = route('subscription qr submit', 'Owner', async (ctx, req, res) => {
-  if (await tooManyRequests(res, `sub-qr:${ctx.user._id}`, { max: 8, windowMs: 15 * 60 * 1000 })) return
+  if (await tooManyRequests(res, `sub-qr:${ctx.user._id}`, { max: 8, windowMs: 15 * 60 * 1000, userId: ctx.user._id })) return
   await runUpload(req, res)
   const slug = String(req.body?.plan || '').toLowerCase()
   const period = String(req.body?.period || 'monthly')

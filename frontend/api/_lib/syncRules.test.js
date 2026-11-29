@@ -5,7 +5,7 @@ import { ObjectId } from 'mongodb'
 
 let applyEntry
 
-const store = { therapy_notes: [], appointments: [], patients: [], soap_note_versions: [], audit_logs: [] }
+const store = { therapy_notes: [], appointments: [], patients: [], soap_note_versions: [], auditlogs: [] }
 const match = (d, q) => Object.entries(q).every(([k, v]) => {
   if (v && typeof v === 'object' && '$ne' in v) return String(d[k]) !== String(v.$ne)
   if (v && typeof v === 'object' && '$nin' in v) return !v.$nin.includes(d[k])

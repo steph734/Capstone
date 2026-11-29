@@ -49,7 +49,7 @@ export default async function handler(req, res) {
     const { errors, value } = validateSoap(body, { complete: sign })
     if (Object.keys(errors).length) return res.status(400).json({ error: 'Please fix the highlighted sections.', fields: errors })
     if (sign) {
-      if (await tooManyRequests(res, `sign:${user._id}`, { max: 20, windowMs: 15 * 60 * 1000 })) return
+      if (await tooManyRequests(res, `sign:${user._id}`, { max: 20, windowMs: 15 * 60 * 1000, userId: user._id })) return
       if (!SIGNATURE_RE.test(String(body.signatureImage || '')) || body.signatureImage.length > 600000) {
         return res.status(400).json({ error: 'Draw your signature to sign this note.', fields: { signature: 'A signature is required.' } })
       }

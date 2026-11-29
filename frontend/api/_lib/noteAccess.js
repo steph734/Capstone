@@ -24,14 +24,13 @@ export async function guardianPatientIds(db, email) {
   return rows.map((r) => r._id)
 }
 
-// Insert-only audit trail. This is the only code that touches `audit_logs`:
-// there is deliberately no update or delete path anywhere. (For defence in
-// depth, give the application's database user insert/find only on this
-// collection.)
-// Plain-English wording for the Super Admin "Audit Logs" page (collection `auditlogs`:
-// user, action, IP address, description, time). The description never contains note text
-// or patient names, only the kind of action and the note id.
+// Insert-only audit trail, kept in ONE collection: `auditlogs`. It holds both the readable line the Super Admin
+// "Audit Logs" page shows (user, action, IP address, description, time) and the detail behind it (role, patient, note,
+// extra details). There is deliberately no update or delete path in the app.
+// Plain-English wording for each action. The description never contains note text or patient names, only the kind of
+// action and the note id.
 const AUDIT_WORDS = {
+  session_idle_logout: 'was signed out for being inactive',
   account_email_changed: 'changed their sign-in email',
   create: 'created a session note', view: 'viewed a session note', edit: 'saved a draft of a session note',
   sign: 'signed a session note', sign_failed: 'entered a wrong password while signing a note',
@@ -41,37 +40,25 @@ const AUDIT_WORDS = {
   soap_voice_used: 'used voice dictation in a note', denied: 'was denied access to session notes',
 }
 
-export async function audit(db, { user, role, action, patientId = null, noteId = null, ip = null, meta = null, mirror = true }) {
-  const now = new Date()
+// `description` lets a caller supply its own, more specific sentence. Throws if the row cannot be written, so an action
+// that must be logged is never completed without its record.
+export async function audit(db, { user, role, action, patientId = null, noteId = null, ip = null, meta = null, description = null }) {
+  const who = role || user?.role || null
+  const attempted = action === 'denied' && meta?.attempted ? ` (tried: ${meta.attempted})` : ''
+  const text = description || `${who || 'User'} ${AUDIT_WORDS[action] || action}${noteId ? ` [note ${String(noteId)}]` : ''}${attempted}`
   try {
-    // Detailed trail: who, what, which patient and note, with optional details.
-    await db.collection('audit_logs').insertOne({
-      user_id: user?._id || null, role: role || user?.role || null, action,
-      patient_id: patientId, note_id: noteId, ip, created_at: now,
-      ...(meta ? { meta } : {}),
+    await db.collection('auditlogs').insertOne({
+      user_id: user?._id || null, action, ip_address: String(ip || 'unknown'), description: text, created_at: new Date(),
+      ...(who ? { role: who } : {}), ...(patientId ? { patient_id: patientId } : {}), ...(noteId ? { note_id: noteId } : {}), ...(meta ? { meta } : {}),
     })
   } catch (err) {
-    console.error('audit_logs insert failed:', err.message)
+    console.error('auditlogs insert failed:', err.message)
     throw Object.assign(new Error('Could not record this action in the audit log, so it was not completed.'), { status: 500 })
-  }
-  // Readable copy for the Audit Logs page. Best effort: the detailed row above already exists.
-  if (user?._id && mirror) { // mirror:false when the caller writes its own, more descriptive row (see adminAudit.js)
-    try {
-      const words = AUDIT_WORDS[action] || action
-      const attempted = action === 'denied' && meta?.attempted ? ` (tried: ${meta.attempted})` : ''
-      await db.collection('auditlogs').insertOne({
-        user_id: user._id, action, ip_address: String(ip || 'unknown'),
-        description: `${role || user.role || 'User'} ${words}${noteId ? ` [note ${String(noteId)}]` : ''}${attempted}`,
-        created_at: now,
-      })
-    } catch (err) {
-      console.error('auditlogs mirror failed:', err.message)
-    }
   }
 }
 
 export async function viewedRecently(db, userId, noteId, ms = 10 * 60 * 1000) {
-  return Boolean(await db.collection('audit_logs').findOne({ user_id: userId, note_id: noteId, action: 'view', created_at: { $gte: new Date(Date.now() - ms) } }, { projection: { _id: 1 } }))
+  return Boolean(await db.collection('auditlogs').findOne({ user_id: userId, note_id: noteId, action: 'view', created_at: { $gte: new Date(Date.now() - ms) } }, { projection: { _id: 1 } }))
 }
 
 // The drawn signature is stored encrypted (same AES-256-GCM, bound to the note id).

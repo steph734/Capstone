@@ -59,7 +59,7 @@ const apptDoc = (over = {}) => ({
 const run = (db, user, appt, extra = {}) =>
   completeAppointment({ db, user, id: appt._id, remarks: 'Great session', now: () => NOW, ...extra })
 const build = (appt, more = {}) => fakeDb({
-  appointments: [appt], employees: [empMe, empOther], users: [], audit_logs: [], notifications: [], session_recommendations: [], ...more,
+  appointments: [appt], employees: [empMe, empOther], users: [], auditlogs: [], notifications: [], session_recommendations: [], ...more,
 })
 
 test('completes a confirmed session that has started', async () => {
@@ -73,7 +73,7 @@ test('completes a confirmed session that has started', async () => {
   assert.deepEqual(saved.completed_at, NOW)
   assert.equal(String(saved.completed_by), String(therapistUser._id))
   assert.equal(saved.completion_remarks, 'Great session')
-  assert.equal(db.cols.audit_logs[0].action, 'appointment_completed')
+  assert.equal(db.cols.auditlogs[0].action, 'appointment_completed')
   assert.equal(db.cols.notifications[0].recipient_email, 'maria@x.com')
   assert.match(db.cols.notifications[0].body, /Juan's session on Oct 16 is marked completed/)
   assert.equal(out.body.canRecommend, true)

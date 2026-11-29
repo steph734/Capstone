@@ -20,7 +20,7 @@ export default async function handler(req, res) {
       // body.reason: 'manual' (the user chose to log out) or 'idle' (the browser timed the session out). Anything else counts as manual.
       const reason = req.body?.reason === 'idle' ? 'idle' : 'manual'
       await db.collection('sessions').updateOne({ _id: session._id }, { $set: { revoked: true, revoked_at: new Date(), revoked_reason: reason } })
-      if (reason === 'idle') await audit(db, { user, action: 'session_idle_logout', ip: getClientIp(req), meta: { session_id: String(session._id), detected_by: 'browser' }, mirror: false }).catch(() => {})
+      if (reason === 'idle') await audit(db, { user, action: 'session_idle_logout', ip: getClientIp(req), meta: { session_id: String(session._id), detected_by: 'browser' } }).catch(() => {})
       return res.status(200).json({ ok: true })
     }
     const check = await checkPasswordReentry(db, user, req.body?.password)

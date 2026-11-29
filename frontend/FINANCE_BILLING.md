@@ -12,7 +12,7 @@ tabs are unchanged (the clinic-details card on *How you get paid* is new and fee
 
 ```
 node scripts/finance-setup.mjs                     # DRY RUN: prints what it would do, writes nothing
-node scripts/finance-setup.mjs --apply             # creates invoices + financial_audit_logs, indexes, seeds
+node scripts/finance-setup.mjs --apply             # creates invoices + auditlogs if missing, indexes, seeds
 node scripts/finance-setup.mjs --apply --apply-collmod   # ALSO runs the payments change below
 ```
 
@@ -36,7 +36,7 @@ runs, marking an invoice paid fails cleanly with `PAYMENTS_SCHEMA_OUTDATED` and 
 * Nothing financial is deleted: **void** stores who, when and why; voided records leave all totals.
 * Owner and Super Admin only (403 otherwise). Owners see all branches (decision: the Owner is not linked to a branch in the
   database); every list accepts `branch_id`.
-* Every create / send / mark paid / void is written to `financial_audit_logs` (who, when, action, record id; no request bodies).
+* Every create / send / mark paid / void is written to `auditlogs` (who, when, action, record id; no request bodies).
 
 ## Endpoints (all under `/api/owner`, Bearer session)
 
@@ -108,7 +108,7 @@ and limits are mirrored on the client and the server. Only the clinic **name** s
   the branch), and an Active branch that has one cannot lose it. Older Active branches without a TIN stay editable; their cards show an
   amber "No TIN yet · Add TIN". Changing an Active branch's TIN asks for confirmation. Blank optional fields are omitted on insert and
   unset on update, never saved as `""`. MongoDB validator errors (code 121) come back as 422 `VALIDATION_ERROR`.
-* **Audit.** Every change to a billing field writes who / when / branch / field / old / new to `audit_logs` (mirrored to `auditlogs`).
+* **Audit.** Every change to a billing field writes who / when / branch / field / old / new to `auditlogs`.
 * **Owner, How you get paid → Clinic details on invoices: VIEW ONLY.** Pick one of *your* branches (`branchs.owner_id` = your user id;
   the Super Admin sees all); the picker shows each branch's TIN or an amber "No TIN yet". Values are read-only text with a lock (no
   inputs, no Save button). Every write method on `/api/owner/billing/branches` (and the old `PUT /api/owner/clinic`) is a 403

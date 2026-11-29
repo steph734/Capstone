@@ -29,7 +29,7 @@ Every refusal is a **403** and is written to the audit trail as `denied` (`requi
   **Back it up.** Without it the notes cannot be read.
 
 ## 4. Audit logging
-Each action writes two rows: a detailed row in `audit_logs` (who, role, patient, note, IP, details) and a readable row in `auditlogs`, which the **Super Admin Audit Logs page** reads. Logged: note created, viewed, draft saved, signed, **sign failed**, **signing locked**, addendum added, shared/unshared, voided, exported/printed, **voice log downloaded**, **access denied**. Descriptions never contain note text or patient names.
+Each action writes one row in `auditlogs` (who, role, patient, note, IP, details and a readable description), which the **Super Admin Audit Logs page** reads. Logged: note created, viewed, draft saved, signed, **sign failed**, **signing locked**, addendum added, shared/unshared, voided, exported/printed, **voice log downloaded**, **access denied**. Descriptions never contain note text or patient names.
 `GET /api/audit-logs` previously had no login check; it is now **Super Admin only**.
 
 ## 5. Hardening added

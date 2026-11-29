@@ -14,7 +14,7 @@ import { publishGame, unpublishGame } from './builder/builderApi'
 // /admin/games-library/games — every game, its last-30-days usage, and the
 // owner requests waiting for a decision. Super Admin only (checked on the
 // server); publish / unpublish / delete / approve / decline all land in
-// audit_logs. Status, search, skill, difficulty, sort and view live in the URL.
+// auditlogs. Status, search, skill, difficulty, sort and view live in the URL.
 const GREEN = '#234C40'
 const BUILDER = '/admin/games-library/builder'
 const STATE = {

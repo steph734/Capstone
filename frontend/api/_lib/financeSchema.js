@@ -64,7 +64,7 @@ export const INDEXES = {
     { key: { expense_type: 1, utility_type: 1, bill_date: -1 }, options: { name: 'type_utility_date' } },
   ],
   vendors: [{ key: { vendor_name: 1 }, options: { unique: true, name: 'uniq_vendor_name' } }],
-  financial_audit_logs: [{ key: { entity: 1, entity_id: 1, created_at: -1 }, options: { name: 'entity_trail' } }],
+  auditlogs: [{ key: { entity: 1, entity_id: 1, created_at: -1 }, options: { name: 'entity_trail' } }], // the finance trail lives in the one audit log
 }
 
 export const VENDOR_SEED = [

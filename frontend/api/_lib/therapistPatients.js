@@ -239,8 +239,7 @@ export async function deletePatient(db, employee, user, id, confirmName) {
       await db.collection('patients').deleteOne({ _id: p._id }, opts)
     })
   } finally { await session.endSession() }
-  await db.collection('audit_logs').insertOne({ user_id: user._id, role: user.role, action: 'patient_delete', patient_id: p._id, ip: null, created_at: new Date(), meta: { name_hash: crypto.createHash('sha256').update(fullName(p)).digest('hex').slice(0, 12), removed } }).catch((e) => console.error('delete audit failed:', e.message))
-  await db.collection('auditlogs').insertOne({ user_id: user._id, action: 'patient_delete', ip_address: 'unknown', description: 'Deleted a patient record (financial records kept anonymised).', created_at: new Date() }).catch(() => {})
+  await db.collection('auditlogs').insertOne({ user_id: user._id, role: user.role, action: 'patient_delete', patient_id: p._id, ip_address: 'unknown', description: 'Deleted a patient record (financial records kept anonymised).', created_at: new Date(), meta: { name_hash: crypto.createHash('sha256').update(fullName(p)).digest('hex').slice(0, 12), removed } }).catch((e) => console.error('delete audit failed:', e.message))
   return { ok: true, removed }
 }
 
@@ -451,7 +450,7 @@ export async function createPatient(db, employee, user, body, idempotencyKey) {
     } catch (err) { console.error('patient invite email failed:', err.message); inviteStatus = 'failed' }
     await db.collection('patients').updateOne({ _id: patientId }, { $set: { invite_status: inviteStatus, invite_sent_at: inviteStatus === 'sent' ? new Date() : null } }).catch(() => {})
   }
-  await db.collection('audit_logs').insertOne({ user_id: user._id, role: user.role, action: 'patient_create', patient_id: patientId, created_at: new Date(), meta: { method: v.method } }).catch(() => {})
+  await db.collection('auditlogs').insertOne({ user_id: user._id, role: user.role, action: 'patient_create', ip_address: 'unknown', description: `${user.role} added a patient record`, patient_id: patientId, created_at: new Date(), meta: { method: v.method } }).catch(() => {})
   return {
     patient: { id: String(patientId), patientCode: patientCodeOf(patientId), name: `${v.firstName} ${v.lastName}`, nickname: v.nickname || null, guardianName: `${v.gFirst} ${v.gLast}`, guardianEmail: v.email },
     payment: { ...paymentView(payment), statusLabel: STATUS_LABEL[payment.status], reference: online ? v.reference.display : null },
@@ -520,7 +519,7 @@ export async function decideRegistrationPayment(db, employee, user, id, approve,
   const now = new Date()
   await db.collection('payments').updateOne({ _id: pay._id, status: 'awaiting_verification' }, { $set: { status: approve ? 'completed' : 'failed', decided_at: now, decided_by: user._id, ...(approve ? {} : { reject_reason: str(reason).slice(0, 200) }), updated_at: now } })
   if (approve) invalidateReportsCache() // Owner Reports are cached for about a minute; new money must show up
-  await db.collection('audit_logs').insertOne({ user_id: user._id, role: user.role, action: approve ? 'payment_verified' : 'payment_rejected', patient_id: pay.patient_id, created_at: now, meta: { payment: String(pay._id), kind: 'first_session' } }).catch(() => {})
+  await db.collection('auditlogs').insertOne({ user_id: user._id, role: user.role, action: approve ? 'payment_verified' : 'payment_rejected', ip_address: 'unknown', description: `${user.role} ${approve ? 'verified' : 'rejected'} a first-session payment`, patient_id: pay.patient_id, created_at: now, meta: { payment: String(pay._id), kind: 'first_session' } }).catch(() => {})
   return { ok: true, paymentStatus: approve ? 'verified' : 'rejected' }
 }
 

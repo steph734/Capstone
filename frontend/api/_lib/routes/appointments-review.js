@@ -27,7 +27,7 @@ function guarded(method, fn, { needsId = true } = {}) {
       const { db, user, ip } = ctx
       const employee = await employeeFor(db, user)
       if (!employee) return res.status(403).json({ error: 'Your account is not linked to a staff record.', code: 'NOT_YOUR_APPOINTMENT' })
-      if (method === 'POST' && await tooManyRequests(res, `review:${user._id || user.email}`, { max: 60, windowMs: 10 * 60 * 1000 })) return
+      if (method === 'POST' && await tooManyRequests(res, `review:${user._id || user.email}`, { max: 60, windowMs: 10 * 60 * 1000, userId: user._id })) return
       let appt = null
       if (needsId) {
         const id = String(req.params.id || '')

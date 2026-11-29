@@ -32,8 +32,7 @@ const diff = (o, keys) => Object.fromEntries(keys.map((k) => [k, o?.[k] ?? null]
 
 async function record(ctx, action, description, meta) {
   try {
-    await audit(ctx.db, { user: ctx.user, action, ip: ctx.ip, meta, mirror: false })
-    await ctx.db.collection('auditlogs').insertOne({ user_id: ctx.user._id, action, ip_address: ctx.ip || 'unknown', description, created_at: new Date() })
+    await audit(ctx.db, { user: ctx.user, action, ip: ctx.ip, meta, description })
   } catch (e) { console.error('system downtime audit failed:', e.message) }
 }
 

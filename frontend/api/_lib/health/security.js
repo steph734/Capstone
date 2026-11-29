@@ -49,7 +49,7 @@ export async function onLoginFailure(db, req, { ip, email, user }) {
     await ensureHealthStore(db)
     const s = (await getSettings(db)).protection
     const now = new Date()
-    await db.collection(COLS.attempts).insertOne({ ip, emailHash: hashEmail(email), success: false, ...(user?.role ? { role: user.role } : {}), ...(clientCountry(req) ? { country: clientCountry(req) } : {}), ...(user?._id ? { userId: user._id } : {}), createdAt: now })
+    await db.collection(COLS.attempts).insertOne({ kind: 'login', ip, emailHash: hashEmail(email), success: false, ...(user?.role ? { role: user.role } : {}), ...(clientCountry(req) ? { country: clientCountry(req) } : {}), ...(user?._id ? { userId: user._id } : {}), createdAt: now })
     const cfg = s.blockAfterFailed
     if (!cfg.enabled || user?.role === 'Super Admin') return
     const since = new Date(now.getTime() - cfg.windowMin * MIN)
@@ -74,7 +74,7 @@ export async function onLoginSuccess(db, req, { ip, email, user }) {
     await ensureHealthStore(db)
     const country = clientCountry(req)
     const now = new Date()
-    await db.collection(COLS.attempts).insertOne({ ip, emailHash: hashEmail(email), success: true, role: user.role, ...(country ? { country } : {}), userId: user._id, createdAt: now })
+    await db.collection(COLS.attempts).insertOne({ kind: 'login', ip, emailHash: hashEmail(email), success: true, role: user.role, ...(country ? { country } : {}), userId: user._id, createdAt: now })
     if (user.role === 'Super Admin') await logEvent(db, { type: 'admin_login', level: 'info', ip, country, userId: user._id, role: user.role, target: 'Super Admin', message: 'Super Admin signed in' })
     if (!country) return
     const since = new Date(now.getTime() - 90 * 86400000)

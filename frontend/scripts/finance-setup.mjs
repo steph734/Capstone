@@ -1,7 +1,7 @@
 // Idempotent setup for Sales / Billing (invoices + expenses).
 //
 //   node scripts/finance-setup.mjs                 DRY RUN: only prints what it would do (touches nothing)
-//   node scripts/finance-setup.mjs --apply         creates `invoices` + `financial_audit_logs` if missing, builds indexes,
+//   node scripts/finance-setup.mjs --apply         creates `invoices` + `auditlogs` if missing, builds indexes,
 //                                                  upserts vendors, counters and the clinic_settings document
 //   node scripts/finance-setup.mjs --apply --apply-collmod
 //                                                  ALSO changes the live `payments` validator (see below)
@@ -16,7 +16,7 @@ export async function setup(db, { apply = false, applyCollMod = false, log = con
   const existing = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name))
   const todo = (what) => log(`${apply ? '[apply]' : '[dry-run]'} ${what}`)
 
-  for (const [name, validator] of [['invoices', INVOICES_VALIDATOR], ['financial_audit_logs', null]]) {
+  for (const [name, validator] of [['invoices', INVOICES_VALIDATOR], ['auditlogs', null]]) {
     if (existing.has(name)) { log(`ok: ${name} already exists`); continue }
     todo(`create collection ${name}${validator ? ' with validator' : ''}`)
     if (apply) await db.createCollection(name, validator ? { validator, validationLevel: 'strict', validationAction: 'error' } : {})

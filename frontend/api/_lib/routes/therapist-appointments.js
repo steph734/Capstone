@@ -63,7 +63,7 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'Not found.' })
     }
     if (req.method !== 'PATCH' || !id || !action) return allow(res, ['GET', 'PATCH'])
-    if (await tooManyRequests(res, `appts:${user._id || user.email}`, { max: 90, windowMs: 10 * 60 * 1000 })) return
+    if (await tooManyRequests(res, `appts:${user._id || user.email}`, { max: 90, windowMs: 10 * 60 * 1000, userId: user._id })) return
 
     if (!T.isOid(id)) return res.status(404).json({ error: 'Appointment not found.' })
     const log = (what, appt) => audit(db, { user, action: what, patientId: appt?.patient_id || null, ip, meta: { appointment: id } }).catch(() => {})

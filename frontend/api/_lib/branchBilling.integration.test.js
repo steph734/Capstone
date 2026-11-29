@@ -87,7 +87,7 @@ d('branch TIN and invoice details on the real handlers', () => {
       expect(doc.address).toBe('2F Atrium, Iloilo City, Iloilo') // required by the live validator
       expect(doc.email).toBe('iloilo@therapypro.ph') // the branch email keeps its own field, separate from billing_email
       ids.iloilo = r.body.branch.id
-      const logs = await testDb.collection('audit_logs').find({ action: 'branch_billing_changed', 'meta.branch_id': ids.iloilo }).toArray()
+      const logs = await testDb.collection('auditlogs').find({ action: 'branch_billing_changed', 'meta.branch_id': ids.iloilo }).toArray()
       expect(logs.map((l) => l.meta.field).sort()).toEqual(['billing_email', 'default_invoice_terms', 'payment_instructions', 'tin', 'website'])
       expect(logs[0].user_id).toBeTruthy(); expect(logs[0].created_at).toBeTruthy()
     })
@@ -131,9 +131,9 @@ d('branch TIN and invoice details on the real handlers', () => {
       expect(r.status).toBe(200)
       const doc = await raw(ids.iloilo)
       expect(Object.keys(doc)).not.toContain('website'); expect(doc.tin).toBe('987-654-321-00002'); expect(doc.billing_email).toBe('billing.iloilo@therapypro.ph')
-      const tinLog = await testDb.collection('audit_logs').findOne({ action: 'branch_billing_changed', 'meta.branch_id': ids.iloilo, 'meta.field': 'tin', 'meta.new': '987-654-321-00002' })
+      const tinLog = await testDb.collection('auditlogs').findOne({ action: 'branch_billing_changed', 'meta.branch_id': ids.iloilo, 'meta.field': 'tin', 'meta.new': '987-654-321-00002' })
       expect(tinLog.meta.old).toBe(TIN_A)
-      expect(await testDb.collection('audit_logs').findOne({ action: 'branch_billing_changed', 'meta.field': 'website', 'meta.new': null })).toBeTruthy()
+      expect(await testDb.collection('auditlogs').findOne({ action: 'branch_billing_changed', 'meta.field': 'website', 'meta.new': null })).toBeTruthy()
     })
     it('an Active branch that has a TIN cannot lose it; older Active branches without one stay editable; approve needs a TIN', async () => {
       sa()

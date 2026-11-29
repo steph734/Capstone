@@ -13,7 +13,7 @@ import { tinProblem, billingChanges, readableValidatorError, TIN_NEEDED_MESSAGE 
 // PATCH /api/admin/branches/:id
 //   { action: 'archive' | 'restore' | 'approve' | 'decline', reason? }  or
 //   { name, city, ..., owner, services, hours, draft? }  -> edit fields.
-// Super Admin only; every change is written to audit_logs.
+// Super Admin only; every change is written to auditlogs.
 export default async function handler(req, res) {
   if (req.method !== 'PATCH' && req.method !== 'GET') {
     res.setHeader('Allow', 'GET, PATCH')

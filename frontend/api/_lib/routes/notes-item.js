@@ -136,7 +136,7 @@ export default async function handler(req, res) {
     // ── History ──────────────────────────────────────────────────────────
     if (action === 'history') {
       const [logs, versions] = await Promise.all([
-        db.collection('audit_logs').find({ note_id: _id }).sort({ created_at: -1 }).limit(200).toArray(),
+        db.collection('auditlogs').find({ note_id: _id }).sort({ created_at: -1 }).limit(200).toArray(),
         db.collection('soap_note_versions').find({ note_id: _id }, { projection: { version: 1, kind: 1, created_at: 1, created_by: 1, content_hash: 1 } }).sort({ version: -1 }).toArray(),
       ])
       const ids = [...new Set([...logs.map((l) => l.user_id), ...versions.map((v) => v.created_by)].filter(Boolean).map(String))]
@@ -178,7 +178,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'sign' || action === 'addendum') {
-      if (await tooManyRequests(res, `sign:${user._id}`, { max: 20, windowMs: 15 * 60 * 1000 })) return
+      if (await tooManyRequests(res, `sign:${user._id}`, { max: 20, windowMs: 15 * 60 * 1000, userId: user._id })) return
     }
 
     if (action === 'sign') {

@@ -11,7 +11,7 @@ import {
 
 export const COL = {
   branches: 'branchs', expenses: 'expenses', vendors: 'vendors', invoices: 'invoices', payments: 'payments',
-  patients: 'patients', appointments: 'appointments', counters: 'counters', audit: 'financial_audit_logs',
+  patients: 'patients', appointments: 'appointments', counters: 'counters', audit: 'auditlogs',
   clinic: 'clinic_settings', employees: 'employees', users: 'users', notifications: 'notifications',
 }
 
@@ -98,9 +98,16 @@ export async function nextSeq(db, key, session) {
 export const formatRef = (prefix, n, pad = 4) => `${prefix}-${String(n).padStart(pad, '0')}`
 
 // ── audit trail (who, when, action, record id; never request bodies or patient names) ──
+const FINANCE_VERBS = { create: 'created', update: 'updated', mark_paid: 'marked as paid', void: 'voided', send: 'sent', remind: 'sent a reminder for', attach: 'attached a file to' }
+export function financeSentence(role, action) {
+  const [what, verb] = String(action).split('.')
+  const thing = what === 'clinic' ? 'the clinic details' : what === 'invoice' || what === 'expense' ? `an ${what}` : `a ${what}`
+  return `${role || 'User'} ${FINANCE_VERBS[verb] || verb || 'changed'} ${thing}`
+}
 export async function financeAudit(db, ctx, { action, entity, entityId, meta }) {
   await db.collection(COL.audit).insertOne({
-    user_id: ctx.user._id, role: ctx.user.role, action, entity, entity_id: entityId, ip: ctx.ip || null, created_at: new Date(),
-    ...(meta ? { meta } : {}),
+    user_id: ctx.user._id, role: ctx.user.role, action, ip_address: String(ctx.ip || 'unknown'),
+    description: financeSentence(ctx.user.role, action), created_at: new Date(),
+    entity, ...(entityId ? { entity_id: entityId } : {}), ...(meta ? { meta } : {}),
   })
 }

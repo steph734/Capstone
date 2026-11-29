@@ -40,8 +40,8 @@ export default async function handler(req, res) {
       return res.status(200).json({ valid, available: valid && !used })
     }
     const branch = await M.findBranch(db, req.body?.branchId)
-    if (action === 'resendManagerInvite' && await tooManyRequests(res, `invite-resend:${branch._id}`, { max: 1, windowMs: 60 * 1000 })) return
-    if (await tooManyRequests(res, `branch-manager:${ctx.user._id}`, { max: 40, windowMs: 10 * 60 * 1000 })) return
+    if (action === 'resendManagerInvite' && await tooManyRequests(res, `invite-resend:${branch._id}`, { max: 1, windowMs: 60 * 1000, userId: ctx.user._id })) return
+    if (await tooManyRequests(res, `branch-manager:${ctx.user._id}`, { max: 40, windowMs: 10 * 60 * 1000, userId: ctx.user._id })) return
     const run = {
       assignBranchManager: () => M.assignManager(ctx, branch, req.body?.userId),
       inviteBranchManager: () => M.inviteManager(ctx, branch, req.body?.email),

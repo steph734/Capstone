@@ -94,7 +94,7 @@ export async function requireSession(req, res, { roles, idle = true, touch = tru
       // Over the idle limit: the session is ended for good (not just locked) and the logout is written to the audit trail.
       await db.collection('sessions').updateOne({ _id: session._id, revoked: false }, { $set: { revoked: true, revoked_at: new Date(), revoked_reason: 'idle' } }).catch(() => {})
       const who = await db.collection('users').findOne({ _id: session.user_id }, { projection: { role: 1 } }).catch(() => null)
-      await audit(db, { user: { _id: session.user_id, role: session.role || who?.role }, action: 'session_idle_logout', ip: getClientIp(req), meta: { session_id: String(session._id), detected_by: 'server' }, mirror: false }).catch(() => {})
+      await audit(db, { user: { _id: session.user_id, role: session.role || who?.role }, action: 'session_idle_logout', ip: getClientIp(req), meta: { session_id: String(session._id), detected_by: 'server' } }).catch(() => {})
       res.status(401).json({ error: 'You were signed out after 10 minutes of inactivity. Please sign in again.', code: 'SESSION_IDLE' })
       return null
     }

@@ -198,7 +198,7 @@ export async function apiGuard(req, res, next) {
       }
     }
 
-    if (limit && (await tooManyRequests(res, `${limit.name}:${limit.byIp ? getClientIp(req) : String(ctx.user._id)}`, limit))) return
+    if (limit && (await tooManyRequests(res, `${limit.name}:${limit.byIp ? getClientIp(req) : String(ctx.user._id)}`, { ...limit, userId: ctx.user._id }))) return
     return next()
   } catch (err) {
     console.error('apiGuard error:', err.message)

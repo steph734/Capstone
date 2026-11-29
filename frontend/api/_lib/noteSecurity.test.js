@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs'
 let checkSigningPassword, audit, sealSignature, readSignature, manilaToday, boundedOfflineDate, stripMongoOperators, sameSiteOnly, SIGN_LOCK_MS
 
 // ── tiny fake database ──
-const store = { audit_logs: [], auditlogs: [], sign_attempts: [] }
+const store = { auditlogs: [], sign_attempts: [] }
 const match = (d, q) => Object.entries(q).every(([k, v]) => String(d[k]) === String(v))
 const col = (n) => ({
   findOne: async (q) => store[n].find((d) => match(d, q)) || null,
@@ -45,14 +45,14 @@ describe('signing: wrong passwords are logged and lock signing for 15 minutes', 
     const fifth = await checkSigningPassword(db, user, 'wrong', { ip: '1.2.3.4', noteId })
     expect(fifth).toMatchObject({ ok: false, locked: true })
     expect(fifth.error).toContain('15 minutes')
-    expect(store.audit_logs.filter((l) => l.action === 'sign_failed')).toHaveLength(5)
-    expect(store.audit_logs.filter((l) => l.action === 'sign_locked')).toHaveLength(1)
+    expect(store.auditlogs.filter((l) => l.action === 'sign_failed')).toHaveLength(5)
+    expect(store.auditlogs.filter((l) => l.action === 'sign_locked')).toHaveLength(1)
   })
   it('refuses even the CORRECT password while locked (and logs the attempt)', async () => {
-    const before = store.audit_logs.length
+    const before = store.auditlogs.length
     const r = await checkSigningPassword(db, user, PASSWORD_HASH, { ip: '1.2.3.4' })
     expect(r).toMatchObject({ ok: false, locked: true })
-    expect(store.audit_logs.length).toBe(before + 1)
+    expect(store.auditlogs.length).toBe(before + 1)
   })
   it('works again after the 15 minutes, and a correct password resets the counter', async () => {
     store.sign_attempts[0].lock_until = new Date(Date.now() - 1000) // the lock has expired
@@ -63,11 +63,10 @@ describe('signing: wrong passwords are logged and lock signing for 15 minutes', 
 })
 
 describe('audit trail', () => {
-  it('writes the detailed row AND a readable line for the Audit Logs page, without note text', async () => {
-    store.audit_logs.length = 0; store.auditlogs.length = 0
+  it('writes one row with both the detail and a readable line for the Audit Logs page, without note text', async () => {
+    store.auditlogs.length = 0
     const noteId = new ObjectId()
     await audit(db, { user, action: 'sign', patientId: new ObjectId(), noteId, ip: '9.9.9.9' })
-    expect(store.audit_logs).toHaveLength(1)
     expect(store.auditlogs).toHaveLength(1)
     expect(store.auditlogs[0]).toMatchObject({ action: 'sign', ip_address: '9.9.9.9' })
     expect(store.auditlogs[0].description).toContain('signed a session note')

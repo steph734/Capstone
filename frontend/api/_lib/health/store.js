@@ -53,6 +53,7 @@ async function setup(db) {
     ix(COLS.events, { createdAt: -1 }), ix(COLS.events, { level: 1, status: 1 }), ix(COLS.events, { ip: 1, createdAt: -1 }),
     ix(COLS.blocked, { ip: 1 }, { unique: true }), ix(COLS.blocked, { expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ix(COLS.attempts, { ip: 1, createdAt: -1 }), ix(COLS.attempts, { createdAt: 1 }, { expireAfterSeconds: 7 * 86400, name: 'createdAt_ttl' }), ix(COLS.attempts, { userId: 1, success: 1, createdAt: -1 }),
+    ix(COLS.attempts, { expires_at: 1 }, { expireAfterSeconds: 0 }), // rate-limit counters in the same collection
     ix(COLS.rules, { key: 1 }, { unique: true }), ix(COLS.incidents, { startedAt: -1 }), ix(COLS.risks, { key: 1 }, { unique: true }),
     ix(COLS.slow, { lastSeenAt: 1 }, { expireAfterSeconds: 7 * 86400 }), ix(COLS.rollups, { expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ])

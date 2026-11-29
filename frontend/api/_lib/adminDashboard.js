@@ -89,24 +89,19 @@ function activityKind(action) {
 
 async function loadRecentActivity(db, range) {
   const q = { created_at: { $gte: range.start, $lte: range.end } }
-  const [legacy, trail] = await Promise.all([
-    db.collection('auditlogs').find(q).sort({ created_at: -1 }).limit(5).toArray(),
-    // Branch actions are mirrored into `auditlogs`, so skip them here.
-    db.collection('audit_logs').find({ ...q, action: { $not: /^branch_/ } }).sort({ created_at: -1 }).limit(5).toArray(),
-  ])
-  const ids = [...new Set([...legacy, ...trail].map((r) => r.user_id).filter(Boolean).map(String))]
+  const trail = await db.collection('auditlogs').find(q).sort({ created_at: -1 }).limit(5).toArray()
+  const ids = [...new Set(trail.map((r) => r.user_id).filter(Boolean).map(String))]
   const { ObjectId } = await import('mongodb')
   const users = ids.length
     ? await db.collection('users').find({ _id: { $in: ids.map((i) => new ObjectId(i)) } }, { projection: { full_name: 1, role: 1 } }).toArray()
     : []
   const who = new Map(users.map((u) => [String(u._id), u]))
-  const rows = [
-    ...legacy.map((r) => ({ id: String(r._id), action: r.action, text: r.description, user: who.get(String(r.user_id)), at: r.created_at })),
-    ...trail.map((r) => {
-      const u = who.get(String(r.user_id))
-      return { id: String(r._id), action: r.action, text: `${u?.full_name || 'A user'} ${NOTE_VERBS[r.action] || r.action}`, user: u, at: r.created_at }
-    }),
-  ]
+  const rows = trail.map((r) => {
+    const u = who.get(String(r.user_id))
+    // Session-note actions read better with the person's name; everything else already has its own sentence.
+    const text = NOTE_VERBS[r.action] ? `${u?.full_name || 'A user'} ${NOTE_VERBS[r.action]}` : r.description || r.action
+    return { id: String(r._id), action: r.action, text, user: u, at: r.created_at }
+  })
   return rows.sort((a, b) => b.at - a.at).slice(0, 5).map((r) => ({
     id: r.id, kind: activityKind(r.action), text: r.text, role: r.user?.role || 'System', at: r.at,
   }))

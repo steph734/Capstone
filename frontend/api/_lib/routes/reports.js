@@ -3,7 +3,7 @@
 //        -> { kpis, charts, table: { rows, total, page, limit }, meta, ... }      cached 2 minutes per user + filters (not for `patient`)
 //   GET  /api/reports/:type/rows?...   every row for exports (same filters, no paging)
 //   GET  /api/reports/patients         -> [{ id, name }] for the Patient dropdown (only the caller's own patients for a therapist)
-//   POST /api/reports/export-log       { type, format, filters, anonymized }  -> audit_logs row (no patient data)
+//   POST /api/reports/export-log       { type, format, filters, anonymized }  -> auditlogs row (no patient data)
 //   PUT  /api/reports/remarks          { patientId, text }  -> therapist remarks saved with the individual patient report
 // A therapist only ever sees their own patients; the scope is decided on the server.
 import { ObjectId } from 'mongodb'

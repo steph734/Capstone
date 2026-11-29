@@ -41,7 +41,7 @@ export default async function handler(req, res) {
     if (!ctx) return
     const { db, user, ip } = ctx
     res.setHeader('Cache-Control', 'no-store')
-    if (rule.method === 'POST' && await tooManyRequests(res, `flow:${user._id}`, { max: 60, windowMs: 10 * 60 * 1000 })) return
+    if (rule.method === 'POST' && await tooManyRequests(res, `flow:${user._id}`, { max: 60, windowMs: 10 * 60 * 1000, userId: user._id })) return
     const employee = user.role === 'Therapist' ? await employeeFor(db, user) : null
     // Owner and Manager screens are limited to a branch: the Manager's own, or the one the Owner picked.
     const scope = ['Owner', 'Manager'].includes(user.role) ? branchScope(user, req) : null

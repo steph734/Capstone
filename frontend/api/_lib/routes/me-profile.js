@@ -91,7 +91,7 @@ export default async function handler(req, res) {
     const now = new Date()
     const email = lower(out.email)
     if (isOwner && email && email !== lower(ctx.user.email)) {
-      if (await tooManyRequests(res, `email-change:${userId}`, { max: 10, windowMs: 15 * 60 * 1000 })) return
+      if (await tooManyRequests(res, `email-change:${userId}`, { max: 10, windowMs: 15 * 60 * 1000, userId })) return
       const refused = await changeEmail(ctx, req, email)
       if (refused.fields) return res.status(422).json({ error: Object.values(refused.fields)[0], fields: refused.fields })
     }

@@ -199,16 +199,11 @@ export function serializeBranch(b, { stats, people = new Map() }) {
   }
 }
 
-// Writes the action to `audit_logs` (the app's insert-only trail, throws if it
-// cannot be recorded) and mirrors it into `auditlogs`, which feeds the Super
+// Writes the action to `auditlogs` (the app's insert-only trail, throws if it cannot be recorded), which feeds the Super
 // Admin Audit Logs page.
 export async function auditBranch(ctx, action, branch, description, extra = {}) {
   const meta = { branch_id: String(branch._id), branch_name: branch.branch_name, ...extra }
-  await audit(ctx.db, { user: ctx.user, action, ip: ctx.ip, meta })
-  await ctx.db.collection('auditlogs').insertOne({
-    user_id: ctx.user._id, action, ip_address: ctx.ip || 'unknown',
-    description, created_at: new Date(),
-  }).catch((err) => console.error('auditlogs mirror failed:', err.message))
+  await audit(ctx.db, { user: ctx.user, action, ip: ctx.ip, meta, description })
 }
 
 // Step 2 of the modal: either an existing Owner account or an email to invite.

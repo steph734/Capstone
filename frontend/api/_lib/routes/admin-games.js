@@ -8,7 +8,7 @@
 //
 // Publish / unpublish go through /api/admin/builder/games/:id/publish|unpublish
 // (they run the "ready to publish" checklist); approve / decline go through
-// /api/admin/game-requests. Every one of those writes an audit_logs row.
+// /api/admin/game-requests. Every one of those writes an auditlogs row.
 import { ObjectId } from 'mongodb'
 import { getMongo } from '../mongo.js'
 import { requireSession } from '../session.js'

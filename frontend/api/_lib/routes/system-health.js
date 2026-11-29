@@ -140,14 +140,8 @@ export default async function handler(req, res) {
           return ok({ confirmed: true })
         }
         if (kind === 'retention') {
-          const days = [30, 90, 180, 365].includes(Number(body.days)) ? Number(body.days) : null
-          if (!days || body.confirm !== true) return fail(res, 422, 'INVALID', 'Choose 30, 90, 180 or 365 days and confirm. Logs older than that are deleted.')
-          const secs = days * 86400
-          const existing = (await db.collection('auditlogs').indexes()).find((i) => i.expireAfterSeconds != null && i.key?.created_at)
-          if (existing) await db.command({ collMod: 'auditlogs', index: { keyPattern: { created_at: 1 }, expireAfterSeconds: secs } })
-          else await db.collection('auditlogs').createIndex({ created_at: 1 }, { expireAfterSeconds: secs })
-          await securityChecks(db); await audit('audit_retention_changed', `Set audit log retention to ${days} days.`, { days })
-          return ok({ days })
+          // `auditlogs` also holds the clinical record (who viewed and signed session notes), so it is never auto-deleted.
+          return fail(res, 409, 'RETENTION_LOCKED', 'Automatic deletion is turned off: the audit log also holds the clinical record.')
         }
         return fail(res, 422, 'INVALID', 'Unknown risk action.')
       }

@@ -9,7 +9,7 @@ import {
 
 // PATCH  /api/admin/plans/:id  { action: 'hide' | 'show' | 'beta_testers', emails? }  or the edit fields.
 // DELETE /api/admin/plans/:id  only when the plan has no subscribers.
-// Super Admin only; every change is written to audit_logs.
+// Super Admin only; every change is written to auditlogs.
 export default async function handler(req, res) {
   if (req.method !== 'PATCH' && req.method !== 'DELETE') {
     res.setHeader('Allow', 'PATCH, DELETE')

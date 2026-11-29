@@ -100,7 +100,7 @@ Log in as an **Owner**.
 ## 15. OWNER side: approve / decline a leave request offline
 - [ ] Online: open **Staff → Leave requests**. Go **Offline**.
 - [ ] Approve one request (and decline another with a reason). They disappear from the list; pill: **2 pending**.
-- [ ] Go **Online**: both sync. MongoDB `leave_request` shows `approved` / `rejected` with `reviewed_by`; the therapist gets the notification and email; `audit_logs` has the entries.
+- [ ] Go **Online**: both sync. MongoDB `leave_request` shows `approved` / `rejected` with `reviewed_by`; the therapist gets the notification and email; `auditlogs` has the entries.
 - [ ] Conflict case: while the owner is offline, a second owner decides the same request. When the first owner reconnects: pill **Review 1**: "This request was already decided…" (nothing is overwritten). **OK, remove it** clears it.
 
 ## 16. Role limits (server enforced)

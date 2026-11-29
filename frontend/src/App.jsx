@@ -403,7 +403,9 @@ function App() {
     // The account email is the one the server session was issued for. Every API call sends it and the server rejects any
     // other ("You can only act on your own account"), so a profile page must never overwrite it with a locally saved
     // profile email. Only display details (name, avatar, ...) are updated here.
-    const { email: _accountEmail, ...safe } = updates || {}
+    // `accountEmail` is passed only after the server has changed the sign-in email in the database.
+    const { email: _accountEmail, accountEmail, ...safe } = updates || {}
+    if (accountEmail) safe.email = accountEmail
     setCurrentUser((prev) => {
       const next = { ...prev, ...safe }
       localStorage.setItem('currentUser', JSON.stringify(next))
@@ -414,7 +416,7 @@ function App() {
   // A patient's saved name and photo (from the server) are applied to the signed-in user as soon as the app knows who
   // they are, so every page and sidebar shows them after a reload or a fresh login, not only the profile page.
   useEffect(() => {
-    if (!isAuthenticated || currentUser?.role !== 'Patient' || !currentUser?.email) return undefined
+    if (!isAuthenticated || !['Patient', 'Owner'].includes(currentUser?.role) || !currentUser?.email) return undefined
     let cancelled = false
     loadMyProfile(currentUser.email).then((saved) => {
       if (cancelled || !saved) return

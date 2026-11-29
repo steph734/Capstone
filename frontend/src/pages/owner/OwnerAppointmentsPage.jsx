@@ -146,8 +146,6 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
   const [viewing, setViewing] = useState(null)
   const [queue, setQueue] = useState([])
   const [reviewId, setReviewId] = useState(null)
-  const [toast, setToast] = useState('')
-  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t) }, [toast])
   const loadQueue = () => flowApi.ownerQueue().then((d) => setQueue(d.items)).catch((e) => console.error('payment queue:', e.message))
   useEffect(() => {
     loadQueue()
@@ -350,8 +348,7 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
       </section>
 
       {viewing && <ViewModal appt={viewing} onClose={() => setViewing(null)} />}
-      {reviewId && queue.length > 0 && <VerifyPaymentModal items={queue} initialId={reviewId} onClose={() => setReviewId(null)} onDone={reviewed} showToast={setToast} />}
-      {toast && <div className="pcq-toast" role="status" aria-live="polite">{toast}</div>}
+      {reviewId && <VerifyPaymentModal items={queue} initialId={reviewId} onClose={() => setReviewId(null)} onDone={reviewed} />}
     </OwnerPageShell>
   )
 }

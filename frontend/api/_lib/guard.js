@@ -81,6 +81,7 @@ const SELF_KEYS = ['email', 'therapistEmail', 'employeeEmail', 'adminEmail', 'ca
 // than their login email, so it is not compared (they still need a sign-in and are rate limited).
 const SKIP_SELF_CHECK = [
   /^\/api\/attendance\//, /^\/api\/employees(\/|$)/, /^\/api\/owner\//, /^\/api\/admin\//,
+  /^\/api\/me\/profile$/, // identifies the caller from the session; the body's email is the NEW address an Owner is changing to
   /^\/api\/(create-payment-intent|create-setup-intent|create-subscription|send-receipt|send-trial-reminder|send-appointment-confirmation)$/,
 ]
 

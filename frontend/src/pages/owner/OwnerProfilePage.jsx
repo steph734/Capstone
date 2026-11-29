@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
 import OwnerPageShell from './OwnerPageShell'
 import '../therapist/TherapistProfilePage.css'
-
-const STORAGE_KEY = 'owner_profile'
+import { loadMyProfile, writeLocalProfile } from '../../utils/myProfile'
+import { authFetch } from '../../utils/session'
+import { sha256Hex } from '../../utils/hash'
 
 const DEFAULT_PROFILE = {
   name: 'Owner',
@@ -23,13 +24,8 @@ const AVATAR_OPTIONS = [
   'https://i.pravatar.cc/150?img=56',
 ]
 
-function loadProfile(user) {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY)
-    if (saved) return { ...DEFAULT_PROFILE, ...JSON.parse(saved) }
-  } catch {}
-  return { ...DEFAULT_PROFILE, name: user?.name || DEFAULT_PROFILE.name }
-}
+// Shown until the saved profile arrives; the name and email always come from the signed-in account.
+const startProfile = (user) => ({ ...DEFAULT_PROFILE, name: user?.name || DEFAULT_PROFILE.name, email: user?.email || DEFAULT_PROFILE.email, avatar: user?.avatar?.startsWith('http') ? user.avatar : DEFAULT_PROFILE.avatar })
 
 function EditIcon() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
@@ -55,30 +51,50 @@ function Field({ icon, label, value, editing, field, draft, onChange }) {
   )
 }
 
+// This browser's copy (used when offline). The server already has the real one.
+const saveLocalCopy = async (profile) => { writeLocalProfile(profile.email, profile) }
+
 export default function OwnerProfilePage({ user, onLogout, menuItems, betaTier, onUpdateUser }) {
-  const [profile, setProfile] = useState(() => loadProfile(user))
+  const [profile, setProfile] = useState(() => startProfile(user))
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(profile)
-  const [toast, setToast] = useState(false)
+  const [toast, setToast] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [password, setPassword] = useState('') // only asked when the email changes
 
-  useEffect(() => { if (editing) setDraft(profile) }, [editing])
-
-  // Keep the login email in sync with the saved profile email (covers profiles
-  // saved before this sync existed).
   useEffect(() => {
-    if (profile.email && user?.email && profile.email !== user.email) {
-      onUpdateUser?.({ email: profile.email })
-    }
+    let live = true
+    loadMyProfile(user?.email)
+      .then((saved) => { if (live && saved) setProfile((p) => ({ ...p, ...saved })) })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const handleSave = () => {
-    setProfile(draft)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(draft))
-    onUpdateUser?.({ name: draft.name, email: draft.email, avatar: draft.avatar })
-    setEditing(false)
-    setToast(true)
-    setTimeout(() => setToast(false), 2800)
+  const startEdit = () => { setDraft(profile); setPassword(''); setError(''); setEditing(true) }
+  const emailChanged = editing && draft.email.trim().toLowerCase() !== String(profile.email).trim().toLowerCase()
+
+  const handleSave = async () => {
+    if (emailChanged && !password) { setError('Enter your password to change your sign-in email.'); return }
+    setSaving(true); setError('')
+    try {
+      const body = { ...draft, ...(emailChanged ? { passwordHash: await sha256Hex(password) } : {}) }
+      // The server decides: nothing changes on screen unless the database accepted it.
+      const { profile: saved } = await authFetch('/api/me/profile', { method: 'PUT', body })
+      const next = { ...draft, ...saved }
+      delete next.passwordHash
+      setProfile(next)
+      if (emailChanged) onUpdateUser?.({ accountEmail: next.email })
+      onUpdateUser?.({ name: next.name, avatar: next.avatar })
+      await saveLocalCopy(next)
+      setEditing(false); setPassword('')
+      setToast(emailChanged ? `Saved. Sign in with ${next.email} from now on.` : 'Profile saved successfully!')
+      setTimeout(() => setToast(''), 4000)
+    } catch (e) {
+      setError(e.message || 'Could not save your profile.')
+    } finally { setSaving(false) }
   }
 
   const set = (field, val) => setDraft(prev => ({ ...prev, [field]: val }))
@@ -99,14 +115,16 @@ export default function OwnerProfilePage({ user, onLogout, menuItems, betaTier, 
           <div className="trp-header-actions">
             {editing ? (
               <>
-                <button className="trp-cancel-btn" onClick={() => setEditing(false)}>Cancel</button>
-                <button className="trp-save-btn" onClick={handleSave}><SaveIcon /> Save Changes</button>
+                <button className="trp-cancel-btn" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
+                <button className="trp-save-btn" onClick={handleSave} disabled={saving}><SaveIcon /> {saving ? 'Saving…' : 'Save Changes'}</button>
               </>
             ) : (
-              <button className="trp-edit-btn" onClick={() => setEditing(true)}><EditIcon /> Edit Profile</button>
+              <button className="trp-edit-btn" onClick={startEdit} disabled={loading}><EditIcon /> Edit Profile</button>
             )}
           </div>
         </div>
+
+        {error && <p role="alert" style={{ margin: 0, padding: '12px 16px', borderRadius: 12, background: '#fdecea', color: '#8a1c13', fontWeight: 700, fontSize: 14 }}>{error}</p>}
 
         {/* Hero */}
         <div className="trp-hero">
@@ -154,6 +172,15 @@ export default function OwnerProfilePage({ user, onLogout, menuItems, betaTier, 
             <div className="trp-field-list">
               <Field label="Full Name" value={profile.name} field="name" icon="👤" {...iconProps} />
               <Field label="Email Address" value={profile.email} field="email" icon="✉️" {...iconProps} />
+              {emailChanged && (
+                <div className="trp-field-row">
+                  <div className="trp-field-icon">🔒</div>
+                  <div className="trp-field-body">
+                    <label className="trp-field-lbl" htmlFor="owner-pass">Current password (needed to change your sign-in email)</label>
+                    <input id="owner-pass" className="trp-field-input" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} />
+                  </div>
+                </div>
+              )}
               <Field label="Phone Number" value={profile.phone} field="phone" icon="📞" {...iconProps} />
               <Field label="Clinic Address" value={profile.address} field="address" icon="📍" {...iconProps} />
             </div>
@@ -178,7 +205,7 @@ export default function OwnerProfilePage({ user, onLogout, menuItems, betaTier, 
         </div>
 
       </div>
-      {toast && <div className="trp-toast">Profile saved successfully!</div>}
+      {toast && <div className="trp-toast" role="status">{toast}</div>}
     </OwnerPageShell>
   )
 }

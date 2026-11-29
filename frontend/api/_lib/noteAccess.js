@@ -32,6 +32,7 @@ export async function guardianPatientIds(db, email) {
 // user, action, IP address, description, time). The description never contains note text
 // or patient names, only the kind of action and the note id.
 const AUDIT_WORDS = {
+  account_email_changed: 'changed their sign-in email',
   create: 'created a session note', view: 'viewed a session note', edit: 'saved a draft of a session note',
   sign: 'signed a session note', sign_failed: 'entered a wrong password while signing a note',
   sign_locked: 'was locked out of signing for 15 minutes after 5 wrong passwords', addendum: 'added an addendum to a signed note',

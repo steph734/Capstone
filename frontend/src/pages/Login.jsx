@@ -78,8 +78,9 @@ export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClic
       return
     }
     if (result?.maintenance) {
-      // The system is down for an update: show the maintenance screen (DowntimeProvider), not an error message.
-      notifyDowntime()
+      // The system is down for an update and this account is not allowed in: show the maintenance screen
+      // (DowntimeProvider), not an error message. Super Admins and test accounts never get here.
+      notifyDowntime({ fromLogin: true })
       return
     }
     if (result?.requiresVerification) {
@@ -97,7 +98,7 @@ export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClic
     const result = await onVerify2fa(twoFactorEmail, code.trim())
     if (result?.success) return
     setIsSubmitting(false)
-    if (result?.maintenance) { notifyDowntime(); return }
+    if (result?.maintenance) { notifyDowntime({ fromLogin: true }); return }
     setLoginError(result?.message || 'That code is not valid.')
     if (result?.locked) { setTwoFactorEmail(''); setCode(''); setPassword('') }
   }

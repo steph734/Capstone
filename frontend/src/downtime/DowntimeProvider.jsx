@@ -106,10 +106,16 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
     navigate('/login', { replace: true })
   }, [navigate])
   useEffect(() => { if (isAuthenticated) { signedOut.current = false; graceAsked.current = false } }, [isAuthenticated])
+  // A Super Admin is never shown the maintenance screen (for example one left over from the login page).
+  useEffect(() => { if (isAuthenticated && role === 'Super Admin') { setBlocked(false); setBlockInfo(null) } }, [isAuthenticated, role])
 
   // Any API call that comes back 503 { maintenance: true } ends up here: show the screen, keep the session and the page.
   useEffect(() => {
     const onDown = (e) => {
+      // Only Therapist / Patient / Owner / Manager users see the maintenance screen: a signed-in one whose call was
+      // refused, or someone whose correct sign-in was refused. A background call on the login page (nobody signed in
+      // yet) or a Super Admin never puts it up, so the Super Admin can always reach the login form.
+      if (!roleRef.current.tracked && !e?.detail?.fromLogin) return
       blockedAt.current = Date.now()
       setBlocked(true)
       setBypass(null)
@@ -194,7 +200,14 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
   const ctx = useMemo(() => ({ status, serverNow, down }), [status, serverNow, down])
 
   let overlay = null
-  if (maintenance) overlay = <MaintenanceScreen dt={shownDt} serverNow={now} onCheck={checkAgain} checking={checking} onAdmin={!isAuthenticated ? () => { setBlocked(false) } : null} />
+  // "Return to login": a signed-in person is signed out first; then the login page shows (Super Admins and test
+  // accounts can sign in there; anyone else gets this screen again after entering the right password).
+  const returnToLogin = () => {
+    if (isAuthenticated) roleRef.current.onLogout('manual')
+    setBlocked(false); setBlockInfo(null)
+    navigate('/login', { replace: true })
+  }
+  if (maintenance) overlay = <MaintenanceScreen dt={shownDt} serverNow={now} onCheck={checkAgain} checking={checking} onAdmin={returnToLogin} />
   else if (backOnline) {
     const done = () => { ls.set(`downtime:${ended.id}:ended`, '1'); if (!isAuthenticated) navigate('/login', { replace: true }); force((n) => n + 1) }
     overlay = <BackOnlineScreen ended={ended} signedIn={isAuthenticated} onContinue={done} />

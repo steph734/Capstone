@@ -161,7 +161,7 @@ export function MaintenanceScreen({ dt, serverNow, onCheck, checking, onAdmin })
           </dl>
           <div className="tp-dt-actions"><button type="button" className="tp-dt-btn primary" onClick={onCheck} disabled={checking} data-autofocus><RefreshCw size={16} aria-hidden="true" className={checking ? 'spin' : ''} /> Check again</button></div>
           <p className="tp-dt-foot">This page checks automatically every 15 seconds.</p>
-          {onAdmin && <button type="button" className="tp-dt-admin" onClick={onAdmin}>Administrator sign-in</button>}
+          {onAdmin && <button type="button" className="tp-dt-login-link" onClick={onAdmin}>Return to login</button>}
         </div>
       </div>
     </FullPage>

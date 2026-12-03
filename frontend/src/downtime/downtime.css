@@ -103,6 +103,10 @@ body.tp-dt-has-banner { padding-top: 44px; }
 .tp-dt-rows dt { display: flex; align-items: center; gap: 10px; color: #5B7469; font-weight: 600; }
 .tp-dt-rows dd { margin: 0; font-weight: 700; text-align: right; }
 .tp-dt-foot { margin: 12px 0 0; font-size: 13px; color: #5B7469; }
+/* "Return to login" text link under Check again (dark green, 9:1 on white) */
+.tp-dt-login-link { display: inline-block; margin-top: 12px; padding: 4px 6px; background: none; border: 0; border-radius: 6px; color: #234B3F; font: 700 14px Inter, system-ui, sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.tp-dt-login-link:hover { color: #16A34A; }
+.tp-dt-login-link:focus-visible { outline: 3px solid #86C9A3; outline-offset: 2px; }
 .tp-dt-admin { margin-top: 10px; background: none; border: 0; color: #5B7469; font: 600 12.5px Inter, system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
 .tp-dt-notes { text-align: left; border: 1px solid #E3EDE8; background: #F8FBF9; border-radius: 14px; padding: 14px 16px; margin-bottom: 18px; }
 .tp-dt-notes ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }

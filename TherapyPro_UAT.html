@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TherapyPro UAT</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 15mm 18mm 15mm;
+    @top-right { content: "THERAPYPRO  |  USER ACCEPTANCE TESTING"; font: 700 8pt Arial, sans-serif; color: #2a7a7a; }
+    @bottom-center { content: "TherapyPro UAT  \2022  Page " counter(page) " of " counter(pages); font: 8pt Arial, sans-serif; color: #555; }
+  }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; color: #222; margin: 0; background: #fff; line-height: 1.3; }
+  h1 { text-align: center; color: #1b3358; font-size: 26pt; margin: 0; letter-spacing: .5px; }
+  .sub { text-align: center; color: #2a7a7a; font-size: 14pt; font-weight: 700; margin: 1mm 0 3mm; }
+  h2 { color: #1b3358; font-size: 14pt; margin: 3.5mm 0 1.5mm; }
+  p { margin: 0 0 2mm; }
+  ul { margin: 0 0 2mm; padding-left: 7mm; }
+  li { margin: 0.5mm 0; }
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 3mm; }
+  th { background: #1b3358; color: #fff; font-weight: 700; padding: 1.6mm; border: 1px solid #d5dde8; text-align: center; }
+  td { padding: 1.5mm 2mm; border: 1px solid #d5dde8; vertical-align: middle; }
+  tbody tr:nth-child(even) td { background: #f1f5f9; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  .c { text-align: center; }
+  .role { font-weight: 700; display: block; }
+  .note { font-style: italic; color: #555; }
+  .line { display: inline-block; border-bottom: 1px solid #333; min-width: 40mm; }
+  .line.short { min-width: 25mm; }
+  .blank { border-bottom: 1px solid #333; height: 5mm; margin-bottom: 1.5mm; }
+  .page-break { break-before: page; }
+  .tc td:nth-child(1) { width: 13%; }
+  .tc td:nth-child(2) { width: 32%; }
+  .tc td:nth-child(3) { width: 30%; }
+  .res { white-space: nowrap; }
+  .sign td { height: 7mm; padding: 1mm 2mm; }
+  .bold { font-weight: 700; }
+</style>
+</head>
+<body>
+
+<h1>THERAPYPRO</h1>
+<div class="sub">USER ACCEPTANCE TESTING (UAT)</div>
+
+<h2>1. Purpose</h2>
+<p>This UAT checks whether TherapyPro supports the daily work of the therapy clinic and its users. Each user representative will try the main tasks for their role and confirm whether the results are correct and easy to use.</p>
+
+<h2>2. Users and participants</h2>
+<p>Four participants are planned, one for each TherapyPro role. This is acceptable for a small project UAT, provided each participant represents the intended user of that role.</p>
+<table>
+  <thead><tr><th style="width:10%">No.</th><th style="width:25%">User role</th><th style="width:35%">Main UAT responsibility</th><th>Participant</th></tr></thead>
+  <tbody>
+    <tr><td class="c">1</td><td>Super Admin</td><td>Manage branches, subscription plans, games library, support tickets and system maintenance</td><td></td></tr>
+    <tr><td class="c">2</td><td>Clinic Owner</td><td>Manage clinic appointments, staff, patients, billing and reports</td><td></td></tr>
+    <tr><td class="c">3</td><td>Therapist</td><td>Manage availability, appointments, SOAP notes, assigned games and attendance</td><td></td></tr>
+    <tr><td class="c">4</td><td>Patient / Guardian</td><td>Sign up, book appointments, view progress and notes, and play assigned games</td><td></td></tr>
+  </tbody>
+</table>
+
+<h2>3. Scope</h2>
+<ul>
+  <li>Account sign-up, OTP verification, login, password reset and role-based access</li>
+  <li>Therapist availability, appointment booking, confirmation, rescheduling and cancellation</li>
+  <li>SOAP session notes, home-practice notes and patient progress tracking</li>
+  <li>Game assignment, gamified activities, badges and play statistics</li>
+  <li>Staff hiring, therapist attendance and leave requests</li>
+  <li>Subscription plans, payments (Stripe test mode), invoices and reports</li>
+  <li>Super Admin functions: branch approval, audit logs, support tickets and system maintenance</li>
+  <li>Offline use and synchronization, speech-to-text and text-to-speech, if enabled in the release</li>
+</ul>
+
+<h2>4. Before testing</h2>
+<ul>
+  <li>Prepare one test clinic branch with an active subscription plan (Gold, so every feature is unlocked), at least one therapy service and sample published games.</li>
+  <li>Create one test account for each of the four roles. Use test data and Stripe test cards only; do not use real patient information.</li>
+  <li>Make sure the frontend, backend server and MongoDB database are running and reachable, and that the test email inbox can receive OTP and notification emails.</li>
+</ul>
+
+<h2>5. How to record results</h2>
+<ul>
+  <li>The participant for the listed role performs the steps and checks the expected result.</li>
+  <li>Mark <b>Pass</b> if the result is correct, <b>Fail</b> if it is not, or <b>N/A</b> if the feature is not included in the version being tested.</li>
+  <li>Write what actually happened in Result / notes. Attach a screenshot for each Fail.</li>
+  <li>Fix failed items and repeat the test before final approval.</li>
+</ul>
+
+<!-- ============ TEST CASES ============ -->
+<div class="page-break"></div>
+<h2>6. UAT test cases</h2>
+<p style="white-space:nowrap"><span class="note">Write the tester name and date before starting this page.</span>&nbsp; Tester Name: <span class="line"></span>&nbsp; Date: <span class="line short"></span></p>
+
+<table class="tc">
+  <thead><tr><th>ID</th><th>Tester role and test steps</th><th>Expected result</th><th>Result / notes</th></tr></thead>
+  <tbody>
+    <tr><td>UAT-01</td><td><span class="role">All four roles</span>Log in using the assigned Super Admin, Owner, Therapist and Patient accounts. Open the pages needed for each role.</td><td>Each account can log in and can access only the pages and functions allowed for its role.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-02</td><td><span class="role">Any role</span>Try to log in using an incorrect password.</td><td>The system displays an error and does not allow access.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-03</td><td><span class="role">Patient</span>Create a new account, then enter the OTP sent by email to verify it.</td><td>The OTP email arrives, the account is verified and the patient can log in.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-04</td><td><span class="role">Any role</span>Use Forgot Password, enter the code received and set a new password.</td><td>The password is changed; the old password no longer works and the new one does.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-05</td><td><span class="role">Therapist</span>Open Appointments and set availability for selected days and times.</td><td>The saved slots appear in the therapist's schedule and are the only slots patients can book.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-06</td><td><span class="role">Patient</span>Book an appointment with the test therapist using an open slot and complete payment with a Stripe test card.</td><td>The booking is saved with the correct therapist, service, date, time and payment status, and it appears for the patient, therapist and owner.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-07</td><td><span class="role">Therapist</span>Confirm one appointment, reschedule another and cancel a third with a reason.</td><td>Each appointment shows the correct new status and date; the patient sees the update.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-08</td><td><span class="role">Therapist</span>Open Notes &amp; Progress, write a SOAP note for the test patient and sign it. Edit it once after signing.</td><td>The signed note is saved for the correct patient and session, and the edit appears in the Edit history.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-09</td><td><span class="role">Therapist</span>Assign two games to the test patient as home practice.</td><td>The games appear in Assigned Exercises for the therapist and in Gamified Activities for the patient.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-10</td><td><span class="role">Patient</span>Play an assigned game to the end. Then open My Progress.</td><td>The score, points and any badge earned are recorded and shown in the patient's progress and the therapist's Stats page.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-11</td><td><span class="role">Therapist</span>Log Time in and Time out, then submit a leave request with dates and a reason.</td><td>The attendance calendar shows the logged day; the leave request appears as Pending.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-12</td><td><span class="role">Clinic Owner</span>Open Staff. Approve the test leave request with a note and review therapist attendance.</td><td>The leave status changes to Approved and the therapist sees the owner's note.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-13</td><td><span class="role">Clinic Owner</span>Invite a therapist by email. Accept the invitation and set a password from the invited account.</td><td>The new therapist can log in and appears in the Staff list under the correct branch.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-14</td><td><span class="role">Clinic Owner</span>Open Appointments and filter by branch, date range and status.</td><td>Only appointments matching the filters are listed, with correct details.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-15</td><td><span class="role">Clinic Owner</span>Open Sales / Billing. Mark a test invoice as paid and download its PDF.</td><td>The invoice status changes to Paid and the PDF contains the same amounts and details.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-16</td><td><span class="role">Clinic Owner / Therapist</span>Open Reports, select a date range and export if available.</td><td>The report totals match the appointment and payment records for that period, and the export contains the same information.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-17</td><td><span class="role">Clinic Owner</span>Upgrade the clinic plan using a Stripe test card.</td><td>The new plan is shown and its features unlock for every user in the clinic.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-18</td><td><span class="role">Super Admin</span>Review a pending branch application. Approve one, and decline another with a reason.</td><td>The approved branch becomes active; the applicant of the declined branch sees the reason.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-19</td><td><span class="role">Super Admin</span>Create a game in the Games library, test-play it and publish it.</td><td>The published game appears in the activity library for owners and therapists.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-20</td><td><span class="role">Owner / Super Admin</span>Send a support ticket as the Owner. Reply to it as the Super Admin.</td><td>The ticket appears in Support Tickets and the owner sees the reply under My support tickets.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-21</td><td><span class="role">Super Admin</span>Open Audit Logs after making a plan, branch or game change.</td><td>The log shows the relevant action, user and date/time.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-22</td><td><span class="role">Super Admin</span>Schedule a short system maintenance window with a message to users.</td><td>Users see the banner and notice; during the window the maintenance screen is shown, and access returns at the end time.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-23</td><td><span class="role">Therapist</span>Disconnect from the internet, write a session note, then reconnect, if offline use is included.</td><td>The draft is kept while offline and syncs automatically when back online.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+    <tr><td>UAT-24</td><td><span class="role">Any role</span>Stay inactive for more than 10 minutes.</td><td>The session ends automatically and the user must log in again.</td><td class="res">Status: ____<br>Actual result / notes:<br>________________</td></tr>
+  </tbody>
+</table>
+
+<!-- ============ SURVEY / DEFECTS / SIGN-OFF ============ -->
+<div class="page-break"></div>
+<h2>7. User acceptance survey</h2>
+<p>Each of the four participants completes this survey after testing. Circle one rating for each statement: 1 = Strongly Disagree, 2 = Disagree, 3 = Neutral, 4 = Agree, 5 = Strongly Agree.</p>
+<p>Participant: <span class="line"></span>&nbsp;&nbsp; Role: <span class="line"></span></p>
+<table>
+  <thead><tr><th style="width:12%">No.</th><th>Statement</th><th style="width:28%">Rating</th></tr></thead>
+  <tbody>
+    <tr><td class="c">1</td><td>I can log in and access the functions required for my role.</td><td class="c">1 &nbsp; 2 &nbsp; 3 &nbsp; 4 &nbsp; 5</td></tr>
+    <tr><td class="c">2</td><td>TherapyPro displays the correct appointment and schedule information.</td><td class="c">1 &nbsp; 2 &nbsp; 3 &nbsp; 4 &nbsp; 5</td></tr>
+    <tr><td class="c">3</td><td>Session notes and patient progress are recorded correctly.</td><td class="c">1 &nbsp; 2 &nbsp; 3 &nbsp; 4 &nbsp; 5</td></tr>
+    <tr><td class="c">4</td><td>The reports, billing and statistics are clear and accurate.</td><td class="c">1 &nbsp; 2 &nbsp; 3 &nbsp; 4 &nbsp; 5</td></tr>
+    <tr><td class="c">5</td><td>The gamified activities are engaging and useful for therapy practice.</td><td class="c">1 &nbsp; 2 &nbsp; 3 &nbsp; 4 &nbsp; 5</td></tr>
+    <tr><td class="c">6</td><td>TherapyPro is easy to understand and use.</td><td class="c">1 &nbsp; 2 &nbsp; 3 &nbsp; 4 &nbsp; 5</td></tr>
+    <tr><td class="c">7</td><td>TherapyPro would help reduce manual clinic work and paperwork.</td><td class="c">1 &nbsp; 2 &nbsp; 3 &nbsp; 4 &nbsp; 5</td></tr>
+  </tbody>
+</table>
+<p class="bold" style="color:#1b3358">What worked well?</p>
+<div class="blank"></div>
+<p class="bold" style="color:#1b3358">What should be improved?</p>
+<div class="blank"></div>
+
+<h2>8. Defect log</h2>
+<p>Record each failed test. Attach a screenshot or other evidence where possible.</p>
+<table>
+  <thead><tr><th>Defect ID</th><th>Test ID</th><th>What happened</th><th>Severity</th><th>Fix / retest result</th></tr></thead>
+  <tbody>
+    <tr><td>D-01</td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>D-02</td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>D-03</td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>D-04</td><td></td><td></td><td></td><td></td></tr>
+  </tbody>
+</table>
+
+<h2>9. Acceptance decision and sign-off</h2>
+<ul>
+  <li>All critical login, appointment booking, payment and session-note tests have passed.</li>
+  <li>No unresolved Critical or High severity defects remain.</li>
+  <li>The average survey rating from the four participants is at least 4.0 out of 5.</li>
+  <li>Any remaining issue has been documented and accepted by the authorized clinic representative.</li>
+</ul>
+<p class="bold">Survey average: __________ / 5 &nbsp;&nbsp; Test cases: Passed ______ &nbsp; Failed ______ &nbsp; N/A ______</p>
+<p class="bold">Decision: &nbsp;&#9744; Accepted &nbsp;&nbsp;&nbsp; &#9744; Accepted with minor changes &nbsp;&nbsp;&nbsp; &#9744; Not accepted</p>
+<table class="sign">
+  <thead><tr><th style="width:32%">Role</th><th>Name and signature</th><th style="width:28%">Date</th></tr></thead>
+  <tbody>
+    <tr><td>Super Admin</td><td></td><td></td></tr>
+    <tr><td>Clinic Owner</td><td></td><td></td></tr>
+    <tr><td>Therapist Representative</td><td></td><td></td></tr>
+    <tr><td>Patient / Guardian Representative</td><td></td><td></td></tr>
+    <tr><td>Capstone Adviser</td><td></td><td></td></tr>
+  </tbody>
+</table>
+
+</body>
+</html>

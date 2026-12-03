@@ -17,6 +17,7 @@ import { audit } from './noteAccess.js'
 
 const OPEN = [
   /^\/api\/auth\/(login|verify-login-otp|logout|heartbeat|reauth)$/, // sign in, sign out, session refresh / unlock
+  /^\/api\/verify-credentials$/, // the login form's first step (rate limited); /api/auth/login then decides who may enter
   /^\/api\/maintenance\/status$/,
   /^\/api\/health$/,
   /^\/api\/super-admin\//, // Super Admin module access; the routes themselves allow only a Super Admin session

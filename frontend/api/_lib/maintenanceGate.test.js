@@ -10,7 +10,7 @@ vi.mock('./brevo.js', () => ({ sendEmail: async () => {} }))
 vi.mock('./session.js', () => ({ peekSession: async () => caller, getClientIp: () => '1.2.3.4' }))
 vi.mock('./downtime.js', async (importOriginal) => {
   const orig = await importOriginal()
-  return { ...orig, getCurrent: vi.fn(), __actual: orig }
+  return { ...orig, getCurrent: vi.fn(), getBypassMode: vi.fn(async () => 'readonly'), __actual: orig }
 })
 
 let fakeDb = {}
@@ -38,6 +38,7 @@ beforeEach(() => {
   caller = null
   delete process.env.MAINTENANCE_BYPASS_SUPERADMIN
   downtime.getCurrent.mockReset()
+  downtime.getBypassMode.mockResolvedValue('readonly')
 })
 
 describe('while maintenance is active', () => {
@@ -70,7 +71,8 @@ describe('while maintenance is active', () => {
     caller = who('Super Admin')
     expect((await call({ method: 'POST', path: '/api/system', query: { action: 'end' } })).passed).toBe(true)
   })
-  it('lets a test account through, marks it, and audits each write', async () => {
+  it('lets a test account through, marks it, and audits each write (Can make changes)', async () => {
+    downtime.getBypassMode.mockResolvedValue('write')
     caller = who('Therapist', { maintenance_bypass: true })
     const read = await call()
     expect(read.passed).toBe(true)
@@ -83,7 +85,6 @@ describe('while maintenance is active', () => {
     expect(audits[0]).toMatchObject({ action: 'maintenance_bypass_write', meta: { route: `PATCH /api/notes/${id}`, record_id: id, tag: 'during maintenance' } })
   })
   it('read-only mode: reads pass, writes get 423 { maintenance_readonly }', async () => {
-    downtime.getCurrent.mockResolvedValue(activeDt({ bypassReadOnly: true }))
     caller = who('Patient', { maintenance_bypass: true })
     expect((await call()).passed).toBe(true)
     const w = await call({ method: 'POST', path: '/api/appointments/create' })

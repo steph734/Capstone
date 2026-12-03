@@ -72,6 +72,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   const [ack, setAck] = useState(false)
   const [notify, setNotify] = useState(true)
   const [bypassCount, setBypassCount] = useState(0)
+  const [bypassMode, setBypassMode] = useState('readonly')
   const [, setTick] = useState(0)
   const offsetRef = useRef(0)
 
@@ -172,7 +173,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                 <select id="sm-type" className="sm-input" value={form.type} onChange={(e) => set({ type: e.target.value, bypassReadOnly: defaultReadOnly(e.target.value) })}>
                   {DOWNTIME_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
                 </select>
-                <p className="sm-hint">A database update makes test accounts read-only by default (step 3).</p>
+                <p className="sm-hint">What test accounts may do during an update is set in "Test accounts for maintenance" below.</p>
               </section>
 
               <section className="sm-card">
@@ -206,8 +207,6 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                 </div>
                 {fieldErrors.audience && <p className="sm-err">{fieldErrors.audience}</p>}
                 <Check2 checked disabled locked sub="Always on, so you can finish the update and bring the system back.">Super Admins can still sign in during downtime</Check2>
-                <div style={{ height: 12 }} />
-                <Check2 checked={form.bypassReadOnly} onChange={(v) => set({ bypassReadOnly: v })} sub="Test accounts can look around but not change anything while the update runs.">Make bypass accounts read-only during updates</Check2>
                 <p className="sm-hint">Everyone is locked out during the update. This choice only decides who gets the notices.</p>
               </section>
 
@@ -295,9 +294,9 @@ export default function SystemMaintenancePage({ user, onLogout }) {
               </div>
             </section>
             <div className="sm-actions">
-              {dt.status === 'scheduled' && <button type="button" className="sm-btn" onClick={startEdit}><Pencil size={15} aria-hidden="true" /> Edit schedule</button>}
-              {dt.status === 'scheduled' && <button type="button" className="sm-btn amber" onClick={() => { setAck(false); setDialog('start') }}><Play size={15} aria-hidden="true" /> Start now</button>}
-              <button type="button" className="sm-btn amber" onClick={() => { setNotify(true); setDialog('cancel') }}><X size={15} aria-hidden="true" /> Cancel downtime</button>
+              {dt.status === 'scheduled' && <button type="button" className="sm-btn act-yellow" onClick={startEdit}><Pencil size={15} aria-hidden="true" /> Edit schedule</button>}
+              {dt.status === 'scheduled' && <button type="button" className="sm-btn act-green" onClick={() => { setAck(false); setDialog('start') }}><Play size={15} aria-hidden="true" /> Start now</button>}
+              <button type="button" className="sm-btn act-red" onClick={() => { setNotify(true); setDialog('cancel') }}><X size={15} aria-hidden="true" /> Cancel downtime</button>
             </div>
             <div className="sm-grid2">
               <section className="sm-card">
@@ -345,7 +344,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                   <h3 className="sm-h-plain">Right now</h3>
                   <div className="sm-stats">
                     <div><ShieldCheck size={18} aria-hidden="true" /><b>{onlineNow.superAdmins ?? 1}</b><small>Super Admin signed in</small></div>
-                    <div><Users size={18} aria-hidden="true" /><b>{bypassCount}</b><small>test account{bypassCount === 1 ? '' : 's'} let through{dt.bypassReadOnly ? ' (read-only)' : ''}</small></div>
+                    <div><Users size={18} aria-hidden="true" /><b>{bypassCount}</b><small>test account{bypassCount === 1 ? '' : 's'} let through{bypassMode === 'write' ? '' : ' (read-only)'}</small></div>
                     <div><Lock size={18} aria-hidden="true" /><b>All</b><small>other accounts locked out</small></div>
                   </div>
                 </section>
@@ -358,7 +357,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
           </>
         )}
 
-        {!loading && <TestAccountsCard dt={dt} phase={phase} onChanged={load} onCount={setBypassCount} />}
+        {!loading && <TestAccountsCard dt={dt} phase={phase} onEdit={dt?.status === 'scheduled' ? startEdit : null} onState={(s) => { setBypassCount(s.used); setBypassMode(s.mode) }} />}
       </div>
 
       {dialog === 'start' && (
@@ -409,22 +408,43 @@ function ActiveHero({ dt, now, startMs, endMs }) {
   )
 }
 
-// "Test accounts for maintenance": users.maintenance_bypass, set only here (the server checks Super Admin and the rules).
-function TestAccountsCard({ dt, phase, onChanged, onCount }) {
+// One switch for the whole page: track 48x28, knob 22, green #234B3F on, grey #CBD8D3 off. role="switch" + aria-checked;
+// a native <button> already toggles on Enter and Space.
+function Switch({ checked, onChange, disabled, label }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className={`sm-sw${checked ? ' on' : ''}`} onClick={() => onChange(!checked)}>
+      <span className="sm-sw-knob" aria-hidden="true" />
+    </button>
+  )
+}
+
+const ROLE_TONE = { Therapist: 'blue', Patient: 'purple', Owner: 'green', Manager: 'green' }
+const initialsOf = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')
+const signedIn = (iso) => (iso ? `${fmtDate(iso)} · ${fmtTime(iso)}` : 'Never')
+
+// "Test accounts for maintenance" (mockups 352, 353). users.maintenance_bypass: true = allowed, false = listed but off.
+// Only the Super Admin can change it; the server checks every rule again (eligibility, 5 slots, audit log).
+function TestAccountsCard({ dt, phase, onEdit, onState }) {
   const [accounts, setAccounts] = useState([])
   const [max, setMax] = useState(5)
+  const [mode, setMode] = useState('readonly')
   const [q, setQ] = useState('')
   const [results, setResults] = useState([])
   const [searching, setSearching] = useState(false)
-  const [pick, setPick] = useState(null) // the account waiting for "Use a test account" confirmation
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState({}) // userId -> true while a change is saving
+  const [confirm, setConfirm] = useState(null) // { kind: 'add' | 'remove', user }
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
-  const show = (r) => { setAccounts(r.accounts || []); setMax(r.max || 5); onCount?.((r.accounts || []).length) }
+  const used = accounts.filter((a) => a.on).length
+  const full = used >= max
+  const show = (r) => {
+    setAccounts(r.accounts || []); setMax(r.max || 5); setMode(r.mode || 'readonly')
+    onState?.({ used: (r.accounts || []).filter((a) => a.on).length, mode: r.mode || 'readonly' })
+  }
+  useEffect(() => { sys('bypass-list').then(show).catch((e) => setErr(e.message || 'Could not load the test accounts.')) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // "Edit test accounts" on Open modules links here (#test-accounts); the card appears after the page loads.
   useEffect(() => { if (window.location.hash === '#test-accounts') document.getElementById('test-accounts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [])
-  useEffect(() => { sys('bypass-list').then(show).catch((e) => setErr(e.message || 'Could not load the test accounts.')) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!msg) return undefined; const t = setTimeout(() => setMsg(''), 5000); return () => clearTimeout(t) }, [msg])
   useEffect(() => {
     const term = q.trim()
@@ -440,98 +460,137 @@ function TestAccountsCard({ dt, phase, onChanged, onCount }) {
     return () => { alive = false; clearTimeout(t) }
   }, [q])
 
-  const setFlag = async (u, on) => {
-    setBusy(true); setErr('')
+  // The switch: shown at once, saved in the background, put back if the server refuses.
+  const toggle = async (a, on) => {
+    setErr('')
+    const before = accounts
+    setAccounts((list) => list.map((x) => (x.id === a.id ? { ...x, on } : x)))
+    setPending((p) => ({ ...p, [a.id]: true }))
     try {
-      show(await sys('bypass-set', { method: 'POST', body: { userId: u.id, on } }))
-      setMsg(on ? `${u.name} is now a test account.` : `${u.name} is no longer a test account.`)
-      if (on) { setPick(null); setQ(''); setResults([]) }
-    } catch (e) { setErr(e.message || 'Could not save that.'); setPick(null) } finally { setBusy(false) }
+      show(await sys('bypass-set', { method: 'POST', body: { userId: a.id, on } }))
+      setMsg(on ? `${a.name} can sign in during maintenance.` : `${a.name} can no longer sign in during maintenance.`)
+    } catch (e) {
+      setAccounts(before)
+      setErr(e.message || 'Could not save that. Nothing was changed.')
+    } finally { setPending((p) => { const n = { ...p }; delete n[a.id]; return n }) }
   }
-  const setReadOnly = async (on) => {
-    if (!dt) return
-    setBusy(true); setErr('')
-    try { await sys('readonly', { method: 'POST', id: dt.id, body: { on } }); await onChanged() } catch (e) { setErr(e.message || 'Could not save that.') } finally { setBusy(false) }
+  const add = async (u) => {
+    setErr(''); setPending((p) => ({ ...p, [u.id]: true }))
+    try { show(await sys('bypass-add', { method: 'POST', body: { userId: u.id } })); setMsg(`${u.name} is now a test account.`); setQ(''); setResults([]) } catch (e) { setErr(e.message || 'Could not add that account.') } finally { setPending((p) => { const n = { ...p }; delete n[u.id]; return n }); setConfirm(null) }
+  }
+  const remove = async (u) => {
+    setErr(''); setPending((p) => ({ ...p, [u.id]: true }))
+    try { show(await sys('bypass-remove', { method: 'POST', body: { userId: u.id } })); setMsg(`${u.name} was removed from the test accounts.`) } catch (e) { setErr(e.message || 'Could not remove that account.') } finally { setPending((p) => { const n = { ...p }; delete n[u.id]; return n }); setConfirm(null) }
+  }
+  const changeMode = async (next) => {
+    if (next === mode) return
+    const before = mode
+    setMode(next); setErr('')
+    try { show(await sys('bypass-mode', { method: 'POST', body: { mode: next } })); setMsg(next === 'write' ? 'Test accounts can now make changes during maintenance.' : 'Test accounts are read-only during maintenance.') } catch (e) { setMode(before); setErr(e.message || 'Could not save that.') }
   }
 
-  const full = accounts.length >= max
-  const n = accounts.length
-  const lastSeen = (iso) => (iso ? `${fmtDate(iso)}, ${fmtTime(iso)}` : 'Never')
+  const strip = dt
+    ? { title: `${phase === 'active' ? 'Update in progress' : 'Next update'}: ${fmtDate(dt.startAt)} · ${fmtTime(dt.startAt)} to ${fmtTime(dt.endAt)}`, text: phase === 'active' ? 'Users see the maintenance screen. Super Admin and test accounts can still sign in.' : 'Users will see the maintenance message. Super Admin and test accounts can still sign in.' }
+    : { title: 'No update scheduled', text: 'Schedule one above. Super Admin and test accounts can always sign in during an update.' }
+
   return (
-    <section className="sm-card sm-ta" id="test-accounts" aria-labelledby="sm-ta-h">
-      <div className="sm-ta-head">
-        <div>
-          <h3 id="sm-ta-h" className="sm-h-plain"><ShieldCheck size={18} aria-hidden="true" /> Test accounts for maintenance</h3>
-          <p className="sm-hint">These accounts can sign in and use TherapyPro during an update, so you can check it before everyone comes back. Up to {max}.</p>
-        </div>
-        <div className="sm-ta-who" role="note">
-          <small>{phase === 'active' ? 'WHO CAN SIGN IN NOW' : 'WHO CAN STILL SIGN IN'}</small>
-          <b>Super Admin, {n} test account{n === 1 ? '' : 's'}.</b>
-          <span>Everyone else: locked out.</span>
-        </div>
-      </div>
+    <div className="sm-ta-wrap" id="test-accounts">
+      <section className="sm-ta-strip" aria-label="Next update">
+        <span className="sm-ta-strip-icon" aria-hidden="true"><Wrench size={20} /></span>
+        <div><b>{strip.title}</b><span>{strip.text}</span></div>
+        <button type="button" className="sm-btn" onClick={() => (onEdit ? onEdit() : window.scrollTo({ top: 0, behavior: 'smooth' }))}>{dt ? 'Edit schedule' : 'Schedule update'}</button>
+      </section>
 
-      {err && <p className="sm-flash bad" role="alert"><AlertTriangle size={15} aria-hidden="true" /> {err}</p>}
-      {msg && <p className="sm-flash ok" role="status"><CheckCircle2 size={15} aria-hidden="true" /> {msg}</p>}
-
-      {n === 0 ? <p className="sm-ta-empty">No test accounts yet. Add a Therapist, a Patient and an Owner you use only for testing.</p> : (
-        <div className="sm-table-wrap">
-          <table className="sm-table sm-ta-table">
-            <thead><tr><th>NAME</th><th>ROLE</th><th>EMAIL</th><th>LAST SIGN IN</th><th><span className="sm-sr">Test account on or off</span></th></tr></thead>
-            <tbody>
-              {accounts.map((a) => (
-                <tr key={a.id}>
-                  <td><b>{a.name}</b>{!a.eligible && <span className="sm-res warn sm-ta-tag">Not active or verified</span>}</td>
-                  <td>{a.role}</td>
-                  <td className="sm-ta-email">{a.email}</td>
-                  <td>{lastSeen(a.lastLogin)}</td>
-                  <td>
-                    <button type="button" role="switch" aria-checked="true" className="sm-switch on" disabled={busy} onClick={() => setFlag(a, false)} aria-label={`${a.name} is a test account. Turn off`}><i aria-hidden="true" /></button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="sm-card sm-ta" aria-labelledby="sm-ta-h">
+        <div className="sm-ta-head">
+          <span className="sm-ta-shield" aria-hidden="true"><ShieldCheck size={24} /></span>
+          <div className="sm-ta-intro">
+            <h3 id="sm-ta-h" className="sm-h-plain">Test accounts for maintenance</h3>
+            <p>These accounts can sign in and use TherapyPro during an update, so you can check everything before users come back. Up to {max}.</p>
+          </div>
+          <div className="sm-ta-who" role="note" aria-label={`${used} of ${max} slots used`}>
+            <small>WHO CAN STILL SIGN IN</small>
+            <b>Super Admin + {used} test account{used === 1 ? '' : 's'}</b>
+            <div className="sm-ta-slots" aria-hidden="true">{Array.from({ length: max }, (_, i) => <i key={i} className={i < used ? 'on' : ''} />)}</div>
+            <span>{used} of {max} slots used. Everyone else is locked out.</span>
+          </div>
         </div>
-      )}
 
-      <div className="sm-ta-add">
-        <label className="sm-label" htmlFor="sm-ta-q">ADD TEST ACCOUNT</label>
-        <div className="sm-ta-search">
-          <Search size={16} aria-hidden="true" />
-          <input id="sm-ta-q" className="sm-input" type="search" autoComplete="off" placeholder={full ? `The limit of ${max} is reached. Remove one first.` : 'Search by name or email'} value={q} disabled={full} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        <p className="sm-note warn"><AlertTriangle size={15} aria-hidden="true" /> Use a test account. Bypass accounts can change data while everyone else is locked out.</p>
-        {q.trim().length >= 2 && (
-          <ul className="sm-ta-results" aria-live="polite">
-            {searching && <li className="sm-muted">Searching…</li>}
-            {!searching && results.length === 0 && <li className="sm-muted">No verified, active Therapist, Patient, Owner or Manager matches.</li>}
-            {!searching && results.map((r) => (
-              <li key={r.id}>
-                <span><b>{r.name}</b><small>{r.role} · {r.email}</small></span>
-                <button type="button" className="sm-btn" disabled={busy || full} onClick={() => setPick(r)}><UserPlus size={15} aria-hidden="true" /> Add</button>
-              </li>
+        {err && <p className="sm-flash bad" role="alert"><AlertTriangle size={15} aria-hidden="true" /> {err}</p>}
+        {msg && <p className="sm-flash ok" role="status"><CheckCircle2 size={15} aria-hidden="true" /> {msg}</p>}
+
+        {accounts.length === 0 ? <p className="sm-ta-empty">No test accounts yet. Add a Therapist, a Patient and an Owner you use only for testing.</p> : (
+          <div className="sm-ta-list" role="table" aria-label="Test accounts">
+            <div className="sm-ta-cols" role="row"><span role="columnheader">ACCOUNT</span><span role="columnheader">EMAIL</span><span role="columnheader">LAST SIGN IN</span><span role="columnheader" className="sm-sr">Status</span><span role="columnheader">ALLOWED</span><span role="columnheader" className="sm-sr">Remove</span></div>
+            {accounts.map((a) => (
+              <div key={a.id} className={`sm-ta-row${a.on ? '' : ' off'}`} role="row">
+                <div className="sm-ta-acc" role="cell">
+                  <span className="sm-ta-av" aria-hidden="true">{initialsOf(a.name)}</span>
+                  <span><b>{a.name}</b><em className={`sm-ta-role ${ROLE_TONE[a.role] || 'green'}`}>{a.role}</em></span>
+                </div>
+                <div className="sm-ta-email" role="cell">{a.email}</div>
+                <div className="sm-ta-last" role="cell">{signedIn(a.lastLogin)}</div>
+                <div role="cell">{!a.eligible ? <span className="sm-ta-chip warn">Not active</span> : a.on ? <span className="sm-ta-chip ok"><Check size={14} aria-hidden="true" /> Can sign in</span> : <span className="sm-ta-chip off">Off</span>}</div>
+                <div role="cell"><Switch checked={a.on} disabled={!!pending[a.id] || (!a.on && full)} onChange={(v) => toggle(a, v)} label={`${a.name} can sign in during maintenance`} /></div>
+                <div role="cell"><button type="button" className="sm-ta-x" disabled={!!pending[a.id]} onClick={() => setConfirm({ kind: 'remove', user: a })} aria-label={`Remove ${a.name} from the test accounts`}><X size={16} aria-hidden="true" /></button></div>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
-      </div>
 
-      <div className="sm-ta-ro">
-        <button type="button" role="switch" aria-checked={!!dt?.bypassReadOnly} aria-labelledby="sm-ta-ro-l" className={`sm-switch${dt?.bypassReadOnly ? ' on' : ''}`} disabled={!dt || busy} onClick={() => setReadOnly(!dt.bypassReadOnly)}><i aria-hidden="true" /></button>
-        <span className="sm-check-text">
-          <b id="sm-ta-ro-l">Make bypass accounts read-only during updates</b>
-          <small>{dt ? 'When on, test accounts can open every page but any change is refused. On by default for a database update.' : 'Set this when you schedule the next update (step 3). On by default for a database update.'}</small>
-        </span>
-      </div>
+        <div className="sm-ta-add">
+          <label className="sm-label" htmlFor="sm-ta-q">ADD A TEST ACCOUNT</label>
+          <div className="sm-ta-search">
+            <Search size={17} aria-hidden="true" />
+            <input id="sm-ta-q" className="sm-input" type="search" autoComplete="off" placeholder="Search by name or email" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          {full && <p className="sm-hint">All {max} slots used. Switch an account off to add another.</p>}
+          {q.trim().length >= 2 && (
+            <ul className="sm-ta-results" aria-live="polite">
+              {searching && <li className="sm-muted">Searching…</li>}
+              {!searching && results.length === 0 && <li className="sm-muted">No verified, active Therapist, Patient, Owner or Manager matches.</li>}
+              {!searching && results.map((r) => (
+                <li key={r.id}>
+                  <span className="sm-ta-av sm" aria-hidden="true">{initialsOf(r.name)}</span>
+                  <span className="sm-ta-res"><b>{r.name}</b><small>{r.role} · {r.email}</small></span>
+                  <button type="button" className="sm-btn sm-ta-addbtn" disabled={full || !!pending[r.id]} onClick={() => setConfirm({ kind: 'add', user: r })}>{full ? 'All 5 slots used' : 'Add'}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
-      {pick && (
-        <Dialog icon={<AlertTriangle size={26} />} title="Add this test account?" onClose={() => setPick(null)}>
-          <p><b>{pick.name}</b> ({pick.role}) will be able to sign in and use TherapyPro during maintenance.</p>
+        <span className="sm-label" id="sm-ta-mode">WHAT TEST ACCOUNTS CAN DO DURING MAINTENANCE</span>
+        <div className="sm-ta-modes" role="radiogroup" aria-labelledby="sm-ta-mode">
+          <label className={`sm-ta-mode${mode === 'readonly' ? ' on' : ''}`}>
+            <input type="radio" name="sm-ta-mode" checked={mode === 'readonly'} onChange={() => changeMode('readonly')} />
+            <span className="sm-ta-dot" aria-hidden="true" />
+            <span><b>Read-only <em className="sm-ta-rec">Recommended</em></b><small>They can open every page, but any change is refused. Use this for database updates.</small></span>
+          </label>
+          <label className={`sm-ta-mode${mode === 'write' ? ' on' : ''}`}>
+            <input type="radio" name="sm-ta-mode" checked={mode === 'write'} onChange={() => changeMode('write')} />
+            <span className="sm-ta-dot" aria-hidden="true" />
+            <span><b>Can make changes</b><small>They work like normal accounts. Changes are saved and marked in the audit log.</small></span>
+          </label>
+        </div>
+
+        <p className="sm-note warn"><Info size={15} aria-hidden="true" /> Test accounts skip the maintenance lock. Add only accounts you trust. Every sign in and action is logged in Audit Logs.</p>
+      </section>
+
+      {confirm?.kind === 'add' && (
+        <Dialog icon={<UserPlus size={26} />} title="Add this test account?" onClose={() => setConfirm(null)}>
+          <p><b>{confirm.user.name}</b> ({confirm.user.role}) will be able to sign in and use TherapyPro during maintenance.</p>
           <p className="sm-note warn"><AlertTriangle size={15} aria-hidden="true" /> Use a test account. Bypass accounts can change data while everyone else is locked out.</p>
-          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setPick(null)}>Cancel</button><button type="button" className="sm-btn primary" disabled={busy} onClick={() => setFlag(pick, true)}><UserPlus size={15} aria-hidden="true" /> Add test account</button></div>
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setConfirm(null)}>Cancel</button><button type="button" className="sm-btn primary" disabled={!!pending[confirm.user.id]} onClick={() => add(confirm.user)}><UserPlus size={15} aria-hidden="true" /> Add test account</button></div>
         </Dialog>
       )}
-    </section>
+      {confirm?.kind === 'remove' && (
+        <Dialog icon={<X size={26} />} title="Remove this test account?" onClose={() => setConfirm(null)}>
+          <p><b>{confirm.user.name}</b> ({confirm.user.role}) will no longer be able to sign in during maintenance.{phase === 'active' ? ' They are signed out now.' : ''} You can add them again later.</p>
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setConfirm(null)}>Keep</button><button type="button" className="sm-btn amber strong" disabled={!!pending[confirm.user.id]} onClick={() => remove(confirm.user)}><X size={15} aria-hidden="true" /> Remove</button></div>
+        </Dialog>
+      )}
+    </div>
   )
 }
 

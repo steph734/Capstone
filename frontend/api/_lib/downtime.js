@@ -79,21 +79,39 @@ export async function endScopedForDowntime(db, downtimeId) {
   } catch (e) { console.error('ending view-as sessions failed:', e.message) }
 }
 
+// What test accounts may do during maintenance: 'readonly' (default, also for new installs) or 'write'.
+// One setting for every update, on the clinic settings document. Cached 10 s; the Super Admin's change clears it.
+export const BYPASS_MODES = ['readonly', 'write']
+let modeMemo = { at: 0, mode: null }
+export const invalidateBypassMode = () => { modeMemo = { at: 0, mode: null } }
+export async function getBypassMode(db) {
+  if (modeMemo.mode && Date.now() - modeMemo.at < CACHE_MS) return modeMemo.mode
+  let mode = 'readonly'
+  try {
+    const doc = await db.collection('clinic_settings').findOne({ _id: 'clinic' }, { projection: { maintenance_bypass_mode: 1 } })
+    if (BYPASS_MODES.includes(doc?.maintenance_bypass_mode)) mode = doc.maintenance_bypass_mode
+  } catch (e) { console.error('bypass mode read failed (read-only is used):', e.message) }
+  modeMemo = { at: Date.now(), mode }
+  return mode
+}
+
 // Who gets through while the system is down. `user` is a users document (or a Mongoose user), `session` a sessions document.
 //   open    - nothing is down             super  - Super Admin
 //   bypass  - a maintenance test account  grace  - inside the 5-minute grace for an upload / payment / game
 //   blocked - everyone else
-export function accessFor(dt, user, session = null, now = new Date()) {
+// `bypassMode` = getBypassMode(); anything but 'write' means read-only (the safe default).
+export function accessFor(dt, user, session = null, now = new Date(), bypassMode = 'readonly') {
   if (!isDown(dt, now)) return { access: 'open' }
   if (user?.role === 'Super Admin') return { access: 'super', dt }
   // A view-as / module / sandbox session started by a Super Admin (viewAs.js checks the actor on every request).
   if (session?.scope?.actor_id) return { access: 'super', dt, scoped: true }
-  if (user && user.maintenance_bypass === true && BYPASS_ROLES.includes(user.role) && !user.is_archived) return { access: 'bypass', dt, readOnly: dt.bypassReadOnly === true }
+  if (user && user.maintenance_bypass === true && BYPASS_ROLES.includes(user.role) && !user.is_archived) return { access: 'bypass', dt, readOnly: bypassMode !== 'write' }
   if (session?.downtime_grace_until && new Date(session.downtime_grace_until).getTime() > now.getTime()) return { access: 'grace', dt }
   return { access: 'blocked', dt }
 }
 export async function maintenanceFor(db, user, session = null) {
-  return accessFor(await getCurrent(db), user, session)
+  const dt = await getCurrent(db)
+  return accessFor(dt, user, session, new Date(), isDown(dt) ? await getBypassMode(db) : 'readonly')
 }
 
 // Used by the sign-in routes after the password was checked: the downtime that blocks this person, or null.

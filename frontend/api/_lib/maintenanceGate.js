@@ -12,7 +12,7 @@
 // Admin through before the downtime is even read, so a broken record can never lock them out.
 import { getDb } from './mongo.js'
 import { peekSession, getClientIp } from './session.js'
-import { getCurrent, isDown, accessFor, downtimeBody } from './downtime.js'
+import { getCurrent, isDown, accessFor, downtimeBody, getBypassMode } from './downtime.js'
 import { audit } from './noteAccess.js'
 
 const OPEN = [
@@ -70,7 +70,8 @@ export async function maintenanceGate(req, res, next) {
     if (!isDown(dt)) return next()
 
     if (who === undefined) who = await peekSession(req)
-    const m = accessFor(dt, who?.user, who?.session)
+    const bypassMode = who?.user?.maintenance_bypass === true ? await getBypassMode(await getDb()) : 'readonly'
+    const m = accessFor(dt, who?.user, who?.session, new Date(), bypassMode)
     if (m.access === 'super' || m.access === 'grace') return next()
     if (m.access === 'bypass') {
       // Tells the browser (and only about this caller) to show the "signed in with a test account" banner.

@@ -24,7 +24,7 @@ export default function GettingStarted({ steps }) {
               <span className="ph-num" aria-hidden="true">{s.done ? <Check size={18} /> : i + 1}</span>
               <span className="pf-ico"><Icon size={19} aria-hidden="true" /></span>
               <div><strong>{s.label}</strong><p>{text}</p></div>
-              {s.done ? <Chip tone="ok" icon={Check}>Done</Chip> : <button type="button" className={`pf-btn${s.key === next ? ' primary' : ''}`} onClick={() => navigate(to)}>{button}</button>}
+              {s.done ? <Chip tone="ok" icon={Check}>Done</Chip> : <button type="button" className={`pf-btn${s.key === next ? ' primary' : ''}`} data-writes={s.key === 'profile' ? undefined : ''} onClick={() => navigate(to)}>{button}</button>}
             </li>
           )
         })}
@@ -55,7 +55,7 @@ export function HomeTherapy({ items, therapist, canPlay }) {
           {items.map((e) => (
             <li key={e.name}>
               <div><strong>{e.name}</strong>{e.due && <p>{e.due}</p>}</div>
-              {canPlay && <button type="button" className="pf-btn sm" onClick={() => navigate('/patient/gamified-activities', { state: { play: e.game } })}><Play size={14} aria-hidden="true" /> Start</button>}
+              {canPlay && <button type="button" className="pf-btn sm" data-writes onClick={() => navigate('/patient/gamified-activities', { state: { play: e.game } })}><Play size={14} aria-hidden="true" /> Start</button>}
             </li>
           ))}
         </ul>

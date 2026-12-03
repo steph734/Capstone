@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, Clock, Info, Lock, Pencil, Play, Power, Search, ShieldCheck, UserPlus, Users, UserRound, Building2, Wrench, X,
 } from 'lucide-react'
@@ -147,7 +148,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   const accounts = counts.accounts || {}
 
   return (
-    <AdminPageShell bare user={user} onLogout={onLogout} title="System Maintenance" subtitle="Schedule downtime for system updates. Every user is told in advance." menuItems={adminMenuItems} headerActions={headerPill}>
+    <AdminPageShell bare user={user} onLogout={onLogout} title="System Maintenance" subtitle="Schedule downtime for system updates. Every user is told in advance." menuItems={adminMenuItems} headerActions={<>{headerPill}<Link className="sm-btn" to="/super-admin/open-modules">Open modules</Link></>}>
       <div className="sm-wrap">
         {flash && <div className="sm-flash ok" role="status"><CheckCircle2 size={16} aria-hidden="true" /> {flash}</div>}
         {error && <div className="sm-flash bad" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {error}</div>}
@@ -421,6 +422,8 @@ function TestAccountsCard({ dt, phase, onChanged, onCount }) {
   const [msg, setMsg] = useState('')
 
   const show = (r) => { setAccounts(r.accounts || []); setMax(r.max || 5); onCount?.((r.accounts || []).length) }
+  // "Edit test accounts" on Open modules links here (#test-accounts); the card appears after the page loads.
+  useEffect(() => { if (window.location.hash === '#test-accounts') document.getElementById('test-accounts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [])
   useEffect(() => { sys('bypass-list').then(show).catch((e) => setErr(e.message || 'Could not load the test accounts.')) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!msg) return undefined; const t = setTimeout(() => setMsg(''), 5000); return () => clearTimeout(t) }, [msg])
   useEffect(() => {
@@ -455,7 +458,7 @@ function TestAccountsCard({ dt, phase, onChanged, onCount }) {
   const n = accounts.length
   const lastSeen = (iso) => (iso ? `${fmtDate(iso)}, ${fmtTime(iso)}` : 'Never')
   return (
-    <section className="sm-card sm-ta" aria-labelledby="sm-ta-h">
+    <section className="sm-card sm-ta" id="test-accounts" aria-labelledby="sm-ta-h">
       <div className="sm-ta-head">
         <div>
           <h3 id="sm-ta-h" className="sm-h-plain"><ShieldCheck size={18} aria-hidden="true" /> Test accounts for maintenance</h3>

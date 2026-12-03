@@ -96,6 +96,13 @@ describe('while maintenance is active', () => {
     const { res } = await call({ method: 'POST', path: '/api/profile', body: { maintenance_bypass: true }, query: { maintenance_bypass: 'true' } })
     expect(res.statusCode).toBe(503)
   })
+  it('lets a view-as / module / sandbox session started by a Super Admin through, and keeps /api/super-admin/* open', async () => {
+    caller = who('Patient')
+    caller.session.scope = { kind: 'view_as', mode: 'readonly', actor_id: new ObjectId() }
+    expect((await call()).passed).toBe(true)
+    caller = who('Therapist')
+    expect((await call({ path: '/api/super-admin/overview' })).passed).toBe(true)
+  })
   it('the flag only works for the allowed roles', async () => {
     caller = who('Guardian', { maintenance_bypass: true })
     expect((await call()).res.statusCode).toBe(503)

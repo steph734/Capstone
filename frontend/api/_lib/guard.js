@@ -117,6 +117,7 @@ const MANAGER_ROUTES = [
   { re: /^\/api\/auth\/[^/]+$/ },
   { re: /^\/api\/(server-time|system)$/ },
   { re: /^\/api\/maintenance\/me$/, get: true },
+  { re: /^\/api\/super-admin\/view-as\/(exit|current|mode)$/ }, // a Super Admin viewing as a Manager leaves the view
 ]
 export const managerMayCall = (method, path) => MANAGER_ROUTES.some((r) => r.re.test(path) && (!r.get || ['GET', 'HEAD'].includes(method)))
 

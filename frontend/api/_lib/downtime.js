@@ -62,11 +62,21 @@ export async function getCurrent(db, { fresh = false } = {}) {
   if (dt && dt.status === 'active' && now.getTime() >= expiresAt(dt)) {
     // Failsafe: nobody finished it. Treat it as over so people are not locked out forever, and warn in the Audit Logs.
     const r = await col.updateOne({ _id: dt._id, status: 'active' }, { $set: { status: 'completed', autoExpired: true, actualEndAt: now, updatedAt: now } })
+    if (r.modifiedCount) await endScopedForDowntime(db, dt._id)
     if (r.modifiedCount) await systemAudit(db, dt, 'maintenance_auto_expired', `WARNING: System maintenance "${dt.title}" was never brought back online. It ended automatically 30 minutes after its planned end (${dt.endAt.toISOString()}).`, { planned_end: dt.endAt.toISOString() })
     dt = null
   }
   memo = { at: now.getTime(), doc: dt || null }
   return dt || null
+}
+
+// View-as / module / sandbox sessions opened during a maintenance window end with it (imported lazily: viewAs.js
+// imports session.js, which must not load before this module is ready).
+export async function endScopedForDowntime(db, downtimeId) {
+  try {
+    const { endScoped } = await import('./viewAs.js')
+    await endScoped(db, { during_downtime_id: downtimeId }, 'expired')
+  } catch (e) { console.error('ending view-as sessions failed:', e.message) }
 }
 
 // Who gets through while the system is down. `user` is a users document (or a Mongoose user), `session` a sessions document.
@@ -76,6 +86,8 @@ export async function getCurrent(db, { fresh = false } = {}) {
 export function accessFor(dt, user, session = null, now = new Date()) {
   if (!isDown(dt, now)) return { access: 'open' }
   if (user?.role === 'Super Admin') return { access: 'super', dt }
+  // A view-as / module / sandbox session started by a Super Admin (viewAs.js checks the actor on every request).
+  if (session?.scope?.actor_id) return { access: 'super', dt, scoped: true }
   if (user && user.maintenance_bypass === true && BYPASS_ROLES.includes(user.role) && !user.is_archived) return { access: 'bypass', dt, readOnly: dt.bypassReadOnly === true }
   if (session?.downtime_grace_until && new Date(session.downtime_grace_until).getTime() > now.getTime()) return { access: 'grace', dt }
   return { access: 'blocked', dt }
@@ -102,7 +114,7 @@ export async function logMaintenanceSignIn(db, user, ip) {
 
 const iso0 = (d) => (d ? new Date(d).toISOString() : null)
 export const downtimeBody = (dt) => ({
-  maintenance: true, title: dt.title, message: dt.message || 'TherapyPro is being updated. Your data is safe.', ends_at: iso0(dt.endAt),
+  maintenance: true, title: dt.title, message: dt.message || 'TherapyPro is being updated. Your data is safe.', ends_at: iso0(dt.endAt), endsAt: iso0(dt.endAt),
   // older clients read these
   error: 'TherapyPro is down for scheduled maintenance. Please try again later.', code: 'SYSTEM_DOWNTIME', endAt: dt.endAt,
 })

@@ -18,7 +18,8 @@ export function watchMaintenance(res, data) {
     const mode = res.headers?.get?.('x-maintenance-bypass')
     if (mode) notifyBypass(mode)
     if (res.status === 503 && (data?.maintenance === true || data?.code === 'SYSTEM_DOWNTIME')) notifyDowntime({ endAt: data.ends_at || data.endAt || null, title: data.title || null, message: data.message || null })
-    if (res.status === 423 && data?.maintenance_readonly === true) notifyReadOnly(data.error)
+    if (res.status === 423 && (data?.maintenance_readonly === true || data?.readOnly === true)) notifyReadOnly(data.error)
+    if (res.status === 403 && data?.blockedInViewAs === true) notifyReadOnly(data.error) // Super Admin view: hard block
   } catch { /* ignore */ }
 }
 

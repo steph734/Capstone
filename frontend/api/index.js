@@ -182,6 +182,8 @@ import * as profileRoutes from './_lib/routes/profile.js'
 import * as patientHomeRoutes from './_lib/routes/patient-home.js'
 import * as maintenanceRoutes from './_lib/routes/maintenance.js'
 import { maintenanceGate } from './_lib/maintenanceGate.js'
+import { scopeGuard } from './_lib/viewAs.js'
+import superAdmin from './_lib/routes/super-admin.js'
 import paoProfile from './_lib/routes/pao-profile.js'
 import paoBadges from './_lib/routes/pao-badges.js'
 import paoWardrobe from './_lib/routes/pao-wardrobe.js'
@@ -223,7 +225,10 @@ app.use(timing) // System Health: per-minute request timing rollups (counts only
 app.use(sanitizeBody) // drop $operators from request bodies
 app.use(sanitizeQuery) // ...and from the URL query string (?email[$ne]=x)
 app.use(maintenanceGate) // during system maintenance: 503 for everyone except sign-in/out, status, health, Super Admins and test accounts
+app.use(scopeGuard) // Super Admin view-as / module / sandbox sessions: read-only (423), hard blocks (403), sandbox database, muted mail
 app.use(apiGuard) // default deny: every route needs a sign-in unless listed as public in _lib/guard.js
+app.all('/api/super-admin/:a', superAdmin) // Open modules (Super Admin only)
+app.all('/api/super-admin/:a/:b', superAdmin)
 app.get('/api/health', maintenanceRoutes.healthCheck)
 app.get('/api/maintenance/status', maintenanceRoutes.maintenanceStatus) // public: active, title, start, end, message only
 app.get('/api/maintenance/me', maintenanceRoutes.maintenanceMe)

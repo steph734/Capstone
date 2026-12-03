@@ -54,6 +54,9 @@ import GamifiedBadgesPage from './pages/admin/GamifiedBadgesPage'
 import GamifiedStatsPage from './pages/admin/GamifiedStatsPage'
 import AuditLogsPage from './pages/admin/AuditLogsPage'
 import SystemMaintenancePage from './pages/admin/SystemMaintenancePage'
+import OpenModulesPage from './pages/admin/OpenModulesPage'
+import ScopeRibbons from './superAdmin/ScopeRibbons'
+import { exitView, getReturn } from './superAdmin/scopeSession'
 import SystemHealthPage from './pages/admin/SystemHealth'
 import DowntimeProvider from './downtime/DowntimeProvider'
 import { notifyDowntime } from './downtime/api'
@@ -214,7 +217,8 @@ function App() {
   // Patients and owners also get the read-only cache, so pages they already opened still show
   // their last data with no connection. Everything stops on logout (handleLogout), which also
   // erases the local copy.
-  const syncRole = isAuthenticated && ['Therapist', 'Patient', 'Owner'].includes(currentUser?.role) ? currentUser.role : null
+  // Never during a Super Admin view (view-as / module / sandbox): offline sync would write as the viewed person.
+  const syncRole = isAuthenticated && !currentUser?.scope && ['Therapist', 'Patient', 'Owner'].includes(currentUser?.role) ? currentUser.role : null
   useEffect(() => {
     if (syncRole) {
       startSync(syncRole)
@@ -390,6 +394,8 @@ function App() {
 
   // `reason`: 'idle' when the idle timer ended the session, otherwise a normal logout (pages pass a click event here, which counts as manual).
   const handleLogout = (reason) => {
+    // Inside a Super Admin view, "sign out" (or the view timing out) ends the view and returns to the Super Admin.
+    if (currentUser?.scope && getReturn()) { leaveView(); return }
     const why = reason === 'idle' ? 'idle' : 'manual'
     // End the server session too, so the token stops working immediately. keepalive lets it finish even while the page navigates or closes.
     const token = getSessionToken()
@@ -405,6 +411,17 @@ function App() {
     localStorage.removeItem('currentUser')
     clearEntitlements()
     clearPaoSession() // Pao's chat history is session-only and ends with the login
+  }
+
+  // Exit view: end it on the server, put the Super Admin's own sign-in back and reload on Open modules (a reload clears
+  // every cache that belonged to the viewed account).
+  const leaveView = async () => {
+    const back = await exitView()
+    try {
+      if (back) localStorage.setItem('currentUser', JSON.stringify(back))
+      else { localStorage.removeItem('currentUser'); localStorage.removeItem('isAuthenticated') }
+    } catch { /* storage unavailable */ }
+    window.location.assign(back ? '/super-admin/open-modules' : '/login')
   }
 
   const handleUpdateUser = (updates) => {
@@ -424,7 +441,7 @@ function App() {
   // The saved name and photo (from the server) are applied to the signed-in user as soon as the app knows who
   // they are, so every page and sidebar shows them after a reload or a fresh login, not only the profile page.
   useEffect(() => {
-    if (!isAuthenticated || !['Patient', 'Therapist', 'Owner', 'Manager'].includes(currentUser?.role) || !currentUser?.email) return undefined
+    if (!isAuthenticated || currentUser?.scope || !['Patient', 'Therapist', 'Owner', 'Manager'].includes(currentUser?.role) || !currentUser?.email) return undefined
     let cancelled = false
     // Name and photo come from /api/profile.
     const read = authFetch('/api/profile').then(({ profile }) => ({ name: profile.name, avatar: profile.photoUrl || initialsAvatar(profile.name), accountEmail: profile.email })).catch(() => null)
@@ -453,6 +470,7 @@ function App() {
         </div>
       )}
       <IdleGate isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout} />
+      {isAuthenticated && currentUser?.scope && <ScopeRibbons user={currentUser} onExit={leaveView} />}
       <DowntimeProvider isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout}>
       <Routes>
         <Route path="/confirm-email" element={<ConfirmEmailPage />} />
@@ -1621,6 +1639,20 @@ function App() {
             isAuthenticated ? (
               currentUser?.role === 'Super Admin' ? (
                 <SystemHealthPage user={currentUser} onLogout={handleLogout} />
+              ) : (
+                <Navigate to={getHomePath(currentUser?.role)} replace />
+              )
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+        <Route
+          path="/super-admin/open-modules"
+          element={
+            isAuthenticated ? (
+              currentUser?.role === 'Super Admin' && !currentUser?.scope ? (
+                <OpenModulesPage user={currentUser} onLogout={handleLogout} />
               ) : (
                 <Navigate to={getHomePath(currentUser?.role)} replace />
               )

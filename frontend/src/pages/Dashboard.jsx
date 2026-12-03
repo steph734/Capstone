@@ -11,6 +11,7 @@ import { Chip, Dialog, ProfileFrame, Row } from '../components/profile/shared'
 import { authFetch, getSessionToken } from '../utils/session'
 import { flowApi } from '../utils/bookingFlowApi'
 import { formatClock } from '../utils/availabilitySlots'
+import SectionBoundary from '../components/SectionBoundary'
 import './PageWithSidebar.css'
 import './admin/AdminPages.css'
 import './patient/PatientHome.css'
@@ -48,7 +49,7 @@ export function AppointmentCard({ a, firstVisit, onDetails, onCancel, onUpload, 
         <div className={`ph-empty${firstVisit ? ' stacked' : ''}`}>
           <img src="/pao-plush.png" alt="" />
           <div><h3>No session booked yet</h3><p>{firstVisit ? 'Pick a day and time.' : 'Pick a day and time with your therapist.'} Your slot is held for 24 hours while the clinic checks your payment.</p></div>
-          <button type="button" className="pf-btn primary" onClick={() => navigate('/appointments')}>Book a session</button>
+          <button type="button" className="pf-btn primary" data-writes onClick={() => navigate('/appointments')}>Book a session</button>
         </div>
       </section>
     )
@@ -73,7 +74,7 @@ export function AppointmentCard({ a, firstVisit, onDetails, onCancel, onUpload, 
       <div className="ph-actions">
         {a.stage === 'payment_rejected' && <button type="button" className="pf-btn primary" onClick={onUpload}><UploadIcon size={16} aria-hidden="true" /> Upload new receipt</button>}
         <button type="button" className={`pf-btn${a.stage === 'payment_rejected' ? '' : ' primary'}`} onClick={onDetails}>View details</button>
-        {a.stage === 'awaiting_payment_check' && <button type="button" className="pf-btn" onClick={onCancel}>Cancel request</button>}
+        {a.stage === 'awaiting_payment_check' && <button type="button" className="pf-btn" data-writes onClick={onCancel}>Cancel request</button>}
         {a.stage === 'awaiting_therapist' && <button type="button" className="pf-btn" onClick={toTherapist}>Message therapist</button>}
         {a.stage === 'confirmed' && <><button type="button" className="pf-btn" onClick={toTherapist} title="Message your therapist to move this session">Reschedule</button><button type="button" className="pf-btn" onClick={onCalendar}>Add to calendar</button></>}
       </div>
@@ -144,6 +145,10 @@ const TYPES = [
   ['cognitive', 'Cognitive Therapy', 'Enhance thinking and learning', Brain],
 ]
 
+// data-writes marks buttons that change data: switched off (with a tooltip) in a Super Admin read-only view.
+// Builds its content during its OWN render, so SectionBoundary around it catches a crash in that content.
+const RenderNow = ({ render }) => render()
+
 export default function Dashboard({ onLogout, user, betaTier }) {
   const navigate = useNavigate()
   const plan = useClinicPlan(user?.role === 'Patient')
@@ -157,9 +162,20 @@ export default function Dashboard({ onLogout, user, betaTier }) {
   const [cheer, setCheer] = useState(null) // XP just awarded for finishing Getting started
   const claiming = useRef(false)
 
+  // Never a skeleton forever: a request that hangs (bad network, a stuck function) ends in an error with Retry, and an
+  // answer without the expected shape is an error too, not a blank page.
   const load = useCallback(async (fresh = false) => {
     setError('')
-    try { setData(await authFetch('/api/patient/home', fresh ? { query: { fresh: '1' } } : {})) } catch (e) { setError(e.message) }
+    let timer
+    try {
+      const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Your home page is taking too long to load.')), 20000) })
+      const home = await Promise.race([authFetch('/api/patient/home', fresh ? { query: { fresh: '1' } } : {}), timeout])
+      if (!home || typeof home !== 'object' || !home.firstName) throw new Error('We could not load your home page.')
+      setData(home)
+    } catch (e) {
+      console.warn('patient home:', e.status || '', e.message)
+      setError(e.status === 503 ? 'TherapyPro is being updated. Your home page comes back when the update is done.' : (e.message || 'We could not load your home page.'))
+    } finally { clearTimeout(timer) }
   }, [])
   useEffect(() => { load() }, [load])
   useEffect(() => { const again = () => load(); window.addEventListener('focus', again); return () => window.removeEventListener('focus', again) }, [load])
@@ -211,6 +227,8 @@ export default function Dashboard({ onLogout, user, betaTier }) {
         <div className="admin-content-container">
           <ProfileFrame state={state}>
             {(d) => (
+              <SectionBoundary name="patient home" resetKey={d} onRetry={() => load(true)} message="Something went wrong showing your home page.">
+              <RenderNow render={() => (
               <div className={`ph${firstVisit ? ' first' : ''}`}>
                 <section className="pf-card ph-welcome" aria-label="Welcome">
                   <div>
@@ -232,7 +250,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                     <div className="ph-level">
                       <Donut percent={(d.level.xp / d.level.max) * 100} color="#e8892b" size={110} stroke={9}><b>{d.level.level}</b><small>Level</small></Donut>
                       <p>{d.level.xp} / {d.level.max} XP · {d.level.toNext} to level {d.level.level + 1}</p>
-                      <button type="button" className="pf-btn play" onClick={() => navigate('/patient/gamified-activities')}><Play size={15} aria-hidden="true" /> Play a game</button>
+                      <button type="button" className="pf-btn play" data-writes onClick={() => navigate('/patient/gamified-activities')}><Play size={15} aria-hidden="true" /> Play a game</button>
                     </div>
                   )}
                 </section>
@@ -312,6 +330,8 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                   </div>
                 </div>
               </div>
+              )} />
+              </SectionBoundary>
             )}
           </ProfileFrame>
         </div>

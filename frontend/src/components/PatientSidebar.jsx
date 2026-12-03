@@ -240,7 +240,7 @@ export default function PatientSidebar({
         {/* Main Navigation */}
         <nav className="sidebar-nav">
           {menu.map(item => {
-            const itemActive = location.pathname === item.path
+            const itemActive = location.pathname === item.path || (item.alsoActive || []).includes(location.pathname)
             const hasChildren = Array.isArray(item.children) && item.children.length > 0
             const sectionActive =
               hasChildren &&

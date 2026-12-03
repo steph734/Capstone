@@ -19,6 +19,7 @@ const OPEN = [
   /^\/api\/auth\/(login|verify-login-otp|logout|heartbeat|reauth)$/, // sign in, sign out, session refresh / unlock
   /^\/api\/maintenance\/status$/,
   /^\/api\/health$/,
+  /^\/api\/super-admin\//, // Super Admin module access; the routes themselves allow only a Super Admin session
 ]
 // /api/system is one handler with ?action=: the public status and the secret-protected cron stay open.
 const OPEN_SYSTEM_ACTIONS = new Set(['status', 'cron'])

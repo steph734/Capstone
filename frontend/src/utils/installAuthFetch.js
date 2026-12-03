@@ -47,7 +47,7 @@ function maintenanceOf(res) {
   try {
     const isAuthRoute = new URL(res.url || '/', window.location.origin).pathname.startsWith('/api/auth/')
     if (res.headers.get('x-maintenance-bypass')) watchMaintenance(res, null)
-    if (!isAuthRoute && (res.status === 503 || res.status === 423)) res.clone().json().then((d) => watchMaintenance({ status: res.status }, d)).catch(() => {})
+    if (!isAuthRoute && (res.status === 503 || res.status === 423 || res.status === 403)) res.clone().json().then((d) => watchMaintenance({ status: res.status }, d)).catch(() => {})
   } catch { /* never let this break a request */ }
   return res
 }

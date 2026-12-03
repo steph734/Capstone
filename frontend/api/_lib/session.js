@@ -8,8 +8,19 @@
 // takes effect immediately on the server.
 import crypto from 'node:crypto'
 import { ObjectId } from 'mongodb'
-import { getDb } from './mongo.js'
+import { getDb, getProdDb, getSandboxDb } from './mongo.js'
 import { audit } from './noteAccess.js'
+
+// Super Admin scoped sessions (see api/_lib/viewAs.js). The `sessions` row itself always lives in production; for a
+// sandbox session its user is a demo account in the sandbox database.
+async function usersDbFor(session) {
+  return session?.scope?.kind === 'sandbox' ? getSandboxDb() : getProdDb()
+}
+// A module session belongs to the Super Admin but opens the Owner module: routes see the module's role.
+function effectiveUser(user, session) {
+  if (session?.scope?.kind === 'module' && user?.role === 'Super Admin' && session.role) return { ...user, role: session.role, actor_role: 'Super Admin' }
+  return user
+}
 
 export const SESSION_TTL_MS = 8 * 60 * 60 * 1000
 // Idle logout: 10 minutes without activity, then a 60 second warning, then the session is over.
@@ -56,7 +67,7 @@ export function getClientIp(req) {
 // Called by the login routes after the password (and, for therapists and
 // owners, the emailed code) has been verified.
 export async function createSession(user, req, { mfa = false } = {}) {
-  const db = await getDb()
+  const db = await getProdDb()
   const now = new Date()
   const { insertedId } = await db.collection('sessions').insertOne({
     user_id: user._id, role: user.role, email: user.email, mfa,
@@ -67,7 +78,7 @@ export async function createSession(user, req, { mfa = false } = {}) {
 }
 
 export async function revokeSession(sessionId, reason = 'manual') {
-  const db = await getDb()
+  const db = await getProdDb()
   await db.collection('sessions').updateOne({ _id: new ObjectId(sessionId) }, { $set: { revoked: true, revoked_at: new Date(), revoked_reason: reason } })
 }
 
@@ -84,21 +95,24 @@ export async function requireSession(req, res, { roles, idle = true, touch = tru
       res.status(401).json({ error: 'Please sign in again.', code: 'NO_SESSION' })
       return null
     }
-    const db = await getDb()
-    const session = await db.collection('sessions').findOne({ _id: new ObjectId(payload.sid) })
+    if (!ObjectId.isValid(String(payload.sid))) { res.status(401).json({ error: 'Please sign in again.', code: 'NO_SESSION' }); return null }
+    const prod = await getProdDb()
+    const db = await getDb() // the sandbox database inside a sandbox request
+    const session = await prod.collection('sessions').findOne({ _id: new ObjectId(payload.sid) })
     if (!session || session.revoked || session.expires_at < new Date()) {
       res.status(401).json({ error: 'Your session has ended. Please sign in again.', code: 'NO_SESSION', reason: !session ? 'not_found' : session.revoked ? `revoked:${session.revoked_reason || 'unknown'}` : 'expired' })
       return null
     }
     if (idle && Date.now() - session.last_seen.getTime() > IDLE_LIMIT_MS) {
       // Over the idle limit: the session is ended for good (not just locked) and the logout is written to the audit trail.
-      await db.collection('sessions').updateOne({ _id: session._id, revoked: false }, { $set: { revoked: true, revoked_at: new Date(), revoked_reason: 'idle' } }).catch(() => {})
-      const who = await db.collection('users').findOne({ _id: session.user_id }, { projection: { role: 1 } }).catch(() => null)
-      await audit(db, { user: { _id: session.user_id, role: session.role || who?.role }, action: 'session_idle_logout', ip: getClientIp(req), meta: { session_id: String(session._id), detected_by: 'server' } }).catch(() => {})
+      await prod.collection('sessions').updateOne({ _id: session._id, revoked: false }, { $set: { revoked: true, revoked_at: new Date(), revoked_reason: 'idle' } }).catch(() => {})
+      const who = await (await usersDbFor(session)).collection('users').findOne({ _id: session.user_id }, { projection: { role: 1 } }).catch(() => null)
+      await audit(prod, { user: { _id: session.user_id, role: session.role || who?.role }, action: 'session_idle_logout', ip: getClientIp(req), meta: { session_id: String(session._id), detected_by: 'server' } }).catch(() => {})
       res.status(401).json({ error: 'You were signed out after 10 minutes of inactivity. Please sign in again.', code: 'SESSION_IDLE' })
       return null
     }
-    const user = await db.collection('users').findOne({ _id: session.user_id })
+    const realUser = await (await usersDbFor(session)).collection('users').findOne({ _id: session.user_id })
+    const user = effectiveUser(realUser, session)
     if (!user || user.is_archived || (user.is_locked && user.lock_until && user.lock_until > new Date())) {
       res.status(403).json({ error: 'This account cannot access notes right now.', code: 'ACCOUNT_BLOCKED' })
       return null
@@ -110,7 +124,9 @@ export async function requireSession(req, res, { roles, idle = true, touch = tru
       return null
     }
     // Throttled: at most one write per session every TOUCH_THROTTLE_MS (the idle limit above allows for this lag).
-    if (idle && touch && Date.now() - session.last_seen.getTime() > TOUCH_THROTTLE_MS) await db.collection('sessions').updateOne({ _id: session._id }, { $set: { last_seen: new Date(), expires_at: new Date(Date.now() + SESSION_TTL_MS) } }) // sliding: people who are active are never cut off by the 8h cap
+    // Sliding expiry: people who are active are never cut off by the 8h cap. Super Admin scoped sessions keep their
+    // fixed 30-minute end (only last_seen moves, and it is the scoped session's own row, never the user's).
+    if (idle && touch && Date.now() - session.last_seen.getTime() > TOUCH_THROTTLE_MS) await prod.collection('sessions').updateOne({ _id: session._id }, { $set: session.scope ? { last_seen: new Date() } : { last_seen: new Date(), expires_at: new Date(Date.now() + SESSION_TTL_MS) } })
     return { db, user, session, ip: getClientIp(req) }
   } catch (err) {
     console.error('requireSession error:', err.message)
@@ -126,10 +142,10 @@ export async function peekSession(req) {
     const header = String(req.headers?.authorization || '')
     const payload = header.startsWith('Bearer ') ? verifyToken(header.slice(7)) : null
     if (!payload?.sid || payload.exp < Date.now() || !ObjectId.isValid(String(payload.sid))) return null
-    const db = await getDb()
-    const session = await db.collection('sessions').findOne({ _id: new ObjectId(String(payload.sid)) })
+    const prod = await getProdDb()
+    const session = await prod.collection('sessions').findOne({ _id: new ObjectId(String(payload.sid)) })
     if (!session || session.revoked || session.expires_at < new Date()) return null
-    const user = await db.collection('users').findOne({ _id: session.user_id }, { projection: { role: 1, full_name: 1, maintenance_bypass: 1, is_archived: 1 } })
+    const user = await (await usersDbFor(session)).collection('users').findOne({ _id: session.user_id }, { projection: { role: 1, full_name: 1, email: 1, maintenance_bypass: 1, is_archived: 1 } })
     if (!user || user.is_archived) return null
     return { session, user }
   } catch { return null }

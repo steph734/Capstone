@@ -74,5 +74,5 @@ export const adminMenuItems = [
   },
   { id: 'audit-logs', label: 'Audit Logs', icon: <AuditIcon />, path: '/admin/audit-logs' },
   { id: 'system-health', label: 'System Health', icon: <Activity size={24} aria-hidden="true" />, path: '/admin/system-health' },
-  { id: 'system-maintenance', label: 'System Maintenance', icon: <Wrench size={24} aria-hidden="true" />, path: '/admin/system-maintenance' },
+  { id: 'system-maintenance', label: 'System Maintenance', icon: <Wrench size={24} aria-hidden="true" />, path: '/super-admin/open-modules', alsoActive: ['/admin/system-maintenance'] }, // Open modules; scheduling downtime is one click away
 ]

@@ -5,6 +5,8 @@
 //
 // The API key and the verified sender address live in env vars only —
 // never hard-code them here.
+import { outboundMuted } from './requestContext.js'
+
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email'
 
 // Env values pasted into a dashboard often arrive with wrapping quotes or a
@@ -16,6 +18,8 @@ function readEnv(name) {
 }
 
 export async function sendEmail({ to, toName, subject, html, plain, attachments }) {
+  // No-op mailer: a Super Admin view-as, module or sandbox session must never email a real person.
+  if (outboundMuted()) return { referenceId: null, muted: true }
   const apiKey = readEnv('BREVO_API_KEY')
   const fromAddress = readEnv('BREVO_FROM_ADDRESS')
 

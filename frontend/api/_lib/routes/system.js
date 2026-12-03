@@ -28,7 +28,7 @@ import { fireRule } from '../health/security.js'
 import { computePlan, validateSchedule, MAX_LENGTH_MS, GRACE_MS, MIN, MAX_BYPASS, BYPASS_ROLES } from '../downtimePlan.js'
 import {
   COL, ensureIndexes, getCurrent, invalidate, buildStatus, adminOut, oid, isDown,
-  claimAndDispatch, dispatchNotice, runDue, audienceCounts, onlineCounts, recipients,
+  claimAndDispatch, dispatchNotice, runDue, audienceCounts, onlineCounts, recipients, endScopedForDowntime,
 } from '../downtime.js'
 
 const CHECK_KEYS = ['deployed', 'adminChecked', 'therapistChecked', 'patientChecked', 'notesChecked']
@@ -269,6 +269,7 @@ export default async function handler(req, res) {
       if (!checklist.deployed || !checklist.adminChecked) return bad(res, 422, 'Tick "Update deployed" and "Super Admin login checked" first.', { fields: { checklist: 'Tick the first two checks first.' } })
       await col.updateOne({ _id: dt._id, status: 'active' }, { $set: { status: 'completed', checklist, actualEndAt: now, endedBy: ctx.user._id, updatedAt: now } })
       invalidate()
+      await endScopedForDowntime(db, dt._id) // view-as / module / sandbox sessions opened during this maintenance end with it
       const done = await col.findOne({ _id: dt._id })
       await fireRule(db, 'downtime_change', 'Scheduled downtime ended', `"${dt.title}" is finished and the system is back online.`).catch(() => {})
       await record(ctx, 'downtime_ended', `Brought the system back online after "${dt.title}".`, { id: String(dt._id), before: { status: 'active', endAt: dt.endAt }, after: { status: 'completed', actualEndAt: now } })

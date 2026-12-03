@@ -4,6 +4,8 @@
 // registration). Docs: https://semaphore.co/docs
 //   POST https://api.semaphore.co/api/v4/messages
 //   apikey, number (PH local format, e.g. "09171234567"), message
+import { outboundMuted } from './requestContext.js'
+
 const SEMAPHORE_ENDPOINT = 'https://api.semaphore.co/api/v4/messages'
 
 // Env values pasted into a dashboard often arrive with wrapping quotes or a
@@ -27,6 +29,8 @@ export function normalizePhone(raw) {
 }
 
 export async function sendSms({ to, text }) {
+  // No-op: a Super Admin view-as, module or sandbox session must never text a real person.
+  if (outboundMuted()) return { referenceId: null, muted: true }
   const apiKey = readEnv('SEMAPHORE_API_KEY')
   if (!apiKey) {
     throw new Error('Semaphore env not configured on the server — missing: SEMAPHORE_API_KEY')

@@ -1,7 +1,10 @@
 // The first-visit parts of Patient Home: the checklist, the all-done cheer and the Home therapy box.
 import { useNavigate } from 'react-router-dom'
-import { Calendar, Check, Gamepad2, Info, Play, User } from 'lucide-react'
+import { Calendar, Check, Gamepad2, Home, Play, RefreshCw, User } from 'lucide-react'
 import { Chip, Dialog } from '../../components/profile/shared'
+
+// The project's Pao (the one in the games and mockup 354). Every Pao on Patient Home uses this one asset.
+export const PAO = '/pao/png/pao-idle.png'
 
 const STEPS = {
   book: { icon: Calendar, text: 'Choose a day and time with your therapist. The clinic checks your payment, then your therapist confirms.', button: 'Book a session', to: '/appointments' },
@@ -37,7 +40,7 @@ export function Cheer({ xp, onClose }) {
   return (
     <Dialog title="You did it" onClose={onClose} footer={<button type="button" className="pf-btn primary" onClick={onClose}>Go to my home</button>}>
       <div className="ph-cheer" role="status">
-        <img src="/pao-plush.png" alt="Pao cheering" />
+        <img src={PAO} alt="Pao cheering" />
         <strong>Great job! You finished every step.</strong>
         <Chip tone="xp">+{xp} XP</Chip>
       </div>
@@ -45,8 +48,22 @@ export function Cheer({ xp, onClose }) {
   )
 }
 
-export function HomeTherapy({ items, therapist, canPlay }) {
+// Comes with the Home page data, so there is no separate loading state here (the page shows its own while loading).
+// items: a list (maybe empty) or null when the server could not build it -> "We could not load this" + Retry.
+export function HomeTherapy({ items, therapist, canPlay, onRetry }) {
   const navigate = useNavigate()
+  if (!Array.isArray(items)) {
+    return (
+      <section className="pf-card" aria-label="Home therapy">
+        <h2>Home therapy</h2>
+        <div className="ph-blank" role="alert">
+          <strong>We could not load this.</strong>
+          <p>Try again in a moment.</p>
+          {onRetry && <button type="button" className="pf-btn sm" onClick={onRetry}><RefreshCw size={14} aria-hidden="true" /> Try again</button>}
+        </div>
+      </section>
+    )
+  }
   return (
     <section className="pf-card" aria-label="Home therapy">
       <h2>Home therapy</h2>
@@ -60,10 +77,11 @@ export function HomeTherapy({ items, therapist, canPlay }) {
           ))}
         </ul>
       ) : (
-        <>
-          <ul className="ph-ghost" aria-hidden="true">{[0, 1, 2].map((n) => <li key={n}><i /><i /><span><i /><i /></span></li>)}</ul>
-          <p className="pf-info"><Info size={15} aria-hidden="true" /> {therapist || 'Your therapist'} will send home exercises after your first session. You will get a notification.</p>
-        </>
+        <div className="ph-blank">
+          <span className="pf-ico ph-ico-purple"><Home size={20} aria-hidden="true" /></span>
+          <strong>No home exercises yet</strong>
+          <p>{therapist || 'Your therapist'} will send home exercises after your first session. You will get a notification.</p>
+        </div>
       )}
     </section>
   )

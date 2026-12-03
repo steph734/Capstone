@@ -67,6 +67,7 @@ export default function GuardianBookings() {
             <div className="gb-main">
               <strong>{b.patientName} · {day(b.date)}, {fmt12(b.start)}</strong>
               <span>{b.therapistName}</span>
+              {b.clinic && <span>{b.clinic.name}{b.clinic.address ? `, ${b.clinic.address}` : ''}{b.clinic.mapsUrl && <> · <a href={b.clinic.mapsUrl} target="_blank" rel="noopener noreferrer">Directions</a></>}</span>}
               {b.message && <p>{b.message}</p>}
               {b.holdUntil && <em>{left(b.holdUntil, now)}</em>}
             </div>

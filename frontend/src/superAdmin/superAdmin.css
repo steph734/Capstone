@@ -144,6 +144,11 @@ body.tp-scope-view.tp-scope-two { padding-top: 80px; }
 /* the fixed downtime banner moves under the ribbons */
 body.tp-scope-view .tp-dt-banner { top: 44px; }
 body.tp-scope-view.tp-scope-two .tp-dt-banner { top: 80px; }
+/* the fixed sidebar and the mobile menu button move below the ribbons */
+body.tp-scope-view .patient-sidebar { top: 44px; height: calc(100dvh - 44px); }
+body.tp-scope-view.tp-scope-two .patient-sidebar { top: 80px; height: calc(100dvh - 80px); }
+body.tp-scope-view .mobile-menu-toggle { top: 60px; }
+body.tp-scope-view.tp-scope-two .mobile-menu-toggle { top: 96px; }
 
 /* Read-only note: bottom-LEFT over the sidebar footer, small and dismissible, so it never covers a page button. */
 .tp-ro-note { position: fixed; left: 16px; bottom: 16px; z-index: 994; width: 250px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 12px 34px 12px 14px; border-radius: 14px; background: #fff; border: 1px solid #DCE7E1; box-shadow: 0 10px 28px rgba(20, 40, 32, .16); font-family: Inter, system-ui, sans-serif; color: #1E3A31; }

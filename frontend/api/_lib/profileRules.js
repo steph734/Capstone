@@ -11,12 +11,12 @@ export const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').
 export const isPhMobile = (v) => /^(\+63|0)9\d{9}$/.test(String(v || '').replace(/[\s-]/g, ''))
 
 export const EDITABLE = {
-  Owner: ['full_name', 'phone', 'about', 'business_name', 'business_license', 'address'],
+  Owner: ['full_name', 'phone', 'about', 'business_name', 'business_license', 'address', 'address_line1', 'address_line2', 'lat', 'lng'],
   Manager: ['full_name', 'phone'],
   Therapist: ['full_name', 'phone', 'specialization', 'years_of_experience', 'bio', 'availability'],
   Patient: ['full_name', 'phone', 'date_of_birth', 'school', 'about'],
 }
-const LIMITS = { business_name: 120, business_license: 60, address: 200, specialization: 80, school: 120, bio: BIO_MAX }
+const LIMITS = { business_name: 120, business_license: 60, address: 200, address_line1: 120, address_line2: 120, specialization: 80, school: 120, bio: BIO_MAX }
 
 // 'YYYY-MM-DD' that is a real day, not in the future and not before 1900.
 export function isBirthDate(v, now = new Date()) {
@@ -42,6 +42,15 @@ export function validateProfile(input, role) {
       const a = cleanAvailability(raw)
       if (a.error) fields[key] = a.error
       else value[key] = a.value
+      continue
+    }
+    // Map pin of the Owner's main branch: a number in range, or '' / null to clear it.
+    if (key === 'lat' || key === 'lng') {
+      if (raw === '' || raw == null) { value[key] = ''; continue }
+      const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw) : NaN
+      const max = key === 'lat' ? 90 : 180
+      if (!Number.isFinite(n) || n < -max || n > max) fields[key] = key === 'lat' ? 'Latitude is a number from -90 to 90.' : 'Longitude is a number from -180 to 180.'
+      else value[key] = n
       continue
     }
     if (key === 'years_of_experience') {

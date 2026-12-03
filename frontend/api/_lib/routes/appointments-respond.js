@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { getMongo, getDb } from '../mongo.js'
 import { sendAppointmentStatusEmail } from '../appointmentEmail.js'
+import { clinicForEmployee } from '../clinicAddress.js'
 
 // PATCH /api/appointments/:id/respond  { action: 'accept' | 'decline' }
 // The therapist confirmation modal on the Appointments page calls this once
@@ -74,6 +75,7 @@ export async function legacyRespond(req, res) {
           dateStr: fmtDate(appt.session_date),
           timeStr: appt.start_time && appt.end_time ? `${fmt12(appt.start_time)} – ${fmt12(appt.end_time)}` : '',
           accepted: action === 'accept',
+          clinic: action === 'accept' ? await clinicForEmployee(db, appt.employee_id).catch(() => null) : null,
         })
         emailSent = true
       } catch (err) {

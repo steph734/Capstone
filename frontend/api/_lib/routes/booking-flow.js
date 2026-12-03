@@ -52,7 +52,7 @@ export default async function handler(req, res) {
     // the appointment document itself is never sent back
     const reply = (result) => { const out = { ...result }; delete out.appointment; return res.status(200).json({ ok: true, ...out }) }
 
-    if (action === 'badge') return res.status(200).json({ count: await flow.badgeCount(db, user.role, employee, staff) })
+    if (action === 'badge') return res.status(200).json({ count: await flow.badgeCount(db, user.role, employee, staff, user) })
     if (action === 'ownerPaymentQueue') return res.status(200).json(await flow.ownerQueue(db, new Date(), staff))
     // A Manager cannot decide another branch's payment.
     if (user.role === 'Manager' && ['ownerVerifyPayment', 'ownerRejectPayment'].includes(action)) await flow.assertInBranch(db, req.body?.appointmentId, staff)

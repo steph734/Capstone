@@ -4,7 +4,7 @@ import { flowApi } from '../utils/bookingFlowApi'
 // The number on the sidebar's Appointments item. Owner: payments to verify. Therapist: requests waiting for their answer.
 export default function useFlowBadge(role) {
   const [count, setCount] = useState(0)
-  const active = role === 'Owner' || role === 'Manager' || role === 'Therapist'
+  const active = role === 'Owner' || role === 'Manager' || role === 'Therapist' || role === 'Patient' // Patient: upcoming sessions and open requests
   useEffect(() => {
     if (!active) return undefined
     let live = true

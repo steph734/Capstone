@@ -6,6 +6,7 @@
 import { reviewQr } from './paymentAttempts.js'
 import { slotKey, releaseSlotLock, markAvailability } from './bookingCore.js'
 import { sendAppointmentStatusEmail } from './appointmentEmail.js'
+import { clinicForEmployee } from './clinicAddress.js'
 import { buildDeclineEmail, buildResubmitEmail, sendTracked, deliver } from './reviewEmails.js'
 import { PAYMENT_HOLD_HOURS } from './paymentProofRules.js'
 import { checksOk, cleanText, declineLabel, problemLabel, validateDecline, validateReject, NOTE_MAX } from './requestReviewRules.js'
@@ -132,9 +133,10 @@ export async function acceptAppointment(db, appt, { by, now = new Date() } = {})
   // The EXISTING confirmation email (same function the old Accept button used).
   const rec = { appointment_id: appt._id, type: 'accept', to: appt.contact_email || '', subject: `TherapyPro: Appointment accepted — ${dateLong(appt.session_date)}`, html: '', text: `${appt.therapist_name || 'Your therapist'} accepted ${appt.patient_name}'s appointment on ${dateLong(appt.session_date)}, ${timeRange(appt)}.`, status: 'queued', attempts: 0, error: null, created_at: now, sent_at: null }
   const ins = await db.collection('appointment_emails').insertOne(rec)
+  const clinic = await clinicForEmployee(db, appt.employee_id).catch(() => null)
   const email = await deliver(db, ins.insertedId, { ...rec, _id: ins.insertedId }, {
     toName: appt.guardian_name,
-    sender: () => sendAppointmentStatusEmail({ email: appt.contact_email, guardianName: appt.guardian_name, patient: appt.patient_name, therapist: appt.therapist_name, therapistRole: appt.therapist_role, dateStr: dateLong(appt.session_date), timeStr: timeRange(appt), accepted: true }),
+    sender: () => sendAppointmentStatusEmail({ email: appt.contact_email, guardianName: appt.guardian_name, patient: appt.patient_name, therapist: appt.therapist_name, therapistRole: appt.therapist_role, dateStr: dateLong(appt.session_date), timeStr: timeRange(appt), accepted: true, clinic }),
   })
   return { status: 'Confirmed', email, warning: warnOf(email) }
 }
@@ -154,7 +156,10 @@ export async function listEmails(db, appt) {
 export async function resendEmail(db, appt, emailId, { sender, backoffMs } = {}) {
   const e = (await db.collection('appointment_emails').find({ appointment_id: appt._id }).toArray()).find((x) => String(x._id) === String(emailId))
   if (!e) throw new ReviewError(404, 'NOT_FOUND', 'Email not found.')
-  if (e.type === 'accept') return deliver(db, e._id, e, { toName: appt.guardian_name, sender: () => sendAppointmentStatusEmail({ email: appt.contact_email, guardianName: appt.guardian_name, patient: appt.patient_name, therapist: appt.therapist_name, therapistRole: appt.therapist_role, dateStr: dateLong(appt.session_date), timeStr: timeRange(appt), accepted: true }) })
+  if (e.type === 'accept') {
+    const clinic = await clinicForEmployee(db, appt.employee_id).catch(() => null)
+    return deliver(db, e._id, e, { toName: appt.guardian_name, sender: () => sendAppointmentStatusEmail({ clinic, email: appt.contact_email, guardianName: appt.guardian_name, patient: appt.patient_name, therapist: appt.therapist_name, therapistRole: appt.therapist_role, dateStr: dateLong(appt.session_date), timeStr: timeRange(appt), accepted: true }) })
+  }
   return deliver(db, e._id, e, { toName: appt.guardian_name, sender, backoffMs })
 }
 

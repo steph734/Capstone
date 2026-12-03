@@ -9,6 +9,8 @@ import { validateReference } from './paymentProofRules.js'
 import { ONLINE_AMOUNT_CENTAVOS } from './pricing.js'
 import { ReviewError, latestAttempt, acceptAppointment, declineAppointment, recordTherapistResponse } from './requestReview.js'
 import { stageOf, validateOwnerReject, OWNER_REJECT_REASONS, REJECT_HOLD_HOURS, GUARDIAN_LABELS, pesoFromCentavos } from './bookingFlowRules.js'
+import { clinicForEmployee } from './clinicAddress.js'
+import { accountRecords } from './patientRecord.js'
 
 const isId = (s) => /^[a-f0-9]{24}$/i.test(String(s || ''))
 const METHOD = { gcash: 'GCash QR', paymaya: 'Maya QR', card: 'Card' }
@@ -130,14 +132,19 @@ export async function guardianBookings(db, user, now = new Date()) {
   const mine = [{ booked_by: user._id }, ...(user.email ? [{ contact_email: { $regex: `^${escapeRe(user.email)}$`, $options: 'i' } }] : [])]
   const rows = await db.collection('appointments').find({ $or: mine, is_archived: { $ne: true }, session_date: { $gte: new Date(now.getTime() - 14 * 86400000) } }).sort({ session_date: 1 }).limit(30).toArray()
   const items = []
+  const clinics = new Map() // employee id -> clinic (same details as Patient Home and the emails)
   for (const a of rows) {
     const stage = stageOf(a)
     // Unfinished checkouts and silent expiries are not listed; a booking cancelled because of a payment is, so the guardian knows.
     if (stage === 'awaiting_payment' || (stage === 'cancelled' && !a.payment?.status)) continue
     const attempt = stage === 'payment_rejected' ? await latestAttempt(db, a._id) : null
+    const ek = String(a.employee_id || '')
+    if (ek && !clinics.has(ek)) clinics.set(ek, await clinicForEmployee(db, a.employee_id).catch(() => null))
+    const c = clinics.get(ek)
     items.push({
       id: String(a._id), patientName: a.patient_name, therapistName: a.therapist_name, date: a.session_date, start: a.start_time, end: a.end_time,
       stage, label: GUARDIAN_LABELS[stage],
+      ...(c ? { clinic: { name: c.name, address: c.addressText, mapsUrl: c.mapsUrl } } : {}),
       ...(stage === 'payment_rejected' ? {
         message: a.payment?.rejectedMessage || attempt?.rejected_reason || 'Please send your payment proof again.', holdUntil: a.payment?.slotHoldUntil || a.hold_expires_at || null,
         method: attempt?.method || 'gcash',
@@ -204,11 +211,23 @@ export async function therapistRespond(db, employee, user, appointmentId, { acti
 }
 
 /* ───────── sidebar count ───────── */
-export async function badgeCount(db, role, employee, staff = null) {
+export async function badgeCount(db, role, employee, staff = null, user = null, now = new Date()) {
   const col = db.collection('appointments')
   if (role === 'Owner' || role === 'Manager') return col.countDocuments({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true }, ...(staff ? { employee_id: { $in: staff } } : {}) })
   if (role === 'Therapist' && employee) {
     return col.countDocuments({ employee_id: employee._id, status: 'Pending', is_archived: { $ne: true }, review_state: { $ne: 'needs_proof' }, payment_state: { $nin: ['awaiting_payment', 'pending_verification', 'expired', 'failed', 'cancelled'] } })
   }
+  // Patient: real upcoming sessions and open requests (today or later). None booked -> 0, so the badge is hidden.
+  if (role === 'Patient' && user) {
+    const ids = (await accountRecords(db, user)).map((r) => r._id)
+    const today = new Date(Date.UTC(...manilaYmd(now)))
+    const rows = await col.find({ $or: [{ patient_id: { $in: ids } }, { booked_by: user._id }], is_archived: { $ne: true }, session_date: { $gte: today } }, { projection: { status: 1, payment_state: 1, payment: 1, review_state: 1, decision: 1, therapistResponse: 1, hold_expires_at: 1 } }).limit(50).toArray()
+    return rows.filter((a) => {
+      const st = stageOf(a)
+      if (!['awaiting_payment_check', 'awaiting_therapist', 'payment_rejected', 'confirmed'].includes(st)) return false
+      return st === 'confirmed' || !a.hold_expires_at || new Date(a.hold_expires_at) > now
+    }).length
+  }
   return 0
 }
+const manilaYmd = (d) => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d).split('-').map(Number); return [p[0], p[1] - 1, p[2]] }

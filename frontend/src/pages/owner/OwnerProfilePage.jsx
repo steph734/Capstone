@@ -11,7 +11,11 @@ function OwnerEdit({ profile, ...props }) {
   const biz = owner && profile.business.editable
   const extra = {
     ...(owner ? { about: profile.about || '' } : {}),
-    ...(biz ? { business_name: profile.business.name, business_license: profile.business.license, address: profile.business.address } : {}),
+    ...(biz ? {
+      business_name: profile.business.name, business_license: profile.business.license, address: profile.business.address,
+      address_line1: profile.business.addressLine1 || '', address_line2: profile.business.addressLine2 || '',
+      lat: profile.business.lat == null ? '' : String(profile.business.lat), lng: profile.business.lng == null ? '' : String(profile.business.lng),
+    } : {}),
   }
   return (
     <EditModal profile={profile} extra={extra} footnote="Changes show for staff and patients right away." {...props}>
@@ -25,6 +29,14 @@ function OwnerEdit({ profile, ...props }) {
                 <Field id="pf-blic" label="Business license" value={form.business_license} onChange={set('business_license')} error={errors.business_license} />
               </div>
               <Field id="pf-addr" label="Address" value={form.address} onChange={set('address')} error={errors.address} />
+              <h3>Clinic address for patients</h3>
+              <p className="pf-hint">Shown on Patient Home (Your clinic), in appointment details and in confirmation emails. Filling these updates the Address above.</p>
+              <Field id="pf-addr1" label="Address line 1" value={form.address_line1} onChange={set('address_line1')} error={errors.address_line1} />
+              <Field id="pf-addr2" label="Address line 2 (city, ZIP, province)" value={form.address_line2} onChange={set('address_line2')} error={errors.address_line2} />
+              <div className="pf-two">
+                <Field id="pf-lat" label="Map pin latitude (optional)" inputMode="decimal" value={form.lat} onChange={set('lat')} error={errors.lat} />
+                <Field id="pf-lng" label="Map pin longitude (optional)" inputMode="decimal" value={form.lng} onChange={set('lng')} error={errors.lng} />
+              </div>
             </>
           ) : <p className="pf-warn">Your account is not linked to a main branch yet, so business details cannot be changed.</p>}
           <Field id="pf-about" label="About" area rows={4} value={form.about} onChange={set('about')} error={errors.about} />

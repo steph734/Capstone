@@ -33,10 +33,19 @@ function rows(items) {
     .join('')
 }
 
+// The clinic block shared by both emails (same details as Patient Home: see clinicAddress.js).
+function clinicRows(clinic) {
+  return clinic ? [['Clinic', clinic.name], ['Address', clinic.addressText]] : []
+}
+function clinicLink(clinic) {
+  return clinic?.mapsUrl ? `<p style="margin:14px 0 0;font-size:13px;"><a href="${esc(clinic.mapsUrl)}" style="color:#16a34a;font-weight:700;">Get directions to ${esc(clinic.name || 'the clinic')}</a></p>` : ''
+}
+const clinicText = (clinic) => (clinic ? [clinic.name && `Clinic: ${clinic.name}`, clinic.addressText && `Address: ${clinic.addressText}`, clinic.mapsUrl && `Directions: ${clinic.mapsUrl}`] : [])
+
 function buildHtml(view) {
   const {
     brand, greetingName, patient, condition, therapist, therapistRole,
-    sessionMode, dateStr, timeStr, paymentLabel, total, amountReceived, amountChange, paymentRef,
+    sessionMode, dateStr, timeStr, paymentLabel, total, amountReceived, amountChange, paymentRef, clinic,
   } = view
   const greeting = greetingName ? `Hi ${esc(greetingName)},` : 'Hi,'
   return `<!doctype html>
@@ -57,6 +66,7 @@ function buildHtml(view) {
             ['Condition', condition],
             ['Therapist', therapistRole ? `${therapist} (${therapistRole})` : therapist],
             ['Session Mode', sessionMode],
+            ...clinicRows(clinic),
             ['Date', dateStr],
             ['Time', timeStr],
             ['Payment', paymentLabel],
@@ -77,6 +87,7 @@ function buildHtml(view) {
             ['Amount Change', amountChange],
           ])}
         </table>
+        ${clinicLink(clinic)}
 
         <p style="margin:22px 0 0;font-size:12px;color:#6b7c75;">
           We'll send a reminder before your session. You can reschedule or cancel up to 24 hours
@@ -95,7 +106,7 @@ function buildHtml(view) {
 function buildText(view) {
   const {
     brand, greetingName, patient, condition, therapist, therapistRole,
-    sessionMode, dateStr, timeStr, paymentLabel, total, amountReceived, amountChange, paymentRef,
+    sessionMode, dateStr, timeStr, paymentLabel, total, amountReceived, amountChange, paymentRef, clinic,
   } = view
   return [
     greetingName ? `Hi ${greetingName},` : 'Hi,',
@@ -106,6 +117,7 @@ function buildText(view) {
     condition && `Condition: ${condition}`,
     therapist && `Therapist: ${therapistRole ? `${therapist} (${therapistRole})` : therapist}`,
     sessionMode && `Session Mode: ${sessionMode}`,
+    ...clinicText(clinic),
     dateStr && `Date: ${dateStr}`,
     timeStr && `Time: ${timeStr}`,
     paymentLabel && `Payment: ${paymentLabel}`,
@@ -148,6 +160,8 @@ export async function sendAppointmentConfirmationEmail(payload = {}) {
     total: formatPeso(payload.total),
     amountReceived: formatPeso(payload.amountReceived),
     amountChange: formatPeso(payload.amountChange),
+    // Set by the server (notifyBooked) from the branch record. The public route never forwards it from the browser.
+    clinic: payload.clinic && typeof payload.clinic === 'object' ? payload.clinic : null,
   }
 
   const subjectDate = view.dateStr ? ` — ${view.dateStr}` : ''
@@ -165,7 +179,7 @@ export async function sendAppointmentConfirmationEmail(payload = {}) {
 
 // Emails the patient's registered address once a therapist accepts or
 // declines their appointment request (see appointments-respond.js).
-export async function sendAppointmentStatusEmail({ email, guardianName, patient, therapist, therapistRole, dateStr, timeStr, accepted }) {
+export async function sendAppointmentStatusEmail({ email, guardianName, patient, therapist, therapistRole, dateStr, timeStr, accepted, clinic = null }) {
   const to = String(email || '').trim()
   if (!to) throw new Error('Missing email')
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error('Invalid email')
@@ -191,10 +205,12 @@ export async function sendAppointmentStatusEmail({ email, guardianName, patient,
           ${rows([
             ['Patient', patient],
             ['Therapist', therapistRole ? `${therapist} (${therapistRole})` : therapist],
+            ...(accepted ? clinicRows(clinic) : []),
             ['Date', dateStr],
             ['Time', timeStr],
           ])}
         </table>
+        ${accepted ? clinicLink(clinic) : ''}
         <p style="margin:20px 0 0;font-size:13px;color:#6b7c75;">${footer}</p>
       </div>
       <p style="text-align:center;color:#9fb0a9;font-size:11px;margin-top:16px;">${BRAND}</p>
@@ -211,6 +227,7 @@ export async function sendAppointmentStatusEmail({ email, guardianName, patient,
     therapist && `Therapist: ${therapistRole ? `${therapist} (${therapistRole})` : therapist}`,
     dateStr && `Date: ${dateStr}`,
     timeStr && `Time: ${timeStr}`,
+    ...(accepted ? clinicText(clinic) : []),
     '',
     footer,
   ].filter(Boolean).join('\n')

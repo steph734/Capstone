@@ -13,6 +13,7 @@ import { getStripeClient } from './stripeClient.js'
 import { ONLINE_AMOUNT_PESOS, ONLINE_AMOUNT_CENTAVOS, CURRENCY, HOLD_MS, QR_REVIEW_HOLD_MS, QR_REVIEW_HOURS } from './pricing.js'
 import { slotKey, releaseHold, releaseSlotLock, extendSlotLock, acquireSlotLock, activeSlotFilter, markAvailability } from './bookingCore.js'
 import { sendAppointmentConfirmationEmail } from './appointmentEmail.js'
+import { clinicForEmployee } from './clinicAddress.js'
 import { sendAppointmentConfirmationSms } from './appointmentSms.js'
 import { markRejected } from './paymentProof.js'
 import { paymentStatusOf, PAYMENT_HOLD_HOURS } from './paymentProofRules.js'
@@ -245,13 +246,13 @@ export async function finalizePaid(db, attemptId, { via, pi = null, reference = 
   await markAvailability(db, { ...appointment }, true)
 
   // notify=false: the therapist still has to accept the booking, and the confirmation email goes out on accept.
-  if (notify) await notifyBooked(appointment, { ...current, payment_ref: paymentRef })
+  if (notify) await notifyBooked(appointment, { ...current, payment_ref: paymentRef }, await clinicForEmployee(db, appointment.employee_id).catch(() => null))
   return { attempt: await db.collection('payment_attempts').findOne({ _id: attemptId }), already: false }
 }
 
 // Confirmation email + SMS, sent ONLY after a verified payment. A failure here (for example a missing SMS key)
 // is logged for the clinic and never shown to the patient, and never undoes the booking.
-export async function notifyBooked(appointment, attempt) {
+export async function notifyBooked(appointment, attempt, clinic = null) {
   const date = longDate(appointment.session_date)
   const time = appointment.time_slot_label || ''
   try {
@@ -260,7 +261,7 @@ export async function notifyBooked(appointment, attempt) {
         email: appointment.contact_email, guardianName: appointment.guardian_name || '', patient: appointment.patient_name || '',
         condition: appointment.condition || '', therapist: appointment.therapist_name || '', therapistRole: appointment.therapist_role || '',
         sessionMode: appointment.session_type || appointment.session_mode || '', date, time,
-        payment: METHOD_LABEL[attempt.method] || '', paymentRef: attempt.payment_ref || '', total: attempt.amount,
+        payment: METHOD_LABEL[attempt.method] || '', paymentRef: attempt.payment_ref || '', total: attempt.amount, clinic,
       })
     }
   } catch (err) { console.error('booking confirmation email failed (booking is still confirmed):', err.message) }

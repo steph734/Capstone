@@ -130,3 +130,36 @@ body:has(.ph-page) .pao-root:not(:has(.pao-panel)) { display: none; }
 .ph-cheer img { width: 120px; height: auto; }
 @media (max-width: 860px) { .ph.first .ph-welcome { order: -2; } .ph.first .ph-start { order: -1; } }
 @media (max-width: 640px) { .ph-step .pf-btn, .ph-plan .pf-btn { width: 100%; } }
+
+/* ── Mockup 354: first visit, nothing booked ── */
+.ph-pao { width: 188px; max-width: 34vw; }
+.ph-none { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 10px 0 4px; }
+.ph-none img { width: 120px; height: auto; margin-bottom: 6px; }
+.ph-none h3 { margin: 0; font-size: 20px; color: #1d3a30; }
+.ph-none p { margin: 0; max-width: 460px; color: #55685f; font-size: 14.5px; line-height: 1.55; }
+.ph-none-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 14px; }
+.ph-none-actions .pf-btn { min-width: 200px; }
+.ph-ico-purple { background: #f1ecfb; color: #6d4bea; }
+
+/* Your clinic */
+.ph-clinic { position: relative; }
+.ph-map { display: block; width: 100%; height: auto; aspect-ratio: 600 / 220; margin: 12px 0 16px; border: 0; border-radius: 16px; background: #e4efe9; }
+.ph-map-live { height: 220px; aspect-ratio: auto; }
+.ph-clinic-head { display: flex; align-items: flex-start; gap: 14px; }
+.ph-clinic-head h3 { margin: 0 0 4px; font-size: 18px; color: #1d3a30; }
+.ph-clinic-head p { margin: 0; color: #55685f; font-size: 14.5px; line-height: 1.5; }
+.ph-clinic-meta a { display: inline-flex; align-items: center; gap: 6px; color: #234b3f; }
+.ph-clinic-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.ph-clinic-actions .pf-btn { justify-content: center; text-decoration: none; }
+.ph-copied { position: absolute; right: 22px; bottom: 76px; padding: 6px 12px; border-radius: 999px; background: #234b3f; color: #fff; font-size: 13px; font-weight: 700; box-shadow: 0 6px 16px rgba(20, 40, 32, .18); }
+
+/* How booking works */
+.ph-how { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 12px; color: #1d3a30; }
+.ph-how li strong { display: block; font-size: 15px; }
+.ph-how li span { color: #55685f; font-size: 14px; }
+
+@media (max-width: 560px) {
+  .ph-clinic-actions { grid-template-columns: 1fr; }
+  .ph-none-actions .pf-btn { flex: 1 1 100%; min-width: 0; }
+  .ph-pao { width: 130px; }
+}

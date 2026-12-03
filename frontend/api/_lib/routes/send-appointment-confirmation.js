@@ -12,7 +12,9 @@ export default async function handler(req, res) {
   }
 
   try {
-    const result = await sendAppointmentConfirmationEmail(req.body || {})
+    // Clinic details are never taken from the browser: the server adds them from the branch record where it sends emails itself.
+    const { clinic: _ignored, ...body } = req.body || {}
+    const result = await sendAppointmentConfirmationEmail(body)
     return res.status(200).json(result)
   } catch (err) {
     return res.status(400).json({ error: err.message })

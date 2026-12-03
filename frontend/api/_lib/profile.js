@@ -74,6 +74,8 @@ export async function getProfile(db, sessionUser, now = new Date()) {
     out.business = {
       name: main?.business_name ?? old.businessName ?? '', license: main?.business_license ?? old.businessLicense ?? '',
       address: main?.address ?? old.address ?? '', website: main?.website || '', editable: Boolean(main),
+      // Shown to patients on Home (Your clinic), in appointment details and in confirmation emails.
+      addressLine1: main?.address_line1 || '', addressLine2: main?.address_line2 || '', lat: main?.lat ?? null, lng: main?.lng ?? null,
     }
     out.branches = branches.map((b) => {
       const isMain = b.is_main === true
@@ -118,7 +120,12 @@ export async function updateProfile(ctx, body, now = new Date()) {
     if (value[key]) set[key] = value[key]
     else unset[key] = ''
   }
-  const business = ['business_name', 'business_license', 'address'].filter((k) => k in value)
+  const business = ['business_name', 'business_license', 'address', 'address_line1', 'address_line2', 'lat', 'lng'].filter((k) => k in value)
+  // The two address lines keep the required single `address` in step (unless the Owner sent that too).
+  if (('address_line1' in value || 'address_line2' in value) && !('address' in value)) {
+    const joined = [value.address_line1, value.address_line2].filter(Boolean).join(', ')
+    if (joined) { value.address = joined; business.push('address') }
+  }
   let main = null
   if (business.length) {
     if (value.address === '') throw new ProfileError(422, 'VALIDATION_ERROR', 'Please fix the highlighted fields.', { address: 'Enter the address.' })
@@ -130,7 +137,7 @@ export async function updateProfile(ctx, body, now = new Date()) {
     const bSet = { updated_at: now }
     const bUnset = {}
     for (const key of business) {
-      if (value[key]) bSet[key] = value[key]
+      if (value[key] !== '' && value[key] != null) bSet[key] = value[key]
       else bUnset[key] = ''
     }
     await db.collection('branchs').updateOne({ _id: main._id }, { $set: bSet, ...(Object.keys(bUnset).length ? { $unset: bUnset } : {}) })

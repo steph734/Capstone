@@ -8,6 +8,7 @@ import { stageOf } from './bookingFlowRules.js'
 import { decryptField } from './soapCrypto.js'
 import { activeHomePlan, homeSecondsToday, homeWindow, weekProgress, weekStart } from './homePractice.js'
 import { audit, viewedRecently } from './noteAccess.js'
+import { clinicOf } from './clinicAddress.js'
 
 const DAY_MS = 86400000
 const SHOWN = ['awaiting_payment_check', 'awaiting_therapist', 'payment_rejected', 'confirmed']
@@ -66,7 +67,7 @@ async function appointmentCard(db, list, now) {
   const { a, stage } = list[0]
   // The therapist is the appointment's therapist (never the patient).
   const e = a.employee_id ? await db.collection('employees').findOne({ _id: a.employee_id }, { projection: { first_name: 1, last_name: 1, position: 1, specialty: 1, branch_id: 1 } }) : null
-  const branch = e?.branch_id ? await db.collection('branchs').findOne({ _id: e.branch_id }, { projection: { branch_name: 1 } }) : null
+  const branch = e?.branch_id ? await db.collection('branchs').findOne({ _id: e.branch_id }) : null
   const key = therapyKey(a.session_type) || therapyKey(e?.position) || therapyKey(e?.specialty)
   const verified = a.payment?.status === 'verified' || a.payment_state === 'paid'
   let receipt = null
@@ -78,7 +79,7 @@ async function appointmentCard(db, list, now) {
   return {
     id: String(a._id), stage, service: THERAPY_NAMES[key] || 'Therapy session',
     therapist: [e?.first_name, e?.last_name].filter(Boolean).join(' ') || a.therapist_name || null, therapistId: e ? String(e._id) : null,
-    branch: branch?.branch_name || null, mode: a.session_mode || null, date, start: a.start_time || '', end: a.end_time || '',
+    branch: branch?.branch_name || null, clinic: clinicOf(branch), mode: a.session_mode || null, date, start: a.start_time || '', end: a.end_time || '',
     inDays: daysBetween(manilaDay(now), date),
     holdUntil: stage === 'awaiting_payment_check' || stage === 'payment_rejected' ? a.payment?.slotHoldUntil || a.hold_expires_at || null : null,
     reason: stage === 'payment_rejected' ? a.payment?.rejectedMessage || null : null,
@@ -160,7 +161,7 @@ export async function buildPatientHome(db, user, { now = new Date(), ip = null }
   let seenBy = upcoming[0]?.a.employee_id || null
   if (!therapist?.branchId && !seenBy) seenBy = (await db.collection('appointments').find({ patient_id: patient._id, employee_id: { $ne: null }, is_archived: { $ne: true } }, { projection: { employee_id: 1 } }).sort({ session_date: -1 }).limit(1).toArray())[0]?.employee_id
   const branchId = therapist?.branchId || (seenBy ? (await db.collection('employees').findOne({ _id: seenBy }, { projection: { branch_id: 1 } }))?.branch_id : null)
-  const b = branchId ? await db.collection('branchs').findOne({ _id: branchId }, { projection: { branch_name: 1, address: 1, contact_number: 1, hours: 1 } }) : null
+  const b = branchId ? await db.collection('branchs').findOne({ _id: branchId }) : null
   const level = pao?.level || 1
   const xp = pao?.xp || 0
   const max = xpForNext(level)
@@ -175,10 +176,12 @@ export async function buildPatientHome(db, user, { now = new Date(), ip = null }
     nextConfirmed: upcoming.find((u) => u.stage === 'confirmed') ? dateKey(upcoming.find((u) => u.stage === 'confirmed').a.session_date) : null,
     notes: await therapistNotes(db, user, patient, plan, weekly, ip),
     practice,
-    branch: b ? { name: b.branch_name, address: b.address || '', phone: b.contact_number || '', hours: clinicHoursToday(b.hours, now) } : null,
+    // Same clinic details as appointment details and the confirmation emails (clinicAddress.js). Hours only if the branch has them.
+    branch: b ? { ...clinicOf(b), address: clinicOf(b).addressText, hours: clinicHoursToday(b.hours, now) } : null,
     therapyPlan: await activeTherapyKeys(db, patient, plan),
     therapistName: therapist?.name || appointment?.therapist || null,
-    homeTherapy: await homeTherapy(db, patient, plan),
+    // null = could not be built: the card shows 'We could not load this' with Retry instead of failing the whole page.
+    homeTherapy: await homeTherapy(db, patient, plan).catch((e) => { console.error('home therapy:', e.message); return null }),
   }
 }
 
@@ -200,7 +203,7 @@ export async function appointmentIcs(db, user, appointmentId, now = new Date()) 
   if (!a || !patient || String(a.patient_id) !== String(patient._id)) throw Object.assign(new Error('This appointment is not yours.'), { status: 403, code: 'FORBIDDEN' })
   if (stageOf(a) !== 'confirmed' || a.is_archived) throw Object.assign(new Error('Only a confirmed appointment can be added to a calendar.'), { status: 409, code: 'NOT_CONFIRMED' })
   const e = a.employee_id ? await db.collection('employees').findOne({ _id: a.employee_id }) : null
-  const b = e?.branch_id ? await db.collection('branchs').findOne({ _id: e.branch_id }, { projection: { branch_name: 1, address: 1 } }) : null
+  const b = e?.branch_id ? await db.collection('branchs').findOne({ _id: e.branch_id }) : null
   const card = { date: dateKey(a.session_date), start: a.start_time, end: a.end_time, service: THERAPY_NAMES[therapyKey(a.session_type) || therapyKey(e?.position)] || 'Therapy session', therapist: [e?.first_name, e?.last_name].filter(Boolean).join(' ') || a.therapist_name, branch: b?.branch_name }
-  return icsFor(card, { id: String(a._id), address: b?.address, now })
+  return icsFor(card, { id: String(a._id), address: clinicOf(b)?.addressText || b?.address, now })
 }

@@ -1,8 +1,9 @@
 // Patient Home (/dashboard). Everything comes from GET /api/patient/home for the signed-in patient.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Accessibility, Bell, Brain, Calendar, Check, Clock, FileText, Gamepad2, Hand, Info, MapPin, Mic, Navigation, NotebookPen, Phone, Play, Upload as UploadIcon } from 'lucide-react'
-import GettingStarted, { Cheer, HomeTherapy } from './patient/GettingStarted'
+import { Accessibility, Bell, Brain, Calendar, Check, Clock, FileText, Gamepad2, Hand, Info, MapPin, Mic, NotebookPen, Play, Upload as UploadIcon } from 'lucide-react'
+import GettingStarted, { Cheer, HomeTherapy, PAO } from './patient/GettingStarted'
+import ClinicCard from './patient/ClinicCard'
 import PatientSidebar from '../components/PatientSidebar'
 import SyncStatus from '../offline/SyncStatus'
 import useClinicPlan from '../hooks/useClinicPlan'
@@ -26,6 +27,8 @@ const ago = (d, now = Date.now()) => {
   return mins < 1440 ? `${Math.floor(mins / 60)}h ago` : `${Math.floor(mins / 1440)}d ago`
 }
 const surname = (name) => String(name || 'your therapist')
+// "Dr. Briones" from "Edward Briones": how the patient-facing cards name the therapist.
+export const drName = (name) => { const last = String(name || '').trim().split(/\s+/).pop(); return last ? `Dr. ${last}` : '' }
 
 const STATES = {
   awaiting_payment_check: { chip: 'Payment being checked', tone: 'warn', icon: Clock },
@@ -40,16 +43,20 @@ function message(a) {
   return { tone: 'ok', icon: Check, text: a.verified ? `Payment verified by the clinic.${a.receipt ? ` Receipt ${a.receipt}.` : ''}` : 'Your therapist confirmed this session. Payment is due at the clinic.' }
 }
 
-export function AppointmentCard({ a, firstVisit, onDetails, onCancel, onUpload, onCalendar }) {
+export function AppointmentCard({ a, firstVisit, onDetails, onCancel, onUpload, onCalendar, onHowBooking }) {
   const navigate = useNavigate()
   if (!a) {
     return (
       <section className="pf-card ph-appt" aria-label="Upcoming appointment">
         <h2>Upcoming appointment</h2>
-        <div className={`ph-empty${firstVisit ? ' stacked' : ''}`}>
-          <img src="/pao-plush.png" alt="" />
-          <div><h3>No session booked yet</h3><p>{firstVisit ? 'Pick a day and time.' : 'Pick a day and time with your therapist.'} Your slot is held for 24 hours while the clinic checks your payment.</p></div>
-          <button type="button" className="pf-btn primary" data-writes onClick={() => navigate('/appointments')}>Book a session</button>
+        <div className="ph-none">
+          <img src={PAO} alt="" width="120" height="152" />
+          <h3>No session booked yet</h3>
+          <p>{firstVisit ? 'Pick a day and time.' : 'Pick a day and time with your therapist.'} Your slot is held for 24 hours while the clinic checks your payment.</p>
+          <div className="ph-none-actions">
+            <button type="button" className="pf-btn primary" data-writes onClick={() => navigate('/appointments')}><Calendar size={16} aria-hidden="true" /> Book a session</button>
+            {onHowBooking && <button type="button" className="pf-btn" onClick={onHowBooking}>How booking works</button>}
+          </div>
         </div>
       </section>
     )
@@ -245,7 +252,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                       </div>
                     )}
                   </div>
-                  <img className="ph-pao" src="/pao-plush.png" alt="Pao the panda" />
+                  <img className="ph-pao" src={PAO} alt="Pao the panda" width="188" height="238" />
                   {games && d.level && (
                     <div className="ph-level">
                       <Donut percent={(d.level.xp / d.level.max) * 100} color="#e8892b" size={110} stroke={9}><b>{d.level.level}</b><small>Level</small></Donut>
@@ -258,38 +265,12 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                 {firstVisit && <GettingStarted steps={d.onboarding.steps} />}
 
                 <div className="ph-cols">
-                  <AppointmentCard firstVisit={firstVisit} a={d.appointment} onDetails={() => setDialog('details')} onCancel={() => setDialog('cancel')} onUpload={() => setDialog('upload')} onCalendar={calendar} />
-                  {!d.branch && (
-                    <section className="pf-card ph-clinic" aria-label="Your clinic">
-                      <h2>Your clinic</h2>
-                      <div className="ph-blank"><span className="pf-ico"><MapPin size={20} aria-hidden="true" /></span><strong>No clinic yet</strong><p>Your clinic appears here after you book a session.</p></div>
-                    </section>
-                  )}
-                  {d.branch && (
-                    <section className="pf-card ph-clinic" aria-label="Your clinic">
-                      <h2>Your clinic</h2>
-                      <svg className="ph-map" viewBox="0 0 600 160" role="img" aria-label={`Map illustration for ${d.branch.name}`}>
-                        <path d="M0 110 C120 70 190 150 300 100 S480 70 600 95" fill="none" stroke="#fff" strokeWidth="18" />
-                        <path d="M180 0 L230 160 M430 0 L400 160" stroke="#fff" strokeWidth="9" />
-                        <rect x="250" y="18" width="62" height="38" rx="8" fill="#d3e3db" /><rect x="460" y="110" width="62" height="38" rx="8" fill="#d3e3db" />
-                        <path d="M300 106 c-14-18-22-28-22-40 a22 22 0 0 1 44 0 c0 12-8 22-22 40 z" fill="#234b3f" /><circle cx="300" cy="65" r="8" fill="#fff" />
-                      </svg>
-                      <h3>{d.branch.name}</h3>
-                      <p>{d.branch.address}</p>
-                      <div className="ph-clinic-meta">
-                        {d.branch.hours && <span><Clock size={14} aria-hidden="true" /> {d.branch.hours}</span>}
-                        {d.branch.phone && <span><Phone size={14} aria-hidden="true" /> {d.branch.phone}</span>}
-                      </div>
-                      <div className="ph-actions">
-                        {d.branch.address && <a className="pf-btn primary" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${d.branch.name}, ${d.branch.address}`)}`} target="_blank" rel="noopener noreferrer"><Navigation size={16} aria-hidden="true" /> Get directions</a>}
-                        {d.branch.phone && <a className="pf-btn" href={`tel:${d.branch.phone.replace(/[^\d+]/g, '')}`}><Phone size={16} aria-hidden="true" /> Call</a>}
-                      </div>
-                    </section>
-                  )}
+                  <AppointmentCard firstVisit={firstVisit} a={d.appointment} onHowBooking={() => setDialog('how')} onDetails={() => setDialog('details')} onCancel={() => setDialog('cancel')} onUpload={() => setDialog('upload')} onCalendar={calendar} />
+                  <ClinicCard clinic={d.branch} />
                   <div className="ph-right">
                     <section className="pf-card" aria-label="Notes from your therapist">
                       <div className="ph-head"><h2>Notes from your therapist</h2><button type="button" className="pf-btn sm" onClick={() => navigate('/notes')}>See all</button></div>
-                      {!d.notes.length && <div className="ph-blank"><span className="pf-ico"><FileText size={20} aria-hidden="true" /></span><strong>No notes yet</strong><p>After your first session, {d.therapistName || 'your therapist'} will share progress notes and tips here.</p></div>}
+                      {!d.notes.length && <div className="ph-blank"><span className="pf-ico"><FileText size={20} aria-hidden="true" /></span><strong>No notes yet</strong><p>After your first session, {drName(d.therapistName) || 'your therapist'} will share progress notes and tips here.</p></div>}
                       {d.notes.map((n) => (
                         <article key={n.id} className="ph-note">
                           <span className="pf-ico"><NotebookPen size={18} aria-hidden="true" /></span>
@@ -302,7 +283,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                         </article>
                       ))}
                     </section>
-                    {firstVisit && <HomeTherapy items={d.homeTherapy} therapist={d.therapistName} canPlay={games} />}
+                    {firstVisit && <HomeTherapy items={d.homeTherapy} therapist={drName(d.therapistName)} canPlay={games} onRetry={() => load(true)} />}
                     {!firstVisit && games && d.practice && (
                       <section className="pf-card" aria-label="Today's practice">
                         <div className="ph-head"><h2>Today&apos;s practice</h2><Chip tone="xp">+{d.practice.xp} XP</Chip></div>
@@ -316,7 +297,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                   </div>
                 </div>
 
-                <div className="ph-types-wrap">
+                {!firstVisit && <div className="ph-types-wrap">
                   <h2 className="ph-section">Therapy types</h2>
                   <div className="ph-types" style={{ marginTop: 12 }}>
                     {TYPES.map(([key, title, text, Icon]) => (
@@ -328,7 +309,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                       </div>
                     ))}
                   </div>
-                </div>
+                </div>}
               </div>
               )} />
               </SectionBoundary>
@@ -343,9 +324,19 @@ export default function Dashboard({ onLogout, user, betaTier }) {
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             <Row icon={Calendar} label="When" note={a.mode}>{`${dayOf(a.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ${formatClock(a.start)}`}</Row>
             <Row icon={Info} label="Session" note={a.therapist ? `with ${a.therapist}` : undefined}>{a.service}</Row>
-            <Row icon={MapPin} label="Where">{a.branch}</Row>
+            <Row icon={MapPin} label="Where" note={a.clinic?.addressText || undefined}>{a.clinic?.name || a.branch}</Row>
           </ul>
           <p className={`ph-msg ${message(a).tone}`}><span>{message(a).text}</span></p>
+        </Dialog>
+      )}
+      {dialog === 'how' && (
+        <Dialog title="How booking works" onClose={() => setDialog(null)} footer={<><button type="button" className="pf-btn" onClick={() => setDialog(null)}>Close</button><button type="button" className="pf-btn primary" data-writes onClick={() => navigate('/appointments')}>Book a session</button></>}>
+          <ol className="ph-how">
+            <li><strong>Pick a day and time</strong><span>Choose your therapist and an open slot.</span></li>
+            <li><strong>Pay and send your receipt</strong><span>Your slot is held for 24 hours while the clinic checks your payment.</span></li>
+            <li><strong>The clinic checks your payment</strong><span>You get a notification when it is verified.</span></li>
+            <li><strong>Your therapist confirms</strong><span>Then the session shows here with the date, time and clinic.</span></li>
+          </ol>
         </Dialog>
       )}
       {dialog === 'cancel' && a && (

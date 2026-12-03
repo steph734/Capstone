@@ -25,7 +25,7 @@ Use this script when presenting to your capstone panel to showcase all key featu
 
 **Action:**
 - Enter: `patient@gmail.com`
-- Password: `patient123`
+- Password: not stored in the repo (ask the project owner)
 - Check reCAPTCHA
 - Click Login
 - Wait for redirect to dashboard

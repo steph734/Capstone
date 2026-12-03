@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { getMongo, getDb } from '../mongo.js'
-import { blockingFor, downtimeBody } from '../downtime.js'
+import { blockingFor, downtimeBody, logMaintenanceSignIn } from '../downtime.js'
 import { onLoginFailure, onLoginSuccess, recordInjection } from '../health/security.js'
 import { User } from '../models/user.js'
 import { AuditLog } from '../models/auditLog.js'
@@ -150,8 +150,10 @@ export default async function handler(req, res) {
       })
     }
 
-    // System downtime: the right password, but this role may not sign in right now (Super Admins always can).
-    const down = await blockingFor(await getDb(), user.role)
+    // System maintenance: the right password, but this account may not sign in right now. The browser shows the
+    // maintenance screen. Super Admins and test accounts (maintenance_bypass) sign in normally. The lockout rules
+    // above apply to everyone, test accounts included.
+    const down = await blockingFor(await getDb(), user)
     if (down) return res.status(503).json(downtimeBody(down))
 
     if (needsSecondFactor(user.role)) {
@@ -174,6 +176,7 @@ export default async function handler(req, res) {
 
     await onLoginSuccess(await getDb(), req, { ip: clientIp, email: identifier, user: user.toObject() })
     const token = await createSession(user, req, { mfa: false })
+    await logMaintenanceSignIn(await getDb(), user, clientIp)
     return res.status(200).json({ success: true, user: user.toSafeJSON(), token })
   } catch (err) {
     console.error('auth/login error:', err)

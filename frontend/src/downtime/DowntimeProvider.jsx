@@ -1,11 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { isIdleHeld } from '../session/sessionBus'
-import { COUNTDOWN_MS, DOWNTIME_EVENT, GRACE_MS, askForGrace, fetchStatus, isAffected } from './api'
-import { BackOnlineScreen, CancelledModal, CountdownModal, DowntimeBanner, MaintenanceScreen, NoticeModal } from './DowntimeScreens'
+import { BYPASS_EVENT, COUNTDOWN_MS, DOWNTIME_EVENT, GRACE_MS, READONLY_EVENT, askForGrace, fetchMaintenanceMe, fetchStatus, isAffected } from './api'
+import { BackOnlineScreen, BypassBanner, CancelledModal, CountdownModal, DowntimeBanner, MaintenanceScreen, NoticeModal, ReadOnlyToast } from './DowntimeScreens'
 
 // Mounted ONCE at the app root (inside the Router), around every role's routes. Super Admins are excluded: their page
 // reads the downtime itself. Everything is decided from SERVER time (offset = serverTime - this browser's clock).
+//
+// During maintenance nobody is signed out. A 503 { maintenance: true } from any API call (or the start time passing)
+// puts the maintenance screen OVER the page, so whatever was typed underneath is still there when it lifts.
+// Test accounts (the server sends X-Maintenance-Bypass) keep using the app with a slim banner on top.
 const Ctx = createContext({ status: null, serverNow: () => Date.now(), down: false })
 export const useDowntime = () => useContext(Ctx)
 
@@ -21,7 +25,10 @@ const ls = {
 export default function DowntimeProvider({ isAuthenticated, role, onLogout, children }) {
   const navigate = useNavigate()
   const [status, setStatus] = useState(null)
-  const [blocked, setBlocked] = useState(false) // a 503 SYSTEM_DOWNTIME (or the start time) put this browser on the maintenance screen
+  const [blocked, setBlocked] = useState(false) // a 503 from the server put this browser on the maintenance screen
+  const [blockInfo, setBlockInfo] = useState(null) // { endAt, title, message } from that 503, until the status arrives
+  const [bypass, setBypass] = useState(null) // 'on' | 'read-only' while a test account is let through
+  const [roMessage, setRoMessage] = useState('')
   const [checking, setChecking] = useState(false)
   const [bannerOff, setBannerOff] = useState('')
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -47,7 +54,7 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
     } catch { /* offline or no API: keep the last known state */ }
   }, [])
 
-  // ── polling: 60 s; 10 s in the last 10 minutes; 15 s while the maintenance screen is up; and on tab focus ──
+  // ── polling: 60 s; 10 s in the last 10 minutes; 15 s while the system is down; and on tab focus ──
   const enabled = tracked || blocked
   useEffect(() => {
     if (!enabled) return undefined
@@ -69,20 +76,20 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
   }, [enabled, refresh])
 
   // A 1 s clock only while there is something time-dependent on screen.
-  const hasDowntime = !!status?.downtime
+  const hasDowntime = !!status?.downtime || blocked
   useEffect(() => {
     if (!hasDowntime || !(tracked || blocked)) return undefined
     const i = setInterval(() => force((n) => n + 1), 1000)
     return () => clearInterval(i)
   }, [hasDowntime, tracked, blocked])
 
-  // Other tabs: acknowledgements live in localStorage; a sign-out is announced on a BroadcastChannel.
+  // Other tabs: acknowledgements live in localStorage; a manual "sign out now" is announced on a BroadcastChannel.
   useEffect(() => {
     const onStorage = (e) => { if (e.key && e.key.startsWith('downtime:')) force((n) => n + 1) }
     window.addEventListener('storage', onStorage)
     try {
       channel.current = new BroadcastChannel('therapypro-downtime')
-      channel.current.onmessage = (e) => { if (e.data?.type === 'signout') endSession(e.data.maintenance, true) }
+      channel.current.onmessage = (e) => { if (e.data?.type === 'signout') signOutNow(true) }
     } catch { channel.current = null }
     return () => { window.removeEventListener('storage', onStorage); channel.current?.close() }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -90,27 +97,33 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
 
   const roleRef = useRef({ tracked, onLogout })
   roleRef.current = { tracked, onLogout }
-  // Clears the session and (when the system is down) lands on the maintenance screen.
-  const endSession = useCallback((maintenance, remote = false) => {
+  // Only when the person asks for it (the countdown's "Sign out now"): maintenance itself never signs anyone out.
+  const signOutNow = useCallback((remote = false) => {
     if (!roleRef.current.tracked || signedOut.current) return
     signedOut.current = true
-    if (maintenance) { blockedAt.current = Date.now(); setBlocked(true) }
     roleRef.current.onLogout('downtime')
-    if (!remote) { try { channel.current?.postMessage({ type: 'signout', maintenance }) } catch { /* ignore */ } }
-    if (!maintenance) navigate('/login', { replace: true })
+    if (!remote) { try { channel.current?.postMessage({ type: 'signout' }) } catch { /* ignore */ } }
+    navigate('/login', { replace: true })
   }, [navigate])
   useEffect(() => { if (isAuthenticated) { signedOut.current = false; graceAsked.current = false } }, [isAuthenticated])
 
-  // Any API call that comes back 503 SYSTEM_DOWNTIME (or the login page) ends up here.
+  // Any API call that comes back 503 { maintenance: true } ends up here: show the screen, keep the session and the page.
   useEffect(() => {
-    const onDown = () => {
-      blockedAt.current = Date.now(); setBlocked(true)
-      if (roleRef.current.tracked) endSession(true)
+    const onDown = (e) => {
+      blockedAt.current = Date.now()
+      setBlocked(true)
+      setBypass(null)
+      if (e?.detail && (e.detail.endAt || e.detail.title)) setBlockInfo(e.detail)
       refresh(true)
     }
+    const onBypass = (e) => { if (e?.detail?.mode) setBypass(e.detail.mode === 'read-only' ? 'read-only' : 'on') }
+    const onReadOnly = (e) => setRoMessage(e?.detail?.message || 'Test accounts are read-only during this update.')
     window.addEventListener(DOWNTIME_EVENT, onDown)
-    return () => window.removeEventListener(DOWNTIME_EVENT, onDown)
-  }, [endSession, refresh])
+    window.addEventListener(BYPASS_EVENT, onBypass)
+    window.addEventListener(READONLY_EVENT, onReadOnly)
+    return () => { window.removeEventListener(DOWNTIME_EVENT, onDown); window.removeEventListener(BYPASS_EVENT, onBypass); window.removeEventListener(READONLY_EVENT, onReadOnly) }
+  }, [refresh])
+  useEffect(() => { if (!roMessage) return undefined; const t = setTimeout(() => setRoMessage(''), 6000); return () => clearTimeout(t) }, [roMessage])
 
   // ── derived state (all from server time) ──
   const now = serverNow()
@@ -118,26 +131,36 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
   const startMs = dt ? Date.parse(dt.startAt) : 0
   const lead = dt ? startMs - now : 0
   const down = !!dt && status.state === 'active' && now >= startMs
-  const mine = tracked && !!dt && isAffected(role, dt.audience)
+  const mine = tracked && !!dt && isAffected(role, dt.audience) // who was NOTIFIED (banner, notices, countdown)
   const pending = mine && (status.state === 'scheduled' || status.state === 'active') && lead > 0
 
-  // At the start time: sign out, unless an upload / payment / game is in progress (then up to 5 more minutes).
+  // Near the start: ask for the 5-minute grace if an upload / payment / game is in progress.
   const sec = Math.floor(now / 1000)
   useEffect(() => {
-    if (!mine || !dt) return
-    const held = isIdleHeld()
-    if (lead <= 15000 && lead > -GRACE_MS && held && !graceAsked.current) { graceAsked.current = true; askForGrace() }
-    if (down && !(held && now < startMs + GRACE_MS && graceAsked.current)) endSession(true)
+    if (!tracked || !dt) return
+    if (lead <= 15000 && lead > -GRACE_MS && isIdleHeld() && !graceAsked.current) { graceAsked.current = true; askForGrace() }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sec, mine, down])
+  }, [sec, tracked])
+
+  // Once the system is down, ask the server whether THIS person gets through. A normal account gets 503 (the event
+  // above shows the maintenance screen); a test account gets through and sees the banner. Re-checked on every poll.
+  const fetchedAt = status?.fetchedAt || 0
+  useEffect(() => {
+    if (!tracked || !down || blocked) return
+    let alive = true
+    fetchMaintenanceMe().then((m) => { if (alive && m?.access === 'bypass') setBypass(m.readOnly ? 'read-only' : 'on') }).catch(() => {})
+    return () => { alive = false }
+  }, [tracked, down, blocked, fetchedAt])
+  useEffect(() => { if (!down) setBypass(null) }, [down])
 
   // The maintenance screen goes away (and "back online" can appear) once the server says the system is open again.
   useEffect(() => {
-    if (blocked && status && status.fetchedAt > blockedAt.current && !(status.state === 'active' && now >= Date.parse(status.downtime?.startAt))) setBlocked(false)
+    if (blocked && status && status.fetchedAt > blockedAt.current && !(status.state === 'active' && now >= Date.parse(status.downtime?.startAt))) { setBlocked(false); setBlockInfo(null) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status])
 
-  const maintenance = blocked || (mine && down)
+  const maintenance = blocked
+  const shownDt = dt || (blockInfo ? { title: blockInfo.title, message: blockInfo.message, endAt: blockInfo.endAt, startAt: null } : null)
   useEffect(() => { if (maintenance && dt) ls.set('downtime:saw', dt.id) }, [maintenance, dt])
 
   // Which notice, if any (newest reminder first, one at a time).
@@ -162,7 +185,7 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
   const latestKey = (status?.plan || []).filter((p) => NOTICE_KEYS.includes(p.key) && p.status !== 'skipped' && Date.parse(p.sendAt) <= now).map((p) => p.key).pop() || ''
   const showBanner = pending && dt.bannerNow && bannerOff !== `${dt.id}:${latestKey}`
   const countdown = pending && lead <= COUNTDOWN_MS
-  const finishing = mine && down && isIdleHeld() && now < startMs + GRACE_MS
+  const finishing = mine && down && !bypass && isIdleHeld() && now < startMs + GRACE_MS
   const ended = status?.state === 'none' ? status.recentlyEnded : null
   const backOnline = !!ended && !maintenance && ls.get('downtime:saw') === ended.id && !ls.get(`downtime:${ended.id}:ended`)
   const cancelled = status?.state === 'none' && status.cancelled && tracked && isAffected(role, status.cancelled.audience) && !ls.get(`downtime:${status.cancelled.id}:cancelled`) ? status.cancelled : null
@@ -171,9 +194,11 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
   const ctx = useMemo(() => ({ status, serverNow, down }), [status, serverNow, down])
 
   let overlay = null
-  if (maintenance) overlay = <MaintenanceScreen dt={dt} serverNow={now} onCheck={checkAgain} checking={checking} onAdmin={!isAuthenticated ? () => { setBlocked(false) } : null} />
-  else if (backOnline) overlay = <BackOnlineScreen ended={ended} onContinue={() => { ls.set(`downtime:${ended.id}:ended`, '1'); navigate('/login', { replace: true }); force((n) => n + 1) }} />
-  else if (countdown || finishing) overlay = <CountdownModal remainingMs={Math.max(0, lead)} totalMs={COUNTDOWN_MS} finishing={finishing} onSignOut={() => endSession(false)} />
+  if (maintenance) overlay = <MaintenanceScreen dt={shownDt} serverNow={now} onCheck={checkAgain} checking={checking} onAdmin={!isAuthenticated ? () => { setBlocked(false) } : null} />
+  else if (backOnline) {
+    const done = () => { ls.set(`downtime:${ended.id}:ended`, '1'); if (!isAuthenticated) navigate('/login', { replace: true }); force((n) => n + 1) }
+    overlay = <BackOnlineScreen ended={ended} signedIn={isAuthenticated} onContinue={done} />
+  } else if (countdown || finishing) overlay = <CountdownModal remainingMs={Math.max(0, lead)} totalMs={COUNTDOWN_MS} finishing={finishing} onSignOut={() => signOutNow(false)} />
   else if (cancelled) overlay = <CancelledModal title={cancelled.title} startAt={cancelled.startAt} onClose={() => { ls.set(`downtime:${cancelled.id}:cancelled`, '1'); force((n) => n + 1) }} />
   else if (notice && dt) {
     const sn = SNOOZE[notice.variant]
@@ -185,7 +210,9 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
   return (
     <Ctx.Provider value={ctx}>
       {children}
+      {tracked && bypass && down && !maintenance && <BypassBanner readOnly={bypass === 'read-only'} />}
       {showBanner && !maintenance && <DowntimeBanner dt={dt} onDetails={() => setDetailsOpen(true)} onDismiss={() => setBannerOff(`${dt.id}:${latestKey}`)} />}
+      {roMessage && !maintenance && <ReadOnlyToast message={roMessage} onClose={() => setRoMessage('')} />}
       {overlay}
     </Ctx.Provider>
   )

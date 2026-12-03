@@ -4,14 +4,11 @@
 //   2. <role>_profile        — the profile page's own saved copy (fallback)
 // and let callers resolve which account a typed email belongs to.
 
-// Demo-account passwords exist ONLY in local development (or when VITE_ENABLE_DEMO_ACCOUNTS=true is set at build time).
-// In a normal production build they are compiled out, so they can't be read from the shipped JavaScript, and these
-// accounts can only be reached through the real, server-checked login.
-const DEMO_PASSWORDS = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_ACCOUNTS === 'true'
-
+// No passwords live in the code. These demo accounts sign in only through the real, server-checked login
+// (/api/auth/login), like every other account; the entries below just name them for the profile helpers.
 export const TEMP_USERS = [
-  { email: 'patient@gmail.com',    password: DEMO_PASSWORDS ? 'patient123' : undefined,    name: 'Alvrin',      role: 'Patient',     avatar: '/therapy-pro-logo.png' },
-  { email: 'therapists@gmail.com', password: DEMO_PASSWORDS ? 'therapist123' : undefined,  name: 'Therapist',   role: 'Therapist',   avatar: '/therapy-pro-logo.png' },
+  { email: 'patient@gmail.com',    password: undefined, name: 'Alvrin',    role: 'Patient',   avatar: '/therapy-pro-logo.png' },
+  { email: 'therapists@gmail.com', password: undefined, name: 'Therapist', role: 'Therapist', avatar: '/therapy-pro-logo.png' },
 ]
 
 export const CREDENTIAL_OVERRIDES_KEY = 'credentialOverrides'

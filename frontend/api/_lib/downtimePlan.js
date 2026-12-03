@@ -12,6 +12,16 @@ export const MIN_LEAD_MS = 15 * MIN // scheduling closer than this is rejected (
 export const MAX_LENGTH_MS = 24 * HOUR
 export const GRACE_MS = 5 * MIN // extra time for people with an upload / payment / game in progress
 export const RECENT_MS = 6 * HOUR // how long "back online" / "cancelled" screens stay available
+// A downtime nobody brought back online stops blocking people this long after its planned end (and the Audit Logs get a warning).
+export const AUTO_EXPIRE_MS = 30 * MIN
+
+// Maintenance test accounts (users.maintenance_bypass). Super Admins never need the flag: they always get through.
+export const MAX_BYPASS = 5
+export const BYPASS_ROLES = ['Therapist', 'Patient', 'Owner', 'Manager']
+export const DOWNTIME_TYPES = ['app_update', 'database_update']
+export const TYPE_LABELS = { app_update: 'App update', database_update: 'Database update' }
+// Test accounts are read-only by default only while the database itself is being changed.
+export const defaultReadOnly = (type) => type === 'database_update'
 
 export const PLAN_LABELS = {
   now: 'Banner shown to all users',
@@ -19,7 +29,7 @@ export const PLAN_LABELS = {
   h24: '24 hours before',
   h1: '1 hour before',
   m15: '15 minutes before',
-  countdown: '5-minute countdown, then sign-out',
+  countdown: '5-minute countdown, then the maintenance screen',
 }
 
 export const DEFAULT_REMINDERS = { bannerNow: true, week: true, h24: true, h1: true, m15: true }
@@ -92,8 +102,10 @@ export function validateSchedule(input, { now = new Date(), startNow = false, ke
   if (!audience.owners && !audience.therapists && !audience.patients) fields.audience = 'Choose at least one group to notify.'
   const r = input.reminders || {}
   const reminders = { bannerNow: r.bannerNow !== false, week: r.week !== false, h24: r.h24 !== false, h1: r.h1 !== false, m15: r.m15 !== false }
+  const type = DOWNTIME_TYPES.includes(input.type) ? input.type : 'app_update'
+  const bypassReadOnly = typeof input.bypassReadOnly === 'boolean' ? input.bypassReadOnly : defaultReadOnly(type)
 
-  return { fields, value: { title, message, releaseNotes, startAt, endAt, audience, reminders } }
+  return { fields, value: { title, message, releaseNotes, startAt, endAt, audience, reminders, type, bypassReadOnly } }
 }
 
 export const rolesFor = (audience = {}) => [

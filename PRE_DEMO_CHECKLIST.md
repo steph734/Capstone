@@ -70,7 +70,7 @@ Use this checklist before your capstone presentation to ensure everything is rea
 - [ ] At splash page (`localhost:5173`)
 - [ ] Login credentials ready:
    - Patient account email: `patient@gmail.com`
-   - Patient account password: `patient123`
+   - Patient account password: not stored in the repo (ask the project owner)
 - [ ] DEMO_SCRIPT.md open for reference
 - [ ] Water/coffee nearby
 - [ ] Phone on silent

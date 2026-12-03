@@ -119,6 +119,22 @@ export async function requireSession(req, res, { roles, idle = true, touch = tru
   }
 }
 
+// Who is calling, without answering: { session, user } for a valid, unexpired, unrevoked session, otherwise null.
+// Used by the maintenance gate, which runs before the route's own (strict) session check.
+export async function peekSession(req) {
+  try {
+    const header = String(req.headers?.authorization || '')
+    const payload = header.startsWith('Bearer ') ? verifyToken(header.slice(7)) : null
+    if (!payload?.sid || payload.exp < Date.now() || !ObjectId.isValid(String(payload.sid))) return null
+    const db = await getDb()
+    const session = await db.collection('sessions').findOne({ _id: new ObjectId(String(payload.sid)) })
+    if (!session || session.revoked || session.expires_at < new Date()) return null
+    const user = await db.collection('users').findOne({ _id: session.user_id }, { projection: { role: 1, full_name: 1, maintenance_bypass: 1, is_archived: 1 } })
+    if (!user || user.is_archived) return null
+    return { session, user }
+  } catch { return null }
+}
+
 // For routes keyed by an email address (?email=... or body.email): the caller must either be that
 // same person, or hold one of `staffRoles`. Stops one signed-in user reading another's records
 // just by changing the email in the URL. Returns the session context, or null after sending 401/403.

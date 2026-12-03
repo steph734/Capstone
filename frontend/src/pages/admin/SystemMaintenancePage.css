@@ -148,6 +148,50 @@
 .sm-dlg-actions { display: flex; gap: 12px; margin-top: 18px; }
 .sm-dlg-actions .sm-btn { flex: 1; height: 46px; }
 
+/* Titles: explicit dark green so a dark-mode device (index.css turns h1/h2 near-white) can't make them invisible.
+   #234B3F on the amber hero (#FFF6E6) is 9.6:1, on the red hero (#FFF1F0) 9.4:1, on white 10.1:1. */
+.sm-wrap, .sm-dialog { color-scheme: light; }
+.sm-hero h2, .sm-card h3, .sm-dialog h2 { color: #234B3F; }
+
+/* soft orange warning style (Cancel downtime, gentle notes); never red */
+.sm-btn.amber:hover:not(:disabled) { background: #FFE9C7; }
+.sm-btn.amber.strong { background: #FCE2B8; border-color: #EBC68A; color: #6B3F05; }
+.sm-btn.amber.strong:hover:not(:disabled) { background: #F9D79F; }
+.sm-note { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; }
+.sm-note svg { flex: none; margin-top: 1px; }
+.sm-note.warn { background: #FFF6E6; border: 1px solid #F3DDB5; color: #6B3F05; }
+.sm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* test accounts card */
+.sm-ta-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.sm-ta-head > div:first-child { flex: 1 1 320px; min-width: 0; }
+.sm-ta-who { flex: 0 1 280px; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; background: #F3F7F5; border: 1px solid #E3EDE8; }
+.sm-ta-who small { font: 800 11px Inter, system-ui, sans-serif; letter-spacing: .08em; color: #2B7A57; }
+.sm-ta-who b { font-size: 14.5px; color: #234B3F; }
+.sm-ta-who span { font-size: 13px; color: #4F665C; }
+.sm-ta .sm-flash { margin: 12px 0 0; }
+.sm-ta-empty { margin: 14px 0 0; padding: 14px; border-radius: 12px; background: #F8FBF9; border: 1px dashed #D5E2DC; color: #4F665C; font-size: 13.5px; }
+.sm-ta-table { margin-top: 12px; }
+.sm-ta-table td { vertical-align: middle; }
+.sm-ta-email { overflow-wrap: anywhere; }
+.sm-ta-tag { margin-left: 8px; }
+.sm-ta-add { margin-top: 8px; }
+.sm-ta-search { position: relative; }
+.sm-ta-search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #5B7469; pointer-events: none; }
+.sm-ta-search .sm-input { padding-left: 38px; }
+.sm-ta-results { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sm-ta-results li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #E3EDE8; border-radius: 12px; }
+.sm-ta-results li span { display: flex; flex-direction: column; min-width: 0; }
+.sm-ta-results li small { color: #4F665C; font-size: 12.5px; overflow-wrap: anywhere; }
+.sm-ta-results .sm-btn { height: 36px; padding: 0 14px; flex: none; }
+.sm-ta-ro { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; padding-top: 14px; border-top: 1px solid #EEF2F0; }
+.sm-switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 999px; border: 0; background: #C9D6D0; cursor: pointer; padding: 0; transition: background .15s; }
+.sm-switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); transition: transform .15s; }
+.sm-switch.on { background: #2B4A3F; }
+.sm-switch.on i { transform: translateX(18px); }
+.sm-switch:disabled { opacity: .5; cursor: not-allowed; }
+.sm-switch:focus-visible { outline: 3px solid #86C9A3; outline-offset: 2px; }
+
 @media (max-width: 1000px) {
   .sm-grid, .sm-grid2 { grid-template-columns: 1fr; }
   .sm-col.side { position: static; }

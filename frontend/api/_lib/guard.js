@@ -13,7 +13,6 @@
 import { requireSession, getClientIp } from './session.js'
 import { tooManyRequests } from './rateLimit.js'
 import { getDb } from './mongo.js'
-import { blockingFor, downtimeBody } from './downtime.js'
 import { isBlocked, logEvent } from './health/security.js'
 import { getSettings, COLS } from './health/store.js'
 
@@ -46,6 +45,8 @@ const PUBLIC = [
   /^\/api\/profile-photos\/[a-f0-9]{32}$/, // loaded by <img src>; the id is unguessable
   /^\/api\/manager-invite$/, // needs the signed-nowhere-else, emailed one-time invite token
   /^\/api\/system$/, // system downtime: status is public, the cron uses CRON_SECRET, every other action checks the Super Admin session itself
+  /^\/api\/maintenance\/status$/, // active flag, title, start, end and message only
+  /^\/api\/health$/,
   /^\/api\/auth\/(signup|verify-otp|resend-otp|login|verify-login-otp|send-reset-otp|verify-reset-otp|reauth|logout)$/,
   /^\/api\/reset-password$/, // needs the signed one-time reset token
   /^\/api\/set-password\/[^/]+$/, // needs the emailed one-time invite token
@@ -115,6 +116,7 @@ const MANAGER_ROUTES = [
   { re: /^\/api\/profile(\/(photo|email-change))?$/ }, // their own profile only
   { re: /^\/api\/auth\/[^/]+$/ },
   { re: /^\/api\/(server-time|system)$/ },
+  { re: /^\/api\/maintenance\/me$/, get: true },
 ]
 export const managerMayCall = (method, path) => MANAGER_ROUTES.some((r) => r.re.test(path) && (!r.get || ['GET', 'HEAD'].includes(method)))
 
@@ -159,7 +161,7 @@ export async function apiGuard(req, res, next) {
     if (isPublic && limit && (await tooManyRequests(res, `${limit.name}:${getClientIp(req)}`, limit))) return
     if (isPublic) {
       // System Health: blocked IPs and a per-IP request limit on pre-login routes. The cron / status / webhook routes are never touched.
-      if (!/^\/api\/(system|server-time|stripe\/webhook)$/.test(path)) {
+      if (!/^\/api\/(system|server-time|stripe\/webhook|health|maintenance\/status)$/.test(path)) {
         if (await ipIsBlocked(getClientIp(req))) return res.status(403).json({ error: 'Access from your network is not available right now. Please try again later.', code: 'IP_BLOCKED' })
         if (await publicRateLimited(req, res, path)) return
       }
@@ -174,11 +176,7 @@ export async function apiGuard(req, res, next) {
     const role = ctx.user.role
     if (role !== 'Super Admin' && (await ipIsBlocked(getClientIp(req)))) return res.status(403).json({ error: 'Access from your network is not available right now. Please try again later.', code: 'IP_BLOCKED' })
 
-    // System downtime: while the system is down, everyone in the notified groups gets 503 (Super Admins never do).
-    if (role !== 'Super Admin') {
-      const down = await blockingFor(ctx.db || (await getDb()), role, ctx.session)
-      if (down) return res.status(503).json(downtimeBody(down))
-    }
+    // System maintenance is enforced before this, by maintenanceGate (api/_lib/maintenanceGate.js).
 
     if (role === 'Manager' && !managerMayCall(req.method, path)) {
       return res.status(403).json({ error: 'You do not have access to this.', code: 'FORBIDDEN' })

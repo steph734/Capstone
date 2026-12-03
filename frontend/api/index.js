@@ -180,6 +180,8 @@ import adminBranchOwners from './_lib/routes/admin-branch-owners.js'
 import branchManagers, { managerInvite } from './_lib/routes/branch-managers.js'
 import * as profileRoutes from './_lib/routes/profile.js'
 import * as patientHomeRoutes from './_lib/routes/patient-home.js'
+import * as maintenanceRoutes from './_lib/routes/maintenance.js'
+import { maintenanceGate } from './_lib/maintenanceGate.js'
 import paoProfile from './_lib/routes/pao-profile.js'
 import paoBadges from './_lib/routes/pao-badges.js'
 import paoWardrobe from './_lib/routes/pao-wardrobe.js'
@@ -220,7 +222,11 @@ app.use(express.json({ limit: '3mb' }))
 app.use(timing) // System Health: per-minute request timing rollups (counts only, no bodies)
 app.use(sanitizeBody) // drop $operators from request bodies
 app.use(sanitizeQuery) // ...and from the URL query string (?email[$ne]=x)
+app.use(maintenanceGate) // during system maintenance: 503 for everyone except sign-in/out, status, health, Super Admins and test accounts
 app.use(apiGuard) // default deny: every route needs a sign-in unless listed as public in _lib/guard.js
+app.get('/api/health', maintenanceRoutes.healthCheck)
+app.get('/api/maintenance/status', maintenanceRoutes.maintenanceStatus) // public: active, title, start, end, message only
+app.get('/api/maintenance/me', maintenanceRoutes.maintenanceMe)
 app.all('/api/admin/system-health', systemHealth) // Super Admin: service health, MongoDB, security, alerts (?action=)
 app.all('/api/system', system) // System downtime: status, schedule, start-now, cancel, extend, end ... (?action=)
 app.all('/api/server-time', serverTime) // the server's date for the note form

@@ -12,6 +12,24 @@ body.tp-dt-has-banner { padding-top: 44px; }
 .tp-dt-banner-link { background: none; border: 0; padding: 0; color: #7A4A06; font: 800 14px Inter, system-ui, sans-serif; text-decoration: underline; cursor: pointer; flex: none; }
 .tp-dt-banner-x { margin-left: 8px; background: none; border: 0; color: #7A4A06; cursor: pointer; display: grid; place-items: center; padding: 4px; border-radius: 6px; flex: none; }
 .tp-dt-banner-x:hover { background: rgba(122, 74, 6, .1); }
+/* test account during maintenance (dark green on mint: 9.6:1) */
+.tp-dt-banner.bypass { min-height: 36px; padding: 6px 16px; background: #E6F2EC; color: #234B3F; border-bottom-color: #C9E0D4; font-size: 13.5px; }
+
+/* 423 read-only notice */
+.tp-dt-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 995; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 16px; border-radius: 14px;
+  background: #FFF3DF; color: #7A4A06; border: 1px solid #F3DDB5; box-shadow: 0 12px 30px rgba(20, 40, 32, .18); font: 600 14px/1.4 Inter, system-ui, sans-serif;
+}
+.tp-dt-toast svg { flex: none; }
+.tp-dt-toast button { flex: none; display: grid; place-items: center; padding: 4px; border: 0; border-radius: 6px; background: none; color: #7A4A06; cursor: pointer; }
+.tp-dt-toast button:focus-visible { outline: 3px solid #86C9A3; outline-offset: 2px; }
+
+/* maintenance screen: "We will be back by ..." */
+.tp-dt-back { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 0 16px; padding: 14px 16px; border-radius: 16px; background: #F3F7F5; border: 1px solid #E3EDE8; }
+.tp-dt-back strong { color: #234B3F; font-size: 16px; }
+.tp-dt-back-clock { color: #234B3F; font: 800 30px/1.1 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.tp-dt-back small { color: #4F665C; font-size: 12.5px; line-height: 1.4; }
 
 .tp-dt-overlay {
   position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 1000; background: rgba(20, 40, 32, .45);

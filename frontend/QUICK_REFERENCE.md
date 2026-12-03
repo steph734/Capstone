@@ -3,7 +3,7 @@
 ## Patient Account
 ```
 Email: patient@gmail.com
-Password: patient123
+Password: not stored in the repo (ask the project owner)
 ```
 
 ## 5 Interactive Features & Where to Find Them

@@ -4,9 +4,26 @@ export const DOWNTIME_EVENT = 'tp:downtime' // fired when any call gets 503 SYST
 export const GRACE_MS = 5 * 60 * 1000
 export const COUNTDOWN_MS = 5 * 60 * 1000
 
-export const notifyDowntime = (detail = {}) => {
-  try { window.dispatchEvent(new CustomEvent(DOWNTIME_EVENT, { detail })) } catch { /* ignore */ }
+export const BYPASS_EVENT = 'tp:maintenance-bypass' // the server let this test account through (header X-Maintenance-Bypass)
+export const READONLY_EVENT = 'tp:maintenance-readonly' // 423 { maintenance_readonly: true }
+
+const fire = (name, detail) => { try { window.dispatchEvent(new CustomEvent(name, { detail })) } catch { /* ignore */ } }
+export const notifyDowntime = (detail = {}) => fire(DOWNTIME_EVENT, detail)
+export const notifyBypass = (mode) => fire(BYPASS_EVENT, { mode })
+export const notifyReadOnly = (message) => fire(READONLY_EVENT, { message })
+
+// A 503 / 423 / bypass header from our API, turned into the events above. Never throws.
+export function watchMaintenance(res, data) {
+  try {
+    const mode = res.headers?.get?.('x-maintenance-bypass')
+    if (mode) notifyBypass(mode)
+    if (res.status === 503 && (data?.maintenance === true || data?.code === 'SYSTEM_DOWNTIME')) notifyDowntime({ endAt: data.ends_at || data.endAt || null, title: data.title || null, message: data.message || null })
+    if (res.status === 423 && data?.maintenance_readonly === true) notifyReadOnly(data.error)
+  } catch { /* ignore */ }
 }
+
+// Does THIS signed-in person get through right now? 503 (via the events above) when they do not.
+export const fetchMaintenanceMe = () => authFetch('/api/maintenance/me')
 
 // Public status. `offset` = serverTime - this browser's clock, so every countdown uses SERVER time and changing the
 // computer clock cannot break it. If a CDN served a cached copy, the Age header says how old it is.
@@ -24,6 +41,6 @@ export const sys = (action, { method = 'GET', id, body } = {}) =>
 
 export const askForGrace = () => authFetch('/api/system?action=busy', { method: 'POST', body: {} }).catch(() => null)
 
-// Which audience flag a role belongs to.
-export const audienceKey = (role) => (role === 'Owner' ? 'owners' : role === 'Therapist' ? 'therapists' : role === 'Patient' || role === 'Guardian' ? 'patients' : null)
+// Which audience flag a role belongs to (who is NOTIFIED; during the downtime itself everyone is blocked).
+export const audienceKey = (role) => (role === 'Owner' || role === 'Manager' ? 'owners' : role === 'Therapist' ? 'therapists' : role === 'Patient' || role === 'Guardian' ? 'patients' : null)
 export const isAffected = (role, audience) => { const k = audienceKey(role); return !!(k && audience?.[k]) }

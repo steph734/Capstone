@@ -5,11 +5,17 @@
 //   scheduled  -> startAt in the future
 //   active     -> set the moment startAt passes (done lazily here; the cron is a safety net).
 //                 "Start now" makes it active at once with startAt = now + 5 minutes so people still get the countdown.
-//   The system is DOWN only while status is "active" AND now >= startAt. It never reopens by itself at endAt;
-//   only "Bring system back online" (status completed) does.
+//   The system is DOWN only while status is "active" AND now >= startAt. It does not reopen at endAt (the Super Admin
+//   brings it back online), but if nobody does, it auto-expires AUTO_EXPIRE_MS after endAt: status becomes completed
+//   with autoExpired: true and a warning goes to the Audit Logs.
+//
+// While it is down EVERY role is blocked (the audience only decides who is notified), except Super Admins, accounts with
+// users.maintenance_bypass: true (the test accounts) and sessions inside the 5-minute grace. Nobody is signed out: the
+// gate (maintenanceGate.js) answers 503 and the browser shows the maintenance screen over the page.
 import { ObjectId } from 'mongodb'
 import { sendEmail } from './brevo.js'
-import { GRACE_MS, RECENT_MS, PLAN_LABELS, rolesFor, roleInAudience } from './downtimePlan.js'
+import { audit } from './noteAccess.js'
+import { GRACE_MS, RECENT_MS, PLAN_LABELS, AUTO_EXPIRE_MS, BYPASS_ROLES, rolesFor } from './downtimePlan.js'
 
 export const COL = 'system_downtimes'
 const EMAIL_KEYS = new Set(['now', 'week', 'h24'])
@@ -27,54 +33,85 @@ export async function ensureIndexes(db) {
 export const oid = (v) => { try { return new ObjectId(String(v)) } catch { return null } }
 
 // ── current downtime + lazy transition ───────────────────────────────────────
+// Cached for 10 s per container, so the gate in front of every route does not read the database on each request.
+// Every Super Admin change calls invalidate(), so on the instance that made it the change applies at once.
+const CACHE_MS = 10000
 let memo = { at: 0, doc: undefined }
 export const invalidate = () => { memo = { at: 0, doc: undefined } }
-let lastSweep = 0
 
-export const isDown = (dt, now = new Date()) => !!dt && dt.status === 'active' && dt.startAt.getTime() <= now.getTime()
+const expiresAt = (dt) => dt.endAt.getTime() + AUTO_EXPIRE_MS
+export const isDown = (dt, now = new Date()) => !!dt && dt.status === 'active' && dt.startAt.getTime() <= now.getTime() && now.getTime() < expiresAt(dt)
 
-// The one scheduled-or-active downtime (or null). Flips scheduled -> active once startAt has passed and ends the
-// sessions of affected roles. Cached for 3 s per container so the gate adds no real load.
+async function systemAudit(db, dt, action, description, meta = {}) {
+  await audit(db, { user: { _id: dt.createdBy || null }, role: 'System', action, meta: { downtime_id: String(dt._id), ...meta }, description }).catch((e) => console.error(`downtime audit ${action} failed:`, e.message))
+}
+
+// The one scheduled-or-active downtime (or null). Flips scheduled -> active once startAt has passed, and ends one that
+// ran AUTO_EXPIRE_MS past its planned end without anybody bringing the system back online.
 export async function getCurrent(db, { fresh = false } = {}) {
   const now = new Date()
-  if (!fresh && memo.doc !== undefined && now.getTime() - memo.at < 3000) return memo.doc
+  if (!fresh && memo.doc !== undefined && now.getTime() - memo.at < CACHE_MS) return memo.doc
   await ensureIndexes(db)
   const col = db.collection(COL)
   let dt = await col.findOne({ status: { $in: ['scheduled', 'active'] } })
   if (dt && dt.status === 'scheduled' && dt.startAt.getTime() <= now.getTime()) {
     const flipped = await col.findOneAndUpdate({ _id: dt._id, status: 'scheduled' }, { $set: { status: 'active', startedAt: dt.startedAt || now, updatedAt: now } }, { returnDocument: 'after' })
+    if (flipped) await systemAudit(db, flipped, 'downtime_started', `System maintenance "${dt.title}" started. Everyone except Super Admins and test accounts sees the maintenance screen.`)
     dt = flipped || (await col.findOne({ _id: dt._id }))
   }
-  if (dt && isDown(dt, now) && now.getTime() - lastSweep > 15000) {
-    lastSweep = now.getTime()
-    await sweepSessions(db, dt, now).catch((e) => console.error('downtime sweep failed:', e.message))
-    dt = (await col.findOne({ _id: dt._id })) || dt
+  if (dt && dt.status === 'active' && now.getTime() >= expiresAt(dt)) {
+    // Failsafe: nobody finished it. Treat it as over so people are not locked out forever, and warn in the Audit Logs.
+    const r = await col.updateOne({ _id: dt._id, status: 'active' }, { $set: { status: 'completed', autoExpired: true, actualEndAt: now, updatedAt: now } })
+    if (r.modifiedCount) await systemAudit(db, dt, 'maintenance_auto_expired', `WARNING: System maintenance "${dt.title}" was never brought back online. It ended automatically 30 minutes after its planned end (${dt.endAt.toISOString()}).`, { planned_end: dt.endAt.toISOString() })
+    dt = null
   }
   memo = { at: now.getTime(), doc: dt || null }
   return dt || null
 }
 
-// Ends the sessions of the affected roles. Sessions that asked for the 5-minute grace (an upload, payment or game in
-// progress) are left alone until it runs out; they are caught by a later sweep.
-async function sweepSessions(db, dt, now) {
-  const roles = rolesFor(dt.audience)
-  if (!roles.length) return
-  const r = await db.collection('sessions').updateMany(
-    { role: { $in: roles }, revoked: { $ne: true }, expires_at: { $gt: now }, $or: [{ downtime_grace_until: { $exists: false } }, { downtime_grace_until: { $lte: now } }] },
-    { $set: { revoked: true, revoked_at: now, revoked_reason: 'downtime' } },
-  )
-  if (r.modifiedCount) await db.collection(COL).updateOne({ _id: dt._id }, { $inc: { sessionsEnded: r.modifiedCount } })
+// Who gets through while the system is down. `user` is a users document (or a Mongoose user), `session` a sessions document.
+//   open    - nothing is down             super  - Super Admin
+//   bypass  - a maintenance test account  grace  - inside the 5-minute grace for an upload / payment / game
+//   blocked - everyone else
+export function accessFor(dt, user, session = null, now = new Date()) {
+  if (!isDown(dt, now)) return { access: 'open' }
+  if (user?.role === 'Super Admin') return { access: 'super', dt }
+  if (user && user.maintenance_bypass === true && BYPASS_ROLES.includes(user.role) && !user.is_archived) return { access: 'bypass', dt, readOnly: dt.bypassReadOnly === true }
+  if (session?.downtime_grace_until && new Date(session.downtime_grace_until).getTime() > now.getTime()) return { access: 'grace', dt }
+  return { access: 'blocked', dt }
+}
+export async function maintenanceFor(db, user, session = null) {
+  return accessFor(await getCurrent(db), user, session)
 }
 
-// The gate used by apiGuard and the login routes. Returns the downtime that blocks this caller, or null.
-export async function blockingFor(db, role, session = null) {
-  const dt = await getCurrent(db)
-  if (!isDown(dt)) return null
-  if (!role || role === 'Super Admin' || !roleInAudience(role, dt.audience)) return null
-  if (session?.downtime_grace_until && session.downtime_grace_until.getTime() > Date.now()) return null
-  return dt
+// Used by the sign-in routes after the password was checked: the downtime that blocks this person, or null.
+export async function blockingFor(db, user, session = null) {
+  const m = await maintenanceFor(db, user, session)
+  return m.access === 'blocked' ? m.dt : null
 }
-export const downtimeBody = (dt) => ({ error: 'TherapyPro is down for scheduled maintenance. Please try again later.', code: 'SYSTEM_DOWNTIME', endAt: dt.endAt })
+
+// Written after a successful sign-in: every Super Admin or test-account sign-in during maintenance is in the Audit Logs.
+export async function logMaintenanceSignIn(db, user, ip) {
+  try {
+    const m = await maintenanceFor(db, user)
+    if (m.access !== 'bypass' && m.access !== 'super') return
+    const who = m.access === 'bypass' ? `${user.role} test account` : 'Super Admin'
+    await audit(db, { user, action: 'maintenance_signin', ip, meta: { tag: 'during maintenance', downtime_id: String(m.dt._id), access: m.access }, description: `${user.full_name || who} (${who}) signed in during maintenance.` })
+  } catch (e) { console.error('maintenance sign-in audit failed:', e.message) }
+}
+
+const iso0 = (d) => (d ? new Date(d).toISOString() : null)
+export const downtimeBody = (dt) => ({
+  maintenance: true, title: dt.title, message: dt.message || 'TherapyPro is being updated. Your data is safe.', ends_at: iso0(dt.endAt),
+  // older clients read these
+  error: 'TherapyPro is down for scheduled maintenance. Please try again later.', code: 'SYSTEM_DOWNTIME', endAt: dt.endAt,
+})
+
+// GET /api/maintenance/status: only the active flag, title, start, end and message. Nothing about who is exempt.
+export async function publicMaintenanceStatus(db) {
+  const dt = await getCurrent(db)
+  return { active: isDown(dt), title: dt?.title || null, start: iso0(dt?.startAt), end: iso0(dt?.endAt), message: dt?.message || null }
+}
 
 // ── serializing ──────────────────────────────────────────────────────────────
 const iso = (d) => (d ? new Date(d).toISOString() : null)
@@ -92,6 +129,7 @@ export function adminOut(dt) {
     ...publicOut(dt), reminders: dt.reminders, plan: planOut(dt.plan), checklist: dt.checklist || {}, notifyOnCancel: !!dt.notifyOnCancel,
     createdAt: iso(dt.createdAt), updatedAt: iso(dt.updatedAt), startedAt: iso(dt.startedAt), sessionsEnded: dt.sessionsEnded || 0,
     actualEndAt: iso(dt.actualEndAt), cancelledAt: iso(dt.cancelledAt),
+    type: dt.type || 'app_update', bypassReadOnly: dt.bypassReadOnly === true, autoExpiresAt: iso(dt.endAt.getTime() + AUTO_EXPIRE_MS),
   }
 }
 

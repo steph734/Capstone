@@ -14,13 +14,18 @@
 //   POST  extend&id=       { minutes: 30 | 60 } moves endAt only
 //   POST  end&id=          "Bring system back online" { checklist }
 //   PATCH checklist&id=    { checklist }
+//   POST  readonly&id=     { on } "Make bypass accounts read-only during updates"
+//   GET   bypass-list      the maintenance test accounts (users.maintenance_bypass: true)
+//   GET   bypass-search&q= accounts that could be added (verified, active, not archived, allowed role)
+//   POST  bypass-set       { userId, on } add / remove a test account (max MAX_BYPASS)
 import crypto from 'node:crypto'
+import { ObjectId } from 'mongodb'
 import { getMongo, getDb } from '../mongo.js'
 import { requireSession, IDLE_LIMIT_MS } from '../session.js'
 import { audit } from '../noteAccess.js'
 import { healthTick } from '../health/collect.js'
 import { fireRule } from '../health/security.js'
-import { computePlan, validateSchedule, MAX_LENGTH_MS, GRACE_MS, MIN } from '../downtimePlan.js'
+import { computePlan, validateSchedule, MAX_LENGTH_MS, GRACE_MS, MIN, MAX_BYPASS, BYPASS_ROLES } from '../downtimePlan.js'
 import {
   COL, ensureIndexes, getCurrent, invalidate, buildStatus, adminOut, oid, isDown,
   claimAndDispatch, dispatchNotice, runDue, audienceCounts, onlineCounts, recipients,
@@ -35,6 +40,13 @@ async function record(ctx, action, description, meta) {
     await audit(ctx.db, { user: ctx.user, action, ip: ctx.ip, meta, description })
   } catch (e) { console.error('system downtime audit failed:', e.message) }
 }
+
+// ── maintenance test accounts ──
+const BYPASS_PROJECTION = { full_name: 1, role: 1, email: 1, last_login: 1, is_verified: 1, status: 1, is_archived: 1 }
+const isActive = (u) => String(u.status || '').toLowerCase() === 'active'
+const eligible = (u) => !!u && BYPASS_ROLES.includes(u.role) && u.is_verified === true && isActive(u) && u.is_archived !== true
+const bypassRow = (u) => ({ id: String(u._id), name: u.full_name, role: u.role, email: u.email, lastLogin: u.last_login ? new Date(u.last_login).toISOString() : null, eligible: eligible(u) })
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function secretOk(req) {
   const secret = process.env.CRON_SECRET
@@ -99,6 +111,52 @@ export default async function handler(req, res) {
       return res.status(200).json({ online, accounts })
     }
 
+    // ── maintenance test accounts (Super Admin only, like everything below) ──
+    if (action === 'bypass-list') {
+      if (req.method !== 'GET') return bad(res, 405, 'Method not allowed')
+      const rows = await db.collection('users').find({ maintenance_bypass: true }, { projection: BYPASS_PROJECTION }).sort({ full_name: 1 }).limit(50).toArray()
+      return res.status(200).json({ accounts: rows.map(bypassRow), max: MAX_BYPASS })
+    }
+    if (action === 'bypass-search') {
+      if (req.method !== 'GET') return bad(res, 405, 'Method not allowed')
+      const q = String(req.query.q || '').trim().slice(0, 60)
+      if (q.length < 2) return res.status(200).json({ results: [] })
+      const re = new RegExp(escapeRe(q), 'i')
+      const rows = await db.collection('users').find({
+        $or: [{ full_name: re }, { email: re }, { username: re }], role: { $in: BYPASS_ROLES }, is_verified: true,
+        is_archived: { $ne: true }, status: { $in: ['Active', 'active'] }, maintenance_bypass: { $ne: true },
+      }, { projection: BYPASS_PROJECTION }).sort({ full_name: 1 }).limit(8).toArray()
+      return res.status(200).json({ results: rows.map(bypassRow) })
+    }
+    if (action === 'bypass-set') {
+      if (req.method !== 'POST') return bad(res, 405, 'Method not allowed')
+      const userId = String(req.body?.userId || '')
+      if (!ObjectId.isValid(userId) || typeof req.body?.on !== 'boolean') return bad(res, 422, 'Choose an account.')
+      const users = db.collection('users')
+      const target = await users.findOne({ _id: new ObjectId(userId) }, { projection: BYPASS_PROJECTION })
+      if (!target) return bad(res, 404, 'That account was not found.')
+      if (req.body.on) {
+        if (target.role === 'Super Admin') return bad(res, 422, 'Super Admins can always sign in during maintenance. They do not need to be a test account.')
+        if (!eligible(target)) return bad(res, 422, 'Only verified, active, non-archived Therapist, Patient, Owner or Manager accounts can be test accounts.')
+        if (target.maintenance_bypass !== true) {
+          const count = await users.countDocuments({ maintenance_bypass: true })
+          if (count >= MAX_BYPASS) return bad(res, 409, `You can have at most ${MAX_BYPASS} test accounts. Remove one first.`)
+          await users.updateOne({ _id: target._id }, { $set: { maintenance_bypass: true } })
+          // Two adds at the same moment could both pass the count above: undo ours if the limit is now exceeded.
+          if ((await users.countDocuments({ maintenance_bypass: true })) > MAX_BYPASS) {
+            await users.updateOne({ _id: target._id }, { $unset: { maintenance_bypass: '' } })
+            return bad(res, 409, `You can have at most ${MAX_BYPASS} test accounts. Remove one first.`)
+          }
+          await record(ctx, 'maintenance_bypass_added', `Made ${target.full_name} (${target.role}) a maintenance test account.`, { target_user_id: String(target._id), target_role: target.role, changed_by: String(ctx.user._id) })
+        }
+      } else if (target.maintenance_bypass === true) {
+        await users.updateOne({ _id: target._id }, { $unset: { maintenance_bypass: '' } })
+        await record(ctx, 'maintenance_bypass_removed', `Removed ${target.full_name} (${target.role}) from the maintenance test accounts.`, { target_user_id: String(target._id), target_role: target.role, changed_by: String(ctx.user._id) })
+      }
+      const rows = await users.find({ maintenance_bypass: true }, { projection: BYPASS_PROJECTION }).sort({ full_name: 1 }).limit(50).toArray()
+      return res.status(200).json({ accounts: rows.map(bypassRow), max: MAX_BYPASS })
+    }
+
     // ── writes ──
     const now = new Date()
     const col = db.collection(COL)
@@ -129,11 +187,11 @@ export default async function handler(req, res) {
     if (action === 'edit') {
       if (req.method !== 'PATCH' && req.method !== 'POST') return bad(res, 405, 'Method not allowed')
       if (dt.status !== 'scheduled') return bad(res, 409, 'Only a scheduled downtime can be edited.')
-      const input = { title: dt.title, message: dt.message, releaseNotes: dt.releaseNotes, startAt: dt.startAt, endAt: dt.endAt, audience: dt.audience, reminders: dt.reminders, ...(req.body || {}) }
+      const input = { title: dt.title, message: dt.message, releaseNotes: dt.releaseNotes, startAt: dt.startAt, endAt: dt.endAt, audience: dt.audience, reminders: dt.reminders, type: dt.type, bypassReadOnly: dt.bypassReadOnly, ...(req.body || {}) }
       const { fields, value } = validateSchedule(input, { now, keepStartAt: dt.startAt })
       if (Object.keys(fields).length) return bad(res, 422, Object.values(fields)[0], { fields })
       const plan = computePlan({ startAt: value.startAt, now, reminders: value.reminders, existing: dt.plan })
-      const keys = ['title', 'message', 'releaseNotes', 'startAt', 'endAt', 'audience', 'reminders']
+      const keys = ['title', 'message', 'releaseNotes', 'startAt', 'endAt', 'audience', 'reminders', 'type', 'bypassReadOnly']
       await col.updateOne({ _id: dt._id, status: 'scheduled' }, { $set: { ...value, plan, updatedAt: now } })
       invalidate()
       await record(ctx, 'downtime_edited', `Edited system downtime "${value.title}".`, { id: String(dt._id), before: diff(dt, keys), after: diff(value, keys) })
@@ -180,6 +238,16 @@ export default async function handler(req, res) {
       await col.updateOne({ _id: dt._id }, { $set: { endAt, updatedAt: now } })
       invalidate()
       await record(ctx, 'downtime_extended', `Extended system downtime "${dt.title}" by ${minutes} minutes.`, { id: String(dt._id), before: { endAt: dt.endAt }, after: { endAt } })
+      return res.status(200).json({ downtime: adminOut(await col.findOne({ _id: dt._id })) })
+    }
+
+    if (action === 'readonly') {
+      if (req.method !== 'POST') return bad(res, 405, 'Method not allowed')
+      if (typeof req.body?.on !== 'boolean') return bad(res, 422, 'Choose on or off.')
+      if (dt.status !== 'active' && dt.status !== 'scheduled') return bad(res, 409, 'This downtime is already finished.')
+      await col.updateOne({ _id: dt._id }, { $set: { bypassReadOnly: req.body.on, updatedAt: now } })
+      invalidate()
+      await record(ctx, 'maintenance_readonly_changed', `${req.body.on ? 'Turned on' : 'Turned off'} read-only mode for test accounts during "${dt.title}".`, { id: String(dt._id), before: { bypassReadOnly: dt.bypassReadOnly === true }, after: { bypassReadOnly: req.body.on } })
       return res.status(200).json({ downtime: adminOut(await col.findOne({ _id: dt._id })) })
     }
 

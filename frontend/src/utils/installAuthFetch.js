@@ -4,7 +4,7 @@
 // The token is only ever sent to our own origin (or VITE_API_URL), never to third-party sites.
 import { getSessionToken } from './session'
 import { sessionEnded } from '../session/sessionBus'
-import { notifyDowntime } from '../downtime/api'
+import { watchMaintenance } from '../downtime/api'
 import { getBranchScope } from './branchScope'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
@@ -28,7 +28,7 @@ export function installAuthFetch() {
   window.fetch = (input, init) => {
     if (!isOurApi(input)) return realFetch(input, init)
     const token = getSessionToken()
-    if (!token) return realFetch(input, init)
+    if (!token) return realFetch(input, init).then(maintenanceOf) // signed out: still show the maintenance screen on a 503
     const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined))
     if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`)
     const branch = getBranchScope() // the Owner's branch switcher; the server ignores or refuses it for everyone else
@@ -40,11 +40,21 @@ export function installAuthFetch() {
 // The server said this sign-in is over (idle limit, logged out elsewhere, expired): every page that keeps asking
 // would otherwise pile up 401s while the screen still looks signed in. Tell the idle gate once; it logs out
 // and shows the signed-out page. The sign-in routes themselves (/api/auth/...) are left alone.
-function endedByServer(res, sentToken) {
+// System maintenance: a 503 { maintenance: true } shows the maintenance screen over the page (nobody is signed out and
+// the page underneath keeps its unsaved work); a 423 { maintenance_readonly } shows a short notice; the
+// X-Maintenance-Bypass header shows the test-account banner. The sign-in routes handle their own 503.
+function maintenanceOf(res) {
   try {
-    if (res.status === 503 && !new URL(res.url, window.location.origin).pathname.startsWith('/api/auth/')) {
-      res.clone().json().then((d) => { if (d?.code === 'SYSTEM_DOWNTIME') notifyDowntime({ endAt: d.endAt }) }).catch(() => {})
-    }
+    const isAuthRoute = new URL(res.url || '/', window.location.origin).pathname.startsWith('/api/auth/')
+    if (res.headers.get('x-maintenance-bypass')) watchMaintenance(res, null)
+    if (!isAuthRoute && (res.status === 503 || res.status === 423)) res.clone().json().then((d) => watchMaintenance({ status: res.status }, d)).catch(() => {})
+  } catch { /* never let this break a request */ }
+  return res
+}
+
+function endedByServer(res, sentToken) {
+  maintenanceOf(res)
+  try {
     if (res.status === 401 && !new URL(res.url, window.location.origin).pathname.startsWith('/api/auth/')) {
       res.clone().json().then((d) => {
         if (d?.code !== 'SESSION_IDLE' && d?.code !== 'NO_SESSION') return

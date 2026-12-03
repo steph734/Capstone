@@ -26,3 +26,6 @@ dist-ssr
 
 .vercel
 .env*
+
+# one-time seed that names the maintenance test accounts: never committed
+scripts/seed-maintenance-bypass.mongosh.js

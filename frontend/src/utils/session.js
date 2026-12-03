@@ -36,8 +36,8 @@ export async function authFetch(path, { method = 'GET', body, query, headers = {
     console.warn('[session] ended by server:', data.code, data.reason || '', url)
     sessionEnded(data.code)
   }
-  // The system is down for an update: the provider signs this person out and shows the maintenance screen.
-  if (res.status === 503 && data.code === 'SYSTEM_DOWNTIME') notifyDowntime({ endAt: data.endAt })
+  // The system is down for an update: the provider shows the maintenance screen (this person stays signed in).
+  if (res.status === 503 && (data.maintenance === true || data.code === 'SYSTEM_DOWNTIME')) notifyDowntime({ endAt: data.ends_at || data.endAt || null, title: data.title || null, message: data.message || null })
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`)
     err.status = res.status

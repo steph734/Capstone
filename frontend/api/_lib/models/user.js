@@ -30,6 +30,9 @@ const userSchema = new mongoose.Schema(
     last_login_attempt: { type: Date, default: null },
     last_login: { type: Date, default: null },
     lock_until: { type: Date, default: null },
+    // Maintenance test account: may sign in and use the app during system maintenance. Missing means false.
+    // Only the Super Admin's System Maintenance page sets it (routes/system.js); no profile endpoint accepts it.
+    maintenance_bypass: { type: Boolean },
   },
   {
     collection: 'users',

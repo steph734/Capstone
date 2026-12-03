@@ -180,7 +180,7 @@ date-fns: ^4.1.0
 
 2. **Login:**
    - Patient account email: `patient@gmail.com`
-   - Patient account password: `patient123`
+   - Patient account password: not stored in the repo (ask the project owner)
 
 3. **Test each feature:**
    - ✅ Click "Show" in Quick-Log → Select mood, check exercise, rate pain

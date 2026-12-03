@@ -69,7 +69,7 @@ export function NoticeModal({ variant, dt, serverNow, onGotIt, onSnooze, snoozeL
       )}
       <ul className="tp-dt-list">
         <Bullet icon={<Save size={16} />}>{short ? 'Save notes and finish uploads.' : `Save your work before ${fmtTime(dt.startAt)}.`}</Bullet>
-        <Bullet icon={<LogIn size={16} />}>{short ? 'You will be signed out automatically.' : 'You will be signed out automatically when the update starts.'}</Bullet>
+        <Bullet icon={<LogIn size={16} />}>{short ? 'TherapyPro pauses at the start time. You stay signed in.' : 'TherapyPro pauses when the update starts. You stay signed in and pick up where you left off.'}</Bullet>
         {!short && <Bullet icon={<ShieldCheck size={16} />}>Appointments, notes and payments are not lost.</Bullet>}
       </ul>
       <div className="tp-dt-actions">
@@ -95,7 +95,7 @@ export function CountdownModal({ remainingMs, totalMs, finishing, onSignOut }) {
     <Modal labelId="tp-dt-count-title" dismissible={false} pao={PAO_SLEEPY} paoAlt="Pao the panda is getting sleepy">
       <Pill tone="red" icon={<Clock size={14} aria-hidden="true" />}>Update starting soon</Pill>
       <h2 id="tp-dt-count-title">{finishing ? 'Finishing what you started' : 'Please save your work'}</h2>
-      <p className="tp-dt-lead">{finishing ? 'Your upload or payment is still in progress, so you have a little extra time. You will be signed out as soon as it is done.' : 'TherapyPro will go down for updates in a few minutes. You will be signed out automatically.'}</p>
+      <p className="tp-dt-lead">{finishing ? 'Your upload or payment is still in progress, so you have a little extra time. TherapyPro pauses as soon as it is done.' : 'TherapyPro will pause for updates in a few minutes. Save your work now. You stay signed in, and the page comes back when the update is done.'}</p>
       <div className="tp-dt-ring" aria-hidden="true">
         <svg viewBox="0 0 140 140" width="150" height="150">
           <circle cx="70" cy="70" r={R} className="track" />
@@ -105,7 +105,7 @@ export function CountdownModal({ remainingMs, totalMs, finishing, onSignOut }) {
       </div>
       <p className="tp-dt-sr" role="status" aria-live="polite">{spoken}</p>
       <p className="tp-dt-note"><Info size={15} aria-hidden="true" /> Uploads and payments in progress get a little extra time to finish.</p>
-      <div className="tp-dt-actions"><button type="button" className="tp-dt-btn primary wide" onClick={onSignOut} data-autofocus><LogIn size={16} aria-hidden="true" /> Save and sign out now</button></div>
+      <div className="tp-dt-actions"><button type="button" className="tp-dt-btn light wide" onClick={onSignOut}><LogIn size={16} aria-hidden="true" /> Sign out now</button></div>
     </Modal>
   )
 }
@@ -128,28 +128,39 @@ function FullPage({ children }) {
   return createPortal(<div className="tp-dt-page" role="main"><div className="tp-dt-brand">TherapyPro</div>{children}</div>, document.body)
 }
 
+// `dt` may only carry { title, message, endAt } when the 503 arrived before the status did.
 export function MaintenanceScreen({ dt, serverNow, onCheck, checking, onAdmin }) {
-  const start = dt ? Date.parse(dt.startAt) : null
-  const end = dt ? Date.parse(dt.endAt) : null
-  const over = !!dt && serverNow > end
-  const pct = dt ? Math.min(over ? 92 : 100, Math.max(4, ((serverNow - start) / Math.max(1, end - start)) * 100)) : 10
+  const start = dt?.startAt ? Date.parse(dt.startAt) : null
+  const end = dt?.endAt ? Date.parse(dt.endAt) : null
+  const over = end != null && serverNow > end
+  const pct = start != null && end != null ? Math.min(over ? 92 : 100, Math.max(4, ((serverNow - start) / Math.max(1, end - start)) * 100)) : 10
+  const left = end != null ? Math.max(0, end - serverNow) : null
+  const secs = left != null ? Math.ceil(left / 1000) : 0
+  const clock = `${pad2(Math.floor(secs / 3600))}:${pad2(Math.floor((secs % 3600) / 60))}:${pad2(secs % 60)}`
   return (
     <FullPage>
       <div className="tp-dt-stack">
         <img className="tp-dt-pao big" src={PAO_SLEEPY} alt="Pao the panda is sleeping" width="170" height="215" draggable="false" />
         <div className="tp-dt-panel wide-card" role="alertdialog" aria-labelledby="tp-dt-m-title" aria-describedby="tp-dt-m-desc">
           <Pill icon={<Wrench size={14} aria-hidden="true" />}>{over ? 'Taking a little longer' : 'Scheduled update'}</Pill>
-          <h2 id="tp-dt-m-title">{over ? 'Almost there, thank you for waiting' : 'We are updating TherapyPro'}</h2>
+          <h2 id="tp-dt-m-title">{over ? 'Almost there, thank you for waiting' : (dt?.title || 'We are updating TherapyPro')}</h2>
           <p id="tp-dt-m-desc" className="tp-dt-lead">{over ? 'The update is taking longer than we planned. Pao is still working on it, and your data is safe.' : (dt?.message || 'TherapyPro is being updated. Your data is safe.')}</p>
+          {end != null && (
+            <div className="tp-dt-back">
+              <strong>{over ? 'We will be back very soon' : `We will be back by ${fmtTime(dt.endAt)}`}</strong>
+              {!over && <span className="tp-dt-back-clock" aria-label={`About ${untilText(left)} left`}>{clock}</span>}
+              <small>{fmtDate(dt.endAt)}, Philippine Time. You are still signed in, and your page is kept as you left it.</small>
+            </div>
+          )}
           <div className="tp-dt-bar-row"><span>{over ? 'Finishing up' : 'In progress'}</span>{over && <b className="ok">Past the expected time</b>}</div>
           <div className={`tp-dt-bar${over ? ' stripes' : ''}`} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${pct}%` }} /></div>
           <dl className="tp-dt-rows">
-            <div><dt><Clock size={16} aria-hidden="true" /> Started</dt><dd>{dt ? `${fmtDate(dt.startAt)}, ${fmtTime(dt.startAt)}` : 'Just now'}</dd></div>
-            <div><dt><CalendarDays size={16} aria-hidden="true" /> Expected back</dt><dd>{dt ? `${fmtDate(dt.endAt)}, ${fmtTime(dt.endAt)}${over ? ' (passed)' : ''}` : 'Soon'}</dd></div>
+            <div><dt><Clock size={16} aria-hidden="true" /> Started</dt><dd>{dt?.startAt ? `${fmtDate(dt.startAt)}, ${fmtTime(dt.startAt)}` : 'Just now'}</dd></div>
+            <div><dt><CalendarDays size={16} aria-hidden="true" /> Expected back</dt><dd>{end != null ? `${fmtDate(dt.endAt)}, ${fmtTime(dt.endAt)}${over ? ' (passed)' : ''}` : 'Soon'}</dd></div>
             <div><dt><ShieldCheck size={16} aria-hidden="true" /> Your data</dt><dd>Safe and backed up</dd></div>
           </dl>
           <div className="tp-dt-actions"><button type="button" className="tp-dt-btn primary" onClick={onCheck} disabled={checking} data-autofocus><RefreshCw size={16} aria-hidden="true" className={checking ? 'spin' : ''} /> Check again</button></div>
-          <p className="tp-dt-foot">This page checks automatically every minute.</p>
+          <p className="tp-dt-foot">This page checks automatically every 15 seconds.</p>
           {onAdmin && <button type="button" className="tp-dt-admin" onClick={onAdmin}>Administrator sign-in</button>}
         </div>
       </div>
@@ -157,7 +168,31 @@ export function MaintenanceScreen({ dt, serverNow, onCheck, checking, onAdmin })
   )
 }
 
-export function BackOnlineScreen({ ended, onContinue }) {
+// ── Test account during maintenance: slim banner at the top ──
+export function BypassBanner({ readOnly }) {
+  useEffect(() => { document.body.classList.add('tp-dt-has-banner'); return () => document.body.classList.remove('tp-dt-has-banner') }, [])
+  return createPortal(
+    <div className="tp-dt-banner bypass" role="status">
+      <Wrench size={16} aria-hidden="true" />
+      <span className="tp-dt-banner-text">Maintenance in progress. You are signed in with a test account.{readOnly ? ' Read-only: changes are paused.' : ''}</span>
+    </div>,
+    document.body,
+  )
+}
+
+// ── 423 maintenance_readonly: a short, friendly notice ──
+export function ReadOnlyToast({ message, onClose }) {
+  return createPortal(
+    <div className="tp-dt-toast" role="status" aria-live="polite">
+      <Info size={16} aria-hidden="true" />
+      <span>{message}</span>
+      <button type="button" onClick={onClose} aria-label="Close this notice"><X size={15} aria-hidden="true" /></button>
+    </div>,
+    document.body,
+  )
+}
+
+export function BackOnlineScreen({ ended, onContinue, signedIn = false }) {
   const notes = ended?.releaseNotes || []
   return (
     <FullPage>
@@ -170,7 +205,7 @@ export function BackOnlineScreen({ ended, onContinue }) {
           {notes.length > 0 && (
             <div className="tp-dt-notes"><small>WHAT IS NEW</small><ul>{notes.map((n, i) => <li key={i}><span className="tp-dt-bi"><Sparkles size={16} aria-hidden="true" /></span>{n}</li>)}</ul></div>
           )}
-          <div className="tp-dt-actions"><button type="button" className="tp-dt-btn primary wide" onClick={onContinue} data-autofocus><LogIn size={16} aria-hidden="true" /> Continue to login</button></div>
+          <div className="tp-dt-actions"><button type="button" className="tp-dt-btn primary wide" onClick={onContinue} data-autofocus>{signedIn ? <><Check size={16} aria-hidden="true" /> Continue</> : <><LogIn size={16} aria-hidden="true" /> Continue to login</>}</button></div>
         </div>
       </div>
     </FullPage>

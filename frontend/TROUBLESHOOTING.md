@@ -79,7 +79,7 @@ npm run dev
 ### Issue: Can't Login
 **Fix:**
 - Patient account email: `patient@gmail.com`
-- Patient account password: `patient123`
+- Patient account password: not stored in the repo (ask the project owner)
 - Complete reCAPTCHA
 - Check console for errors
 

@@ -40,7 +40,7 @@ A complete dashboard page with temporary authentication (no database connection)
 ## Temporary Login Credentials
 
 **Patient account email:** patient@gmail.com
-**Patient account password:** patient123
+**Patient account password:** not stored in the repo (ask the project owner)
 **User Name:** Alvrin
 
 ## How to Use
@@ -89,7 +89,7 @@ A complete dashboard page with temporary authentication (no database connection)
 // User data
 {
   email: 'patient@gmail.com',
-  password: 'patient123',
+  password: '<not stored in the repo>',
   name: 'Alvrin'
 }
 

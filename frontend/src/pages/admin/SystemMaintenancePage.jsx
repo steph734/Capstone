@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  AlertTriangle, CalendarDays, Check, CheckCircle2, Clock, Info, Lock, Pencil, Play, Power, ShieldCheck, Users, UserRound, Building2, Wrench, X,
+  AlertTriangle, CalendarDays, Check, CheckCircle2, Clock, Info, Lock, Pencil, Play, Power, Search, ShieldCheck, UserPlus, Users, UserRound, Building2, Wrench, X,
 } from 'lucide-react'
 import AdminPageShell from './AdminPageShell'
 import { adminMenuItems } from './adminSidebarConfig'
 import useDialogA11y from '../../components/payments/useDialogA11y'
 import { PAO_SLEEPY, PAO_WOW } from '../../components/idle/IdleTimeoutModal'
 import { sys } from '../../downtime/api'
-import { computePlan, describeLead, validateSchedule, DEFAULT_AUDIENCE, DEFAULT_REMINDERS, PLAN_LABELS, MIN, HOUR, DAY } from '../../../api/_lib/downtimePlan.js'
+import { authFetch } from '../../utils/session'
+import { computePlan, describeLead, validateSchedule, defaultReadOnly, DEFAULT_AUDIENCE, DEFAULT_REMINDERS, DOWNTIME_TYPES, TYPE_LABELS, PLAN_LABELS, MIN, HOUR, DAY } from '../../../api/_lib/downtimePlan.js'
 import { countdownParts, durationText, fmtDate, fmtDateLong, fmtRange, fmtTime, fromManila, pad2, toManilaParts } from '../../downtime/time'
 import './SystemMaintenancePage.css'
 
@@ -24,11 +25,11 @@ const CHECKS = [
 function defaultForm() {
   const s = toManilaParts(new Date(Date.now() + 2 * DAY))
   const e = toManilaParts(new Date(fromManila(s.date, '22:00').getTime() + 2 * HOUR))
-  return { title: 'Scheduled system update', message: 'We are rolling out new games and faster loading. TherapyPro will be unavailable while we update. Your data is safe.', notes: '', startDate: s.date, startTime: '22:00', endDate: e.date, endTime: e.time, audience: { ...DEFAULT_AUDIENCE }, reminders: { ...DEFAULT_REMINDERS } }
+  return { title: 'Scheduled system update', message: 'We are rolling out new games and faster loading. TherapyPro will be unavailable while we update. Your data is safe.', notes: '', startDate: s.date, startTime: '22:00', endDate: e.date, endTime: e.time, audience: { ...DEFAULT_AUDIENCE }, reminders: { ...DEFAULT_REMINDERS }, type: 'app_update', bypassReadOnly: defaultReadOnly('app_update') }
 }
 function formFrom(dt) {
   const s = toManilaParts(dt.startAt), e = toManilaParts(dt.endAt)
-  return { title: dt.title, message: dt.message, notes: (dt.releaseNotes || []).join('\n'), startDate: s.date, startTime: s.time, endDate: e.date, endTime: e.time, audience: { ...dt.audience }, reminders: { ...DEFAULT_REMINDERS, ...dt.reminders } }
+  return { title: dt.title, message: dt.message, notes: (dt.releaseNotes || []).join('\n'), startDate: s.date, startTime: s.time, endDate: e.date, endTime: e.time, audience: { ...dt.audience }, reminders: { ...DEFAULT_REMINDERS, ...dt.reminders }, type: dt.type || 'app_update', bypassReadOnly: dt.bypassReadOnly === true }
 }
 
 // A confirmation dialog: portal, fixed full-viewport overlay, focus trap, body scroll locked.
@@ -69,6 +70,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   const [dialog, setDialog] = useState(null) // 'start' | 'cancel' | 'end'
   const [ack, setAck] = useState(false)
   const [notify, setNotify] = useState(true)
+  const [bypassCount, setBypassCount] = useState(0)
   const [, setTick] = useState(0)
   const offsetRef = useRef(0)
 
@@ -118,7 +120,9 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   const payload = () => ({
     title: form.title, message: form.message, releaseNotes: form.notes.split('\n').map((x) => x.trim()).filter(Boolean),
     startAt: validStart ? startAt.toISOString() : '', endAt: Number.isNaN(endAt.getTime()) ? '' : endAt.toISOString(), audience: form.audience, reminders: form.reminders,
+    type: form.type, bypassReadOnly: form.bypassReadOnly,
   })
+  const soon = validStart && startAt.getTime() > now && startAt.getTime() - now < DAY
   const plan = useMemo(() => (validStart ? computePlan({ startAt, now: new Date(now), reminders: form.reminders, existing: editing ? dt?.plan?.map((p) => ({ ...p, sendAt: new Date(p.sendAt) })) : [] }) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [form.startDate, form.startTime, form.reminders, editing, Math.floor(now / 60000)])
@@ -143,7 +147,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   const accounts = counts.accounts || {}
 
   return (
-    <AdminPageShell user={user} onLogout={onLogout} title="System Maintenance" subtitle="Schedule downtime for system updates. Every user is told in advance." menuItems={adminMenuItems} headerActions={headerPill}>
+    <AdminPageShell bare user={user} onLogout={onLogout} title="System Maintenance" subtitle="Schedule downtime for system updates. Every user is told in advance." menuItems={adminMenuItems} headerActions={headerPill}>
       <div className="sm-wrap">
         {flash && <div className="sm-flash ok" role="status"><CheckCircle2 size={16} aria-hidden="true" /> {flash}</div>}
         {error && <div className="sm-flash bad" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {error}</div>}
@@ -163,6 +167,11 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                 <label className="sm-label" htmlFor="sm-notes">WHAT IS NEW (SHOWN WHEN WE ARE BACK, OPTIONAL)</label>
                 <textarea id="sm-notes" className={`sm-input${fieldErrors.releaseNotes ? ' err' : ''}`} rows={3} value={form.notes} placeholder="One item per line (up to 6)" onChange={(e) => set({ notes: e.target.value })} />
                 {fieldErrors.releaseNotes && <p className="sm-err">{fieldErrors.releaseNotes}</p>}
+                <label className="sm-label" htmlFor="sm-type">KIND OF UPDATE</label>
+                <select id="sm-type" className="sm-input" value={form.type} onChange={(e) => set({ type: e.target.value, bypassReadOnly: defaultReadOnly(e.target.value) })}>
+                  {DOWNTIME_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
+                </select>
+                <p className="sm-hint">A database update makes test accounts read-only by default (step 3).</p>
               </section>
 
               <section className="sm-card">
@@ -180,6 +189,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                   {CHIPS.map((c) => <button type="button" key={c.label} className={`sm-chip${durMs === c.ms ? ' on' : ''}`} onClick={() => chip(c.ms)}>{c.label}</button>)}
                 </div>
                 <p className="sm-hint"><Clock size={13} aria-hidden="true" /> {durMs > 0 ? `Duration: ${durationText(durMs)}. ` : ''}Philippine Time (UTC+8)</p>
+                {soon && <p className="sm-note warn" role="note"><Info size={15} aria-hidden="true" /> This starts in less than 24 hours, so the 1 week and 24 hour notices will be skipped. The plan below marks them as Skipped.</p>}
               </section>
 
               <section className="sm-card">
@@ -195,6 +205,9 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                 </div>
                 {fieldErrors.audience && <p className="sm-err">{fieldErrors.audience}</p>}
                 <Check2 checked disabled locked sub="Always on, so you can finish the update and bring the system back.">Super Admins can still sign in during downtime</Check2>
+                <div style={{ height: 12 }} />
+                <Check2 checked={form.bypassReadOnly} onChange={(v) => set({ bypassReadOnly: v })} sub="Test accounts can look around but not change anything while the update runs.">Make bypass accounts read-only during updates</Check2>
+                <p className="sm-hint">Everyone is locked out during the update. This choice only decides who gets the notices.</p>
               </section>
 
               <section className="sm-card">
@@ -205,7 +218,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                   <Check2 checked={form.reminders.h24} onChange={(v) => set({ reminders: { ...form.reminders, h24: v } })} sub="Pop-up notice on next login or page load.">24 hours before</Check2>
                   <Check2 checked={form.reminders.h1} onChange={(v) => set({ reminders: { ...form.reminders, h1: v } })} sub="Pop-up notice.">1 hour before</Check2>
                   <Check2 checked={form.reminders.m15} onChange={(v) => set({ reminders: { ...form.reminders, m15: v } })} sub="Pop-up notice.">15 minutes before</Check2>
-                  <Check2 checked disabled locked sub="Save-your-work warning, then sign-out.">5-minute countdown</Check2>
+                  <Check2 checked disabled locked sub="Save-your-work warning, then the maintenance screen.">5-minute countdown</Check2>
                 </div>
               </section>
 
@@ -233,7 +246,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
               )}
 
               <div className="sm-footer">
-                <p className="sm-hint"><Info size={13} aria-hidden="true" /> Users are signed out automatically at the start time.</p>
+                <p className="sm-hint"><Info size={13} aria-hidden="true" /> At the start time everyone except Super Admins and test accounts sees the maintenance screen. Nobody is signed out.</p>
                 <div>
                   <button type="button" className="sm-btn" onClick={() => { if (editing) setEditing(false); else { setForm(defaultForm()); setFieldErrors({}); setError('') } }}>Cancel</button>
                   <button type="submit" className="sm-btn primary" disabled={busy}><CalendarDays size={16} aria-hidden="true" /> {editing ? 'Save changes' : 'Schedule downtime'}</button>
@@ -258,7 +271,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                 <h3 className="sm-h-plain">Before you schedule</h3>
                 <ul className="sm-tips">
                   <li><Clock size={16} aria-hidden="true" /> Schedule at least 24 hours ahead so everyone sees the notice.</li>
-                  <li><ShieldCheck size={16} aria-hidden="true" /> Payments in progress are given up to 5 minutes to finish before sign-out.</li>
+                  <li><ShieldCheck size={16} aria-hidden="true" /> Payments in progress are given up to 5 minutes to finish before the maintenance screen appears.</li>
                   <li><Info size={16} aria-hidden="true" /> Uploads and sessions in progress get a save-your-work warning.</li>
                   <li><Users size={16} aria-hidden="true" /> Patients, therapists and owners all see the same message and time.</li>
                 </ul>
@@ -283,7 +296,7 @@ export default function SystemMaintenancePage({ user, onLogout }) {
             <div className="sm-actions">
               {dt.status === 'scheduled' && <button type="button" className="sm-btn" onClick={startEdit}><Pencil size={15} aria-hidden="true" /> Edit schedule</button>}
               {dt.status === 'scheduled' && <button type="button" className="sm-btn amber" onClick={() => { setAck(false); setDialog('start') }}><Play size={15} aria-hidden="true" /> Start now</button>}
-              <button type="button" className="sm-btn danger" onClick={() => { setNotify(true); setDialog('cancel') }}><X size={15} aria-hidden="true" /> Cancel downtime</button>
+              <button type="button" className="sm-btn amber" onClick={() => { setNotify(true); setDialog('cancel') }}><X size={15} aria-hidden="true" /> Cancel downtime</button>
             </div>
             <div className="sm-grid2">
               <section className="sm-card">
@@ -331,8 +344,8 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                   <h3 className="sm-h-plain">Right now</h3>
                   <div className="sm-stats">
                     <div><ShieldCheck size={18} aria-hidden="true" /><b>{onlineNow.superAdmins ?? 1}</b><small>Super Admin signed in</small></div>
-                    <div><Users size={18} aria-hidden="true" /><b>{dt.sessionsEnded}</b><small>sessions ended at {fmtTime(dt.startAt)}</small></div>
-                    <div><Lock size={18} aria-hidden="true" /><b>0</b><small>user logins let through</small></div>
+                    <div><Users size={18} aria-hidden="true" /><b>{bypassCount}</b><small>test account{bypassCount === 1 ? '' : 's'} let through{dt.bypassReadOnly ? ' (read-only)' : ''}</small></div>
+                    <div><Lock size={18} aria-hidden="true" /><b>All</b><small>other accounts locked out</small></div>
                   </div>
                 </section>
                 <section className="sm-card">
@@ -343,22 +356,24 @@ export default function SystemMaintenancePage({ user, onLogout }) {
             </div>
           </>
         )}
+
+        {!loading && <TestAccountsCard dt={dt} phase={phase} onChanged={load} onCount={setBypassCount} />}
       </div>
 
       {dialog === 'start' && (
         <Dialog icon={<Power size={26} />} title="Start downtime now?" onClose={() => setDialog(null)}>
-          <p>The scheduled update will begin immediately instead of {fmtDate(dt.startAt)} at {fmtTime(dt.startAt)}. People who are signed in see a 5-minute countdown, then are signed out.</p>
+          <p>The scheduled update will begin immediately instead of {fmtDate(dt.startAt)} at {fmtTime(dt.startAt)}. People who are signed in see a 5-minute countdown, then the maintenance screen. Nobody is signed out.</p>
           <small className="sm-eyebrow">SIGNED IN RIGHT NOW</small>
           <div className="sm-stats three"><div><b>{onlineNow.owners ?? 0}</b><small>Owners</small></div><div><b>{onlineNow.therapists ?? 0}</b><small>Therapists</small></div><div><b>{onlineNow.patients ?? 0}</b><small>Patients</small></div></div>
-          <Check2 checked={ack} onChange={setAck}>I understand people will be signed out</Check2>
+          <Check2 checked={ack} onChange={setAck}>I understand people will be locked out until the update is done</Check2>
           <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setDialog(null)}>Keep schedule</button><button type="button" className="sm-btn red" disabled={!ack || busy} onClick={async () => { const r = await run(() => sys('start-now', { method: 'POST', id: dt.id }), 'Downtime is starting. Users see the 5-minute countdown.'); if (r) setDialog(null) }}><Power size={15} aria-hidden="true" /> Start downtime now</button></div>
         </Dialog>
       )}
       {dialog === 'cancel' && (
-        <Dialog icon={<X size={26} />} tone="red" title="Cancel this downtime?" onClose={() => setDialog(null)}>
+        <Dialog icon={<X size={26} />} tone="amber" title="Cancel this downtime?" onClose={() => setDialog(null)}>
           <p>The update on {fmtDate(dt.startAt)} at {fmtTime(dt.startAt)} will not happen. The banner is removed and no more reminders are sent. Reminders that were already sent cannot be unsent.</p>
           <Check2 checked={notify} onChange={setNotify} sub="They see a short notice the next time they open TherapyPro.">Tell users it was cancelled</Check2>
-          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setDialog(null)}>Keep downtime</button><button type="button" className="sm-btn red" disabled={busy} onClick={async () => { const r = await run(() => sys('cancel', { method: 'POST', id: dt.id, body: { notifyUsers: notify } }), 'Downtime cancelled.'); if (r) setDialog(null) }}><X size={15} aria-hidden="true" /> Cancel downtime</button></div>
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setDialog(null)}>Keep downtime</button><button type="button" className="sm-btn amber strong" disabled={busy} onClick={async () => { const r = await run(() => sys('cancel', { method: 'POST', id: dt.id, body: { notifyUsers: notify } }), 'Downtime cancelled.'); if (r) setDialog(null) }}><X size={15} aria-hidden="true" /> Cancel downtime</button></div>
         </Dialog>
       )}
       {dialog === 'end' && (
@@ -381,7 +396,7 @@ function ActiveHero({ dt, now, startMs, endMs }) {
       <div className="sm-hero-body">
         <span className="sm-tag red"><Wrench size={12} aria-hidden="true" /> DOWNTIME IN PROGRESS</span>
         <h2>{dt.title}</h2>
-        <p>Owners, therapists and patients are signed out and see the maintenance screen.</p>
+        <p>Everyone except Super Admins and test accounts sees the maintenance screen. Ends by itself 30 minutes after the planned end ({fmtTime(dt.autoExpiresAt)}) unless you extend it.</p>
       </div>
       <div className="sm-tiles">
         <div><b>{durationText(elapsed)}</b><small>ELAPSED</small></div>
@@ -389,6 +404,130 @@ function ActiveHero({ dt, now, startMs, endMs }) {
         <div className={over ? 'over' : ''}><b>{over ? `${durationText(-left)} over` : durationText(left)}</b><small>{over ? 'PAST PLAN' : 'LEFT'}</small></div>
       </div>
       <div className="sm-progress"><div className="sm-track" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${pct}%` }} /></div><span>Started {fmtTime(dt.startAt)}</span><span>Planned end {fmtTime(dt.endAt)}</span></div>
+    </section>
+  )
+}
+
+// "Test accounts for maintenance": users.maintenance_bypass, set only here (the server checks Super Admin and the rules).
+function TestAccountsCard({ dt, phase, onChanged, onCount }) {
+  const [accounts, setAccounts] = useState([])
+  const [max, setMax] = useState(5)
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState([])
+  const [searching, setSearching] = useState(false)
+  const [pick, setPick] = useState(null) // the account waiting for "Use a test account" confirmation
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+
+  const show = (r) => { setAccounts(r.accounts || []); setMax(r.max || 5); onCount?.((r.accounts || []).length) }
+  useEffect(() => { sys('bypass-list').then(show).catch((e) => setErr(e.message || 'Could not load the test accounts.')) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!msg) return undefined; const t = setTimeout(() => setMsg(''), 5000); return () => clearTimeout(t) }, [msg])
+  useEffect(() => {
+    const term = q.trim()
+    if (term.length < 2) { setResults([]); setSearching(false); return undefined }
+    let alive = true
+    setSearching(true)
+    const t = setTimeout(() => {
+      authFetch('/api/system', { query: { action: 'bypass-search', q: term } })
+        .then((r) => { if (alive) setResults(r.results || []) })
+        .catch((e) => { if (alive) setErr(e.message || 'Search failed.') })
+        .finally(() => { if (alive) setSearching(false) })
+    }, 300)
+    return () => { alive = false; clearTimeout(t) }
+  }, [q])
+
+  const setFlag = async (u, on) => {
+    setBusy(true); setErr('')
+    try {
+      show(await sys('bypass-set', { method: 'POST', body: { userId: u.id, on } }))
+      setMsg(on ? `${u.name} is now a test account.` : `${u.name} is no longer a test account.`)
+      if (on) { setPick(null); setQ(''); setResults([]) }
+    } catch (e) { setErr(e.message || 'Could not save that.'); setPick(null) } finally { setBusy(false) }
+  }
+  const setReadOnly = async (on) => {
+    if (!dt) return
+    setBusy(true); setErr('')
+    try { await sys('readonly', { method: 'POST', id: dt.id, body: { on } }); await onChanged() } catch (e) { setErr(e.message || 'Could not save that.') } finally { setBusy(false) }
+  }
+
+  const full = accounts.length >= max
+  const n = accounts.length
+  const lastSeen = (iso) => (iso ? `${fmtDate(iso)}, ${fmtTime(iso)}` : 'Never')
+  return (
+    <section className="sm-card sm-ta" aria-labelledby="sm-ta-h">
+      <div className="sm-ta-head">
+        <div>
+          <h3 id="sm-ta-h" className="sm-h-plain"><ShieldCheck size={18} aria-hidden="true" /> Test accounts for maintenance</h3>
+          <p className="sm-hint">These accounts can sign in and use TherapyPro during an update, so you can check it before everyone comes back. Up to {max}.</p>
+        </div>
+        <div className="sm-ta-who" role="note">
+          <small>{phase === 'active' ? 'WHO CAN SIGN IN NOW' : 'WHO CAN STILL SIGN IN'}</small>
+          <b>Super Admin, {n} test account{n === 1 ? '' : 's'}.</b>
+          <span>Everyone else: locked out.</span>
+        </div>
+      </div>
+
+      {err && <p className="sm-flash bad" role="alert"><AlertTriangle size={15} aria-hidden="true" /> {err}</p>}
+      {msg && <p className="sm-flash ok" role="status"><CheckCircle2 size={15} aria-hidden="true" /> {msg}</p>}
+
+      {n === 0 ? <p className="sm-ta-empty">No test accounts yet. Add a Therapist, a Patient and an Owner you use only for testing.</p> : (
+        <div className="sm-table-wrap">
+          <table className="sm-table sm-ta-table">
+            <thead><tr><th>NAME</th><th>ROLE</th><th>EMAIL</th><th>LAST SIGN IN</th><th><span className="sm-sr">Test account on or off</span></th></tr></thead>
+            <tbody>
+              {accounts.map((a) => (
+                <tr key={a.id}>
+                  <td><b>{a.name}</b>{!a.eligible && <span className="sm-res warn sm-ta-tag">Not active or verified</span>}</td>
+                  <td>{a.role}</td>
+                  <td className="sm-ta-email">{a.email}</td>
+                  <td>{lastSeen(a.lastLogin)}</td>
+                  <td>
+                    <button type="button" role="switch" aria-checked="true" className="sm-switch on" disabled={busy} onClick={() => setFlag(a, false)} aria-label={`${a.name} is a test account. Turn off`}><i aria-hidden="true" /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="sm-ta-add">
+        <label className="sm-label" htmlFor="sm-ta-q">ADD TEST ACCOUNT</label>
+        <div className="sm-ta-search">
+          <Search size={16} aria-hidden="true" />
+          <input id="sm-ta-q" className="sm-input" type="search" autoComplete="off" placeholder={full ? `The limit of ${max} is reached. Remove one first.` : 'Search by name or email'} value={q} disabled={full} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <p className="sm-note warn"><AlertTriangle size={15} aria-hidden="true" /> Use a test account. Bypass accounts can change data while everyone else is locked out.</p>
+        {q.trim().length >= 2 && (
+          <ul className="sm-ta-results" aria-live="polite">
+            {searching && <li className="sm-muted">Searching…</li>}
+            {!searching && results.length === 0 && <li className="sm-muted">No verified, active Therapist, Patient, Owner or Manager matches.</li>}
+            {!searching && results.map((r) => (
+              <li key={r.id}>
+                <span><b>{r.name}</b><small>{r.role} · {r.email}</small></span>
+                <button type="button" className="sm-btn" disabled={busy || full} onClick={() => setPick(r)}><UserPlus size={15} aria-hidden="true" /> Add</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="sm-ta-ro">
+        <button type="button" role="switch" aria-checked={!!dt?.bypassReadOnly} aria-labelledby="sm-ta-ro-l" className={`sm-switch${dt?.bypassReadOnly ? ' on' : ''}`} disabled={!dt || busy} onClick={() => setReadOnly(!dt.bypassReadOnly)}><i aria-hidden="true" /></button>
+        <span className="sm-check-text">
+          <b id="sm-ta-ro-l">Make bypass accounts read-only during updates</b>
+          <small>{dt ? 'When on, test accounts can open every page but any change is refused. On by default for a database update.' : 'Set this when you schedule the next update (step 3). On by default for a database update.'}</small>
+        </span>
+      </div>
+
+      {pick && (
+        <Dialog icon={<AlertTriangle size={26} />} title="Add this test account?" onClose={() => setPick(null)}>
+          <p><b>{pick.name}</b> ({pick.role}) will be able to sign in and use TherapyPro during maintenance.</p>
+          <p className="sm-note warn"><AlertTriangle size={15} aria-hidden="true" /> Use a test account. Bypass accounts can change data while everyone else is locked out.</p>
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setPick(null)}>Cancel</button><button type="button" className="sm-btn primary" disabled={busy} onClick={() => setFlag(pick, true)}><UserPlus size={15} aria-hidden="true" /> Add test account</button></div>
+        </Dialog>
+      )}
     </section>
   )
 }

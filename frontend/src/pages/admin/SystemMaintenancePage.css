@@ -283,3 +283,12 @@
   .sm-footer > div { width: 100%; }
   .sm-footer .sm-btn { flex: 1; }
 }
+
+/* Pause / resume (paused maintenance shows the amber hero) */
+.sm-btn.pause { background: #fff; border-color: #EBC68A; color: #7A4A06; }
+.sm-btn.pause:hover:not(:disabled) { background: #FFF6E6; }
+.sm-hero.amber .sm-progress { color: #8A5A0B; }
+.sm-hero.amber .sm-track { background: #F6E2BD; }
+.sm-hero.amber .sm-track i { background: #D97706; transition: none; }
+.sm-dialog textarea.sm-input { width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 6px; }
+.sm-dialog .sm-eyebrow svg { vertical-align: -1px; margin-right: 4px; }

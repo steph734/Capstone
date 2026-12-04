@@ -40,7 +40,10 @@ let memo = { at: 0, doc: undefined }
 export const invalidate = () => { memo = { at: 0, doc: undefined } }
 
 const expiresAt = (dt) => dt.endAt.getTime() + AUTO_EXPIRE_MS
-export const isDown = (dt, now = new Date()) => !!dt && dt.status === 'active' && dt.startAt.getTime() <= now.getTime() && now.getTime() < expiresAt(dt)
+// A PAUSED downtime (pausedAt set by the Super Admin's "Pause") is not down: everyone can use TherapyPro again until it
+// is resumed. On resume the planned end moves later by the time spent paused (routes/system.js).
+export const isPaused = (dt) => !!dt && dt.status === 'active' && !!dt.pausedAt
+export const isDown = (dt, now = new Date()) => !!dt && dt.status === 'active' && !dt.pausedAt && dt.startAt.getTime() <= now.getTime() && now.getTime() < expiresAt(dt)
 
 async function systemAudit(db, dt, action, description, meta = {}) {
   await audit(db, { user: { _id: dt.createdBy || null }, role: 'System', action, meta: { downtime_id: String(dt._id), ...meta }, description }).catch((e) => console.error(`downtime audit ${action} failed:`, e.message))
@@ -59,7 +62,7 @@ export async function getCurrent(db, { fresh = false } = {}) {
     if (flipped) await systemAudit(db, flipped, 'downtime_started', `System maintenance "${dt.title}" started. Everyone except Super Admins and test accounts sees the maintenance screen.`)
     dt = flipped || (await col.findOne({ _id: dt._id }))
   }
-  if (dt && dt.status === 'active' && now.getTime() >= expiresAt(dt)) {
+  if (dt && dt.status === 'active' && !dt.pausedAt && now.getTime() >= expiresAt(dt)) {
     // Failsafe: nobody finished it. Treat it as over so people are not locked out forever, and warn in the Audit Logs.
     const r = await col.updateOne({ _id: dt._id, status: 'active' }, { $set: { status: 'completed', autoExpired: true, actualEndAt: now, updatedAt: now } })
     if (r.modifiedCount) await endScopedForDowntime(db, dt._id)
@@ -152,6 +155,7 @@ export function publicOut(dt) {
     id: String(dt._id), title: dt.title, message: dt.message, startAt: iso(dt.startAt), endAt: iso(dt.endAt),
     releaseNotes: dt.releaseNotes || [], audience: dt.audience, bannerNow: dt.reminders?.bannerNow !== false,
     status: dt.status, startedEarly: !!dt.startedEarly,
+    paused: isPaused(dt), pausedAt: iso(dt.pausedAt),
   }
 }
 export function adminOut(dt) {
@@ -160,6 +164,7 @@ export function adminOut(dt) {
     createdAt: iso(dt.createdAt), updatedAt: iso(dt.updatedAt), startedAt: iso(dt.startedAt), sessionsEnded: dt.sessionsEnded || 0,
     actualEndAt: iso(dt.actualEndAt), cancelledAt: iso(dt.cancelledAt),
     type: dt.type || 'app_update', bypassReadOnly: dt.bypassReadOnly === true, autoExpiresAt: iso(dt.endAt.getTime() + AUTO_EXPIRE_MS),
+    pauseReason: dt.pausedAt ? dt.pauseReason || '' : null, pausedTotalMs: dt.pausedTotalMs || 0, pauses: (dt.pauses || []).map((p) => ({ from: iso(p.from), to: iso(p.to), reason: p.reason || '' })),
   }
 }
 
@@ -184,6 +189,17 @@ export async function buildStatus(db, { fresh = false } = {}) {
 }
 
 // ── who gets told ────────────────────────────────────────────────────────────
+// Pause / resume always tell everyone who uses the clinic: Owners, therapists and patients (guardians count as patients).
+export const PAUSE_ROLES = ['Owner', 'Therapist', 'Patient', 'Guardian']
+export async function notifyRoles(db, roles, { title, body }) {
+  const people = await db.collection('users').find({ role: { $in: roles }, is_archived: { $ne: true }, email: { $type: 'string' } }, { projection: { email: 1, role: 1 } }).toArray()
+  const now = new Date()
+  const rows = people.map((u) => ({ recipient_email: String(u.email).toLowerCase(), type: 'system_downtime', title, body, link: null, read: false, created_at: now }))
+  for (let i = 0; i < rows.length; i += 1000) await db.collection('notifications').insertMany(rows.slice(i, i + 1000), { ordered: false }).catch((e) => console.error('downtime pause notifications failed:', e.message))
+  const by = (r) => people.filter((u) => (Array.isArray(r) ? r : [r]).includes(u.role)).length
+  return { total: people.length, owners: by('Owner'), therapists: by('Therapist'), patients: by(['Patient', 'Guardian']) }
+}
+
 export async function recipients(db, audience) {
   const roles = rolesFor(audience)
   if (!roles.length) return []

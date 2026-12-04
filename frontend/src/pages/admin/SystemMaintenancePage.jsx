@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
-  AlertTriangle, CalendarDays, Check, CheckCircle2, Clock, Info, Lock, Pencil, Play, Power, Search, ShieldCheck, UserPlus, Users, UserRound, Building2, Wrench, X,
+  AlertTriangle, Bell, CalendarDays, Check, CheckCircle2, Clock, Info, Lock, Pause, Pencil, Play, Power, Search, ShieldCheck, UserPlus, Users, UserRound, Building2, Wrench, X,
 } from 'lucide-react'
 import AdminPageShell from './AdminPageShell'
 import { adminMenuItems } from './adminSidebarConfig'
@@ -68,7 +68,9 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   const [form, setForm] = useState(defaultForm)
   const [fieldErrors, setFieldErrors] = useState({})
   const [editing, setEditing] = useState(false)
-  const [dialog, setDialog] = useState(null) // 'start' | 'cancel' | 'end'
+  const [dialog, setDialog] = useState(null) // 'start' | 'cancel' | 'end' | 'pause' | 'resume' | 'paused' | 'resumed'
+  const [pauseReason, setPauseReason] = useState('')
+  const [notified, setNotified] = useState(null) // { total, owners, therapists, patients } from the last pause / resume
   const [ack, setAck] = useState(false)
   const [notify, setNotify] = useState(true)
   const [bypassCount, setBypassCount] = useState(0)
@@ -91,6 +93,13 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   const startMs = dt ? Date.parse(dt.startAt) : 0
   const endMs = dt ? Date.parse(dt.endAt) : 0
   const phase = !dt ? 'none' : dt.status === 'active' && now >= startMs ? 'active' : 'scheduled'
+  const paused = phase === 'active' && !!dt?.paused
+
+  // Pause / resume: confirmation first, then a success dialog with how many people were notified.
+  const doPauseResume = async (kind) => {
+    const r = await run(() => sys(kind, { method: 'POST', id: dt.id, body: kind === 'pause' ? { reason: pauseReason.trim() } : {} }))
+    if (r) { setNotified(r.notified || null); setPauseReason(''); setDialog(kind === 'pause' ? 'paused' : 'resumed') }
+  }
 
   // Re-open the form in "edit" mode with the saved values.
   const startEdit = () => { setForm(formFrom(dt)); setFieldErrors({}); setEditing(true) }
@@ -139,9 +148,9 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   }
 
   const headerPill = (
-    <span className={`sm-pill ${phase === 'active' ? 'red' : phase === 'scheduled' ? 'amber' : 'green'}`}>
-      {phase === 'scheduled' ? <Clock size={13} aria-hidden="true" /> : <i aria-hidden="true" />}
-      {phase === 'active' ? 'Downtime active' : phase === 'scheduled' ? 'Downtime scheduled' : 'System online'}
+    <span className={`sm-pill ${paused ? 'amber' : phase === 'active' ? 'red' : phase === 'scheduled' ? 'amber' : 'green'}`}>
+      {paused ? <Pause size={13} aria-hidden="true" /> : phase === 'scheduled' ? <Clock size={13} aria-hidden="true" /> : <i aria-hidden="true" />}
+      {paused ? 'Downtime paused' : phase === 'active' ? 'Downtime active' : phase === 'scheduled' ? 'Downtime scheduled' : 'System online'}
     </span>
   )
 
@@ -323,9 +332,12 @@ export default function SystemMaintenancePage({ user, onLogout }) {
 
         {!loading && phase === 'active' && !editing && dt && (
           <>
-            <ActiveHero dt={dt} now={now} startMs={startMs} endMs={endMs} />
+            <ActiveHero dt={dt} now={now} startMs={startMs} endMs={endMs} paused={paused} />
             <div className="sm-actions">
               <button type="button" className="sm-btn primary" disabled={busy || !dt.checklist.deployed || !dt.checklist.adminChecked} title={!dt.checklist.deployed || !dt.checklist.adminChecked ? 'Tick the first two checks below first' : undefined} onClick={() => setDialog('end')}><Power size={15} aria-hidden="true" /> Bring system back online</button>
+              {paused
+                ? <button type="button" className="sm-btn red" disabled={busy} onClick={() => setDialog('resume')}><Play size={15} aria-hidden="true" /> Resume maintenance</button>
+                : <button type="button" className="sm-btn pause" disabled={busy} onClick={() => { setPauseReason(''); setDialog('pause') }}><Pause size={15} aria-hidden="true" /> Pause maintenance</button>}
               <button type="button" className="sm-btn amber" disabled={busy} onClick={() => run(() => sys('extend', { method: 'POST', id: dt.id, body: { minutes: 30 } }), 'Extended by 30 minutes.')}><Clock size={15} aria-hidden="true" /> Extend by 30 min</button>
               <button type="button" className="sm-btn amber" disabled={busy} onClick={() => run(() => sys('extend', { method: 'POST', id: dt.id, body: { minutes: 60 } }), 'Extended by 1 hour.')}><Clock size={15} aria-hidden="true" /> Extend by 1 hour</button>
             </div>
@@ -345,12 +357,16 @@ export default function SystemMaintenancePage({ user, onLogout }) {
                   <div className="sm-stats">
                     <div><ShieldCheck size={18} aria-hidden="true" /><b>{onlineNow.superAdmins ?? 1}</b><small>Super Admin signed in</small></div>
                     <div><Users size={18} aria-hidden="true" /><b>{bypassCount}</b><small>test account{bypassCount === 1 ? '' : 's'} let through{bypassMode === 'write' ? '' : ' (read-only)'}</small></div>
-                    <div><Lock size={18} aria-hidden="true" /><b>All</b><small>other accounts locked out</small></div>
+                    {paused
+                      ? <div><Play size={18} aria-hidden="true" /><b>All</b><small>accounts can sign in (paused)</small></div>
+                      : <div><Lock size={18} aria-hidden="true" /><b>All</b><small>other accounts locked out</small></div>}
                   </div>
                 </section>
                 <section className="sm-card">
                   <h3 className="sm-h-plain">What users see</h3>
-                  <div className="sm-see"><img src={PAO_SLEEPY} alt="" width="70" height="90" /><div><b>We are updating TherapyPro</b><small>Expected back {fmtDate(dt.endAt)}, {fmtTime(dt.endAt)}</small></div></div>
+                  {paused
+                    ? <div className="sm-see"><img src={PAO_WOW} alt="" width="70" height="90" /><div><b>TherapyPro works as usual</b><small>The update is paused. They got a notification and will get another when it continues.</small></div></div>
+                    : <div className="sm-see"><img src={PAO_SLEEPY} alt="" width="70" height="90" /><div><b>We are updating TherapyPro</b><small>Expected back {fmtDate(dt.endAt)}, {fmtTime(dt.endAt)}</small></div></div>}
                 </section>
               </div>
             </div>
@@ -376,6 +392,39 @@ export default function SystemMaintenancePage({ user, onLogout }) {
           <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setDialog(null)}>Keep downtime</button><button type="button" className="sm-btn amber strong" disabled={busy} onClick={async () => { const r = await run(() => sys('cancel', { method: 'POST', id: dt.id, body: { notifyUsers: notify } }), 'Downtime cancelled.'); if (r) setDialog(null) }}><X size={15} aria-hidden="true" /> Cancel downtime</button></div>
         </Dialog>
       )}
+      {dialog === 'pause' && dt && (
+        <Dialog icon={<Pause size={26} />} tone="amber" title="Pause the maintenance?" onClose={() => !busy && setDialog(null)}>
+          <p>The maintenance screen goes away and everyone can sign in and use TherapyPro again until you resume. The time it stays paused is added back to the planned end, and it will not end by itself while paused.</p>
+          <small className="sm-eyebrow"><Bell size={12} aria-hidden="true" /> WE WILL NOTIFY</small>
+          <div className="sm-stats three"><div><b>{accounts.owners ?? 0}</b><small>Owners</small></div><div><b>{accounts.therapists ?? 0}</b><small>Therapists</small></div><div><b>{accounts.patients ?? 0}</b><small>Patients</small></div></div>
+          <label className="sm-label" htmlFor="sm-pause-reason">MESSAGE TO USERS <span className="sm-muted">(optional)</span></label>
+          <textarea id="sm-pause-reason" className="sm-input" rows={2} maxLength={200} placeholder="e.g. We found an issue and will continue tonight at 10 PM." value={pauseReason} onChange={(e) => setPauseReason(e.target.value)} disabled={busy} />
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setDialog(null)} disabled={busy}>Keep maintenance on</button><button type="button" className="sm-btn amber strong" disabled={busy} onClick={() => doPauseResume('pause')}><Pause size={15} aria-hidden="true" /> {busy ? 'Pausing…' : 'Pause and notify users'}</button></div>
+        </Dialog>
+      )}
+      {dialog === 'paused' && (
+        <Dialog icon={<CheckCircle2 size={26} />} tone="green" title="Maintenance paused" onClose={() => setDialog(null)}>
+          <p>TherapyPro is available again. {notified ? <>We sent a notification to <b>{notified.total}</b> {notified.total === 1 ? 'user' : 'users'}.</> : 'Users were notified.'}</p>
+          {notified && <div className="sm-stats three"><div><b>{notified.owners}</b><small>Owners</small></div><div><b>{notified.therapists}</b><small>Therapists</small></div><div><b>{notified.patients}</b><small>Patients</small></div></div>}
+          <p className="sm-hint">When you are ready, choose <b>Resume maintenance</b>. Users are notified again and the maintenance screen comes back.</p>
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn primary" onClick={() => setDialog(null)}>Done</button></div>
+        </Dialog>
+      )}
+      {dialog === 'resume' && dt && (
+        <Dialog icon={<Play size={26} />} tone="red" title="Resume the maintenance?" onClose={() => !busy && setDialog(null)}>
+          <p>Everyone except Super Admins and test accounts sees the maintenance screen again right away. The planned end moves later by the time it was paused{dt.pausedAt ? ` (${durationText(Math.max(0, now - Date.parse(dt.pausedAt)))})` : ''}.</p>
+          <small className="sm-eyebrow"><Bell size={12} aria-hidden="true" /> WE WILL NOTIFY</small>
+          <div className="sm-stats three"><div><b>{accounts.owners ?? 0}</b><small>Owners</small></div><div><b>{accounts.therapists ?? 0}</b><small>Therapists</small></div><div><b>{accounts.patients ?? 0}</b><small>Patients</small></div></div>
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn" onClick={() => setDialog(null)} disabled={busy}>Stay paused</button><button type="button" className="sm-btn red" disabled={busy} onClick={() => doPauseResume('resume')}><Play size={15} aria-hidden="true" /> {busy ? 'Resuming…' : 'Resume and notify users'}</button></div>
+        </Dialog>
+      )}
+      {dialog === 'resumed' && dt && (
+        <Dialog icon={<CheckCircle2 size={26} />} tone="green" title="Maintenance resumed" onClose={() => setDialog(null)}>
+          <p>The maintenance screen is back on. New planned end: <b>{fmtDate(dt.endAt)}, {fmtTime(dt.endAt)}</b>. {notified ? <>We notified <b>{notified.total}</b> {notified.total === 1 ? 'user' : 'users'}.</> : ''}</p>
+          {notified && <div className="sm-stats three"><div><b>{notified.owners}</b><small>Owners</small></div><div><b>{notified.therapists}</b><small>Therapists</small></div><div><b>{notified.patients}</b><small>Patients</small></div></div>}
+          <div className="sm-dlg-actions"><button type="button" className="sm-btn primary" onClick={() => setDialog(null)}>Done</button></div>
+        </Dialog>
+      )}
       {dialog === 'end' && (
         <Dialog icon={<Power size={26} />} tone="green" title="Bring TherapyPro back online?" onClose={() => setDialog(null)}>
           <p>Owners, therapists and patients will be able to sign in again, and they will see the back-online screen with the release notes once.</p>
@@ -386,21 +435,30 @@ export default function SystemMaintenancePage({ user, onLogout }) {
   )
 }
 
-function ActiveHero({ dt, now, startMs, endMs }) {
-  const elapsed = Math.max(0, now - startMs), planned = endMs - startMs, left = endMs - now
+function ActiveHero({ dt, now, startMs, endMs, paused }) {
+  // While paused the clock stands still: elapsed / left are measured at the moment it was paused, and time spent in
+  // earlier pauses (already added to endAt on resume) is not counted as maintenance time.
+  const pausedAtMs = paused && dt.pausedAt ? Date.parse(dt.pausedAt) : null
+  const at = pausedAtMs ?? now
+  const before = dt.pausedTotalMs || 0
+  const elapsed = Math.max(0, at - startMs - before), planned = endMs - startMs - before, left = endMs - at
   const over = left < 0
   const pct = Math.min(100, Math.max(2, (elapsed / planned) * 100))
+  const tone = paused ? 'amber' : 'red'
   return (
-    <section className="sm-hero red">
-      <span className="sm-hero-icon red"><Power size={28} aria-hidden="true" /></span>
+    <section className={`sm-hero ${tone}`}>
+      <span className={`sm-hero-icon ${tone}`}>{paused ? <Pause size={28} aria-hidden="true" /> : <Power size={28} aria-hidden="true" />}</span>
       <div className="sm-hero-body">
-        <span className="sm-tag red"><Wrench size={12} aria-hidden="true" /> DOWNTIME IN PROGRESS</span>
+        <span className={`sm-tag ${tone}`}>{paused ? <Pause size={12} aria-hidden="true" /> : <Wrench size={12} aria-hidden="true" />} {paused ? 'MAINTENANCE PAUSED' : 'DOWNTIME IN PROGRESS'}</span>
         <h2>{dt.title}</h2>
-        <p>Everyone except Super Admins and test accounts sees the maintenance screen. Ends by itself 30 minutes after the planned end ({fmtTime(dt.autoExpiresAt)}) unless you extend it.</p>
+        {paused
+          ? <p>Everyone can use TherapyPro right now. Paused at {fmtTime(dt.pausedAt)}{dt.pauseReason ? ` · "${dt.pauseReason}"` : ''}. The clock is stopped and nothing ends by itself until you resume.</p>
+          : <p>Everyone except Super Admins and test accounts sees the maintenance screen. Ends by itself 30 minutes after the planned end ({fmtTime(dt.autoExpiresAt)}) unless you extend it.</p>}
       </div>
       <div className="sm-tiles">
+        {paused && <div><b>{durationText(Math.max(0, now - pausedAtMs))}</b><small>PAUSED FOR</small></div>}
         <div><b>{durationText(elapsed)}</b><small>ELAPSED</small></div>
-        <div><b>{durationText(planned)}</b><small>PLANNED</small></div>
+        {!paused && <div><b>{durationText(planned)}</b><small>PLANNED</small></div>}
         <div className={over ? 'over' : ''}><b>{over ? `${durationText(-left)} over` : durationText(left)}</b><small>{over ? 'PAST PLAN' : 'LEFT'}</small></div>
       </div>
       <div className="sm-progress"><div className="sm-track" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${pct}%` }} /></div><span>Started {fmtTime(dt.startAt)}</span><span>Planned end {fmtTime(dt.endAt)}</span></div>

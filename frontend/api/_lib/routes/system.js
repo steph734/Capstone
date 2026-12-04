@@ -12,7 +12,9 @@
 //   POST  start-now&id=    begin now (5-minute countdown first)
 //   POST  cancel&id=       { notifyUsers }
 //   POST  extend&id=       { minutes: 30 | 60 } moves endAt only
-//   POST  end&id=          "Bring system back online" { checklist }
+//   POST  end&id=          "Bring system back online" { checklist } (also while paused)
+//   POST  pause&id=        { reason? } maintenance in progress -> paused: everyone can use the app; Owners, therapists, patients notified
+//   POST  resume&id=       paused -> down again; endAt moves later by the paused time; the same people are notified
 //   PATCH checklist&id=    { checklist }
 //   GET   bypass-list      the maintenance test accounts, switched on and off, with slots used and the mode
 //   GET   bypass-search&q= accounts that could be added (verified, active, not archived, allowed role, not listed yet)
@@ -31,7 +33,7 @@ import { computePlan, validateSchedule, MAX_LENGTH_MS, GRACE_MS, MIN, MAX_BYPASS
 import {
   COL, ensureIndexes, getCurrent, invalidate, buildStatus, adminOut, oid, isDown,
   claimAndDispatch, dispatchNotice, runDue, audienceCounts, onlineCounts, recipients, endScopedForDowntime,
-  getBypassMode, invalidateBypassMode, BYPASS_MODES,
+  getBypassMode, invalidateBypassMode, BYPASS_MODES, isPaused, notifyRoles, PAUSE_ROLES,
 } from '../downtime.js'
 
 const CHECK_KEYS = ['deployed', 'adminChecked', 'therapistChecked', 'patientChecked', 'notesChecked']
@@ -253,6 +255,7 @@ export default async function handler(req, res) {
 
     if (action === 'cancel') {
       if (req.method !== 'POST') return bad(res, 405, 'Method not allowed')
+      if (isPaused(dt)) return bad(res, 409, 'The maintenance is paused. Resume it or bring the system back online instead.')
       if (!(dt.status === 'scheduled' || (dt.status === 'active' && !isDown(dt, now)))) return bad(res, 409, dt.status === 'active' ? 'The downtime has already started. Bring the system back online instead.' : 'This downtime is already finished.')
       const notify = req.body?.notifyUsers === true
       const plan = (dt.plan || []).map((p) => (p.status === 'pending' ? { ...p, status: 'skipped', skipReason: 'Cancelled' } : p))
@@ -279,6 +282,46 @@ export default async function handler(req, res) {
       return res.status(200).json({ downtime: adminOut(await col.findOne({ _id: dt._id })) })
     }
 
+    // Pause: the maintenance stops for now and everyone can use TherapyPro again; Owners, therapists and patients get a
+    // notification. Resume: the maintenance continues, the planned end moves later by the time spent paused, and they
+    // are told again. While paused the auto-expiry clock does not run.
+    if (action === 'pause') {
+      if (req.method !== 'POST') return bad(res, 405, 'Method not allowed')
+      if (isPaused(dt)) return bad(res, 409, 'The maintenance is already paused.')
+      if (!isDown(dt, now)) return bad(res, 409, 'Only maintenance that is in progress can be paused.')
+      const reason = String(req.body?.reason || '').trim().slice(0, 200)
+      const r = await col.updateOne({ _id: dt._id, status: 'active', pausedAt: { $in: [null] } }, { $set: { pausedAt: now, pausedBy: ctx.user._id, pauseReason: reason, updatedAt: now } })
+      if (!r.modifiedCount) return bad(res, 409, 'The maintenance is already paused.')
+      invalidate()
+      const notified = await notifyRoles(db, PAUSE_ROLES, {
+        title: 'TherapyPro is available again',
+        body: `The update "${dt.title}" is paused, so you can sign in and use TherapyPro now.${reason ? ` ${reason}` : ''} We will let you know before it continues.`,
+      })
+      await record(ctx, 'downtime_paused', `Paused system downtime "${dt.title}"${reason ? ` (${reason})` : ''}; notified ${notified.total} users.`, { id: String(dt._id), reason, notified })
+      return res.status(200).json({ downtime: adminOut(await col.findOne({ _id: dt._id })), notified })
+    }
+
+    if (action === 'resume') {
+      if (req.method !== 'POST') return bad(res, 405, 'Method not allowed')
+      if (!isPaused(dt)) return bad(res, 409, 'The maintenance is not paused.')
+      const pausedMs = Math.max(0, now.getTime() - dt.pausedAt.getTime())
+      const endAt = new Date(dt.endAt.getTime() + pausedMs) // paused time does not use up the maintenance window
+      const r = await col.updateOne(
+        { _id: dt._id, status: 'active', pausedAt: dt.pausedAt },
+        { $set: { pausedAt: null, pausedBy: null, pauseReason: null, endAt, pausedTotalMs: (dt.pausedTotalMs || 0) + pausedMs, updatedAt: now }, $push: { pauses: { from: dt.pausedAt, to: now, reason: dt.pauseReason || '', by: dt.pausedBy || null } } },
+      )
+      if (!r.modifiedCount) return bad(res, 409, 'The maintenance is not paused.')
+      invalidate()
+      const after = await col.findOne({ _id: dt._id })
+      const fmt = (d) => new Date(d).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })
+      const notified = await notifyRoles(db, PAUSE_ROLES, {
+        title: 'TherapyPro update is continuing',
+        body: `The update "${dt.title}" has resumed. TherapyPro is unavailable until about ${fmt(endAt)} (Philippine Time). Your data is safe.`,
+      })
+      await record(ctx, 'downtime_resumed', `Resumed system downtime "${dt.title}" after ${Math.round(pausedMs / 60000)} min paused; planned end moved to ${endAt.toISOString()}; notified ${notified.total} users.`, { id: String(dt._id), before: { endAt: dt.endAt }, after: { endAt }, pausedMs, notified })
+      return res.status(200).json({ downtime: adminOut(after), notified })
+    }
+
     if (action === 'checklist') {
       if (req.method !== 'PATCH' && req.method !== 'POST') return bad(res, 405, 'Method not allowed')
       if (dt.status !== 'active') return bad(res, 409, 'The checklist is only used while the downtime is active.')
@@ -291,7 +334,7 @@ export default async function handler(req, res) {
     if (action === 'end') {
       if (req.method !== 'POST') return bad(res, 405, 'Method not allowed')
       if (dt.status !== 'active') return bad(res, 409, 'There is no downtime in progress.')
-      if (!isDown(dt, now)) return bad(res, 409, 'The downtime has not started yet. Cancel it instead.')
+      if (!isDown(dt, now) && !isPaused(dt)) return bad(res, 409, 'The downtime has not started yet. Cancel it instead.')
       const checklist = { ...(dt.checklist || {}) }
       for (const k of CHECK_KEYS) if (typeof req.body?.checklist?.[k] === 'boolean') checklist[k] = req.body.checklist[k]
       if (!checklist.deployed || !checklist.adminChecked) return bad(res, 422, 'Tick "Update deployed" and "Super Admin login checked" first.', { fields: { checklist: 'Tick the first two checks first.' } })

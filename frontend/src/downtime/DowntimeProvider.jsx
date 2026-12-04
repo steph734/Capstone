@@ -136,7 +136,8 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
   const dt = status?.downtime || null
   const startMs = dt ? Date.parse(dt.startAt) : 0
   const lead = dt ? startMs - now : 0
-  const down = !!dt && status.state === 'active' && now >= startMs
+  // A paused maintenance (Super Admin "Pause") is not down: the app is usable until it resumes.
+  const down = !!dt && status.state === 'active' && !dt.paused && now >= startMs
   const mine = tracked && !!dt && isAffected(role, dt.audience) // who was NOTIFIED (banner, notices, countdown)
   const pending = mine && (status.state === 'scheduled' || status.state === 'active') && lead > 0
 
@@ -161,7 +162,7 @@ export default function DowntimeProvider({ isAuthenticated, role, onLogout, chil
 
   // The maintenance screen goes away (and "back online" can appear) once the server says the system is open again.
   useEffect(() => {
-    if (blocked && status && status.fetchedAt > blockedAt.current && !(status.state === 'active' && now >= Date.parse(status.downtime?.startAt))) { setBlocked(false); setBlockInfo(null) }
+    if (blocked && status && status.fetchedAt > blockedAt.current && !(status.state === 'active' && !status.downtime?.paused && now >= Date.parse(status.downtime?.startAt))) { setBlocked(false); setBlockInfo(null) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status])
 

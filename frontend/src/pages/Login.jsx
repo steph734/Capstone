@@ -212,7 +212,7 @@ export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClic
         </form>
         )}
 
-        {!twoFactorEmail && onSocialSignedIn && <SocialButtons label="or login with" text="continue_with" onSignedIn={onSocialSignedIn} disabled={isSubmitting} />}
+        {!twoFactorEmail && onSocialSignedIn && <SocialButtons label="or continue with" onSignedIn={onSocialSignedIn} disabled={isSubmitting} />}
 
         <p className="signup-text">
           Don&apos;t have an account?{' '}

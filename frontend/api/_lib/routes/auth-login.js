@@ -6,6 +6,7 @@ import { User } from '../models/user.js'
 import { AuditLog } from '../models/auditLog.js'
 import { EmailOtp } from '../models/emailOtp.js'
 import { createSession } from '../session.js'
+import { recordFirstSignIn } from '../staffOnboarding.js'
 import { tooManyRequests } from '../rateLimit.js'
 import { OTP_TTL_MS, OTP_RESEND_COOLDOWN_MS, generateCode, hashCode, sendOtpEmail } from '../otp.js'
 
@@ -133,6 +134,16 @@ export default async function handler(req, res) {
       })
     }
 
+    // A new hire signing in with the temporary password from the Add New Staff email (api/_lib/staffOnboarding.js).
+    // It only works for 48 hours. Having it proves they own the address, so no verification code is needed.
+    const rawUser = user.toObject()
+    const tempLogin = rawUser.must_change_password === true && !!rawUser.temp_password_expires_at
+    if (tempLogin && new Date(rawUser.temp_password_expires_at) <= now) {
+      await user.save()
+      return res.status(403).json({ error: 'Your temporary password has expired. Ask the clinic owner to resend your login.', code: 'TEMP_PASSWORD_EXPIRED' })
+    }
+    if (tempLogin && !user.is_verified) user.is_verified = true
+
     // Credentials are right, but the email was never confirmed — issue a fresh
     // code and send them to the verification screen instead of logging in.
     if (!user.is_verified) {
@@ -178,6 +189,7 @@ export default async function handler(req, res) {
     await onLoginSuccess(await getDb(), req, { ip: clientIp, email: identifier, user: user.toObject() })
     const token = await createSession(user, req, { mfa: false })
     await logMaintenanceSignIn(await getDb(), user, clientIp)
+    if (tempLogin) await recordFirstSignIn(await getDb(), rawUser, clientIp, 'temporary password')
     // A new hire still in setup (Add New Staff, step 3) only gets the setup modal; the browser reads this flag.
     const raw = user.toObject()
     const onboarding = raw.status === 'Invited' || raw.must_change_password === true

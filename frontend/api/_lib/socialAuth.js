@@ -52,8 +52,69 @@ export async function verifyGoogle(credential) {
   return { provider: 'google', id: String(p.sub), email: String(p.email).trim().toLowerCase(), emailVerified: true, name: String(p.name || '').trim(), picture: p.picture || null }
 }
 
+async function getJson(url, headers = {}) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 8000)
+  try {
+    const r = await fetch(url, { headers, signal: ctrl.signal })
+    return { ok: r.ok, data: await r.json().catch(() => ({})) }
+  } finally { clearTimeout(timer) }
+}
+
+// The Google logo button uses Google's token popup (initTokenClient), which returns an access token instead of an ID
+// token. The token must have been issued to OUR client id (aud / azp), otherwise any app's Google token would work.
+export async function verifyGoogleAccessToken(accessToken) {
+  const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim()
+  if (!clientId) throw new SocialError(500, 'Google sign in is not set up on the server.')
+  const failed = new SocialError(401, 'Google sign in failed. Please try again.')
+  if (typeof accessToken !== 'string' || !accessToken || accessToken.length > 4096) throw failed
+  let info, user
+  try {
+    info = await getJson(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`)
+    if (!info.ok) throw failed
+    user = await getJson('https://openidconnect.googleapis.com/v1/userinfo', { Authorization: `Bearer ${accessToken}` })
+    if (!user.ok) throw failed
+  } catch {
+    throw failed
+  }
+  const t = info.data
+  const u = user.data
+  if ((t.aud !== clientId && t.azp !== clientId) || !(Number(t.exp) * 1000 > Date.now()) || !t.sub || String(u.sub) !== String(t.sub)) throw failed
+  const verified = u.email_verified === true || u.email_verified === 'true'
+  if (!u.email || !verified) throw new SocialError(401, 'Your Google account email is not verified. Verify it with Google and try again.')
+  return { provider: 'google', id: String(t.sub), email: String(u.email).trim().toLowerCase(), emailVerified: true, name: String(u.name || '').trim(), picture: u.picture || null }
+}
+
+// Facebook: the access token from FB.login must be valid and issued to OUR app (debug_token with the app token).
+// Facebook emails are treated as unverified for linking: an existing account is never offered a password link.
+export async function verifyFacebook(accessToken) {
+  const appId = String(process.env.FACEBOOK_APP_ID || '').trim()
+  const secret = String(process.env.FACEBOOK_APP_SECRET || '').trim()
+  if (!appId || !secret) throw new SocialError(500, 'Facebook sign in is not set up on the server.')
+  const failed = new SocialError(401, 'Facebook sign in failed. Please try again.')
+  if (typeof accessToken !== 'string' || !accessToken || accessToken.length > 4096) throw failed
+  let dbg, me
+  try {
+    dbg = await getJson(`https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(`${appId}|${secret}`)}`)
+    const d = dbg.data?.data
+    if (!dbg.ok || d?.is_valid !== true || String(d.app_id) !== appId || !d.user_id) throw failed
+    me = await getJson(`https://graph.facebook.com/me?fields=id,name,email,picture&access_token=${encodeURIComponent(accessToken)}`)
+    if (!me.ok || String(me.data.id) !== String(d.user_id)) throw failed
+  } catch {
+    throw failed
+  }
+  const m = me.data
+  return { provider: 'facebook', id: String(m.id), email: m.email ? String(m.email).trim().toLowerCase() : null, emailVerified: false, name: String(m.name || '').trim(), picture: m.picture?.data?.url || null }
+}
+
 export async function verifyProvider(provider, body) {
-  if (provider === 'google') return verifyGoogle(body?.credential)
+  if (provider === 'google') return body?.accessToken ? verifyGoogleAccessToken(body.accessToken) : verifyGoogle(body?.credential)
+  if (provider === 'facebook') {
+    const p = await verifyFacebook(body?.accessToken)
+    // Until the "confirm your email" step exists, a Facebook account without an email cannot sign up.
+    if (!p.email) throw new SocialError(400, 'Your Facebook account does not share an email address. Sign up with your email instead, or use Google.', { needsEmail: true })
+    return p
+  }
   throw new SocialError(400, 'This sign in method is not available.')
 }
 

@@ -1,14 +1,14 @@
 .sb {
   width: 100%;
-  margin-top: 18px;
+  margin-top: 20px;
 }
 
 .sb-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   color: #6b7c75;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
   font-weight: 500;
   margin-bottom: 14px;
 }
@@ -17,27 +17,64 @@
   content: '';
   flex: 1;
   height: 1px;
-  background: #cfdad5;
+  background: #d5e2dc;
 }
 
 .sb-row {
   display: flex;
-  gap: 12px;
   justify-content: center;
-}
-.sb-row > * {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.sb-row--busy {
-  opacity: 0.6;
-  pointer-events: none;
+  align-items: center;
+  gap: 28px;
 }
 
-.sb-google {
+/* Just the logo: no box, border, background, shadow or text. 34px logo in a 44px tap area. */
+.sb .sb-logo {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
   min-height: 44px;
-  display: flex;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.sb .sb-logo svg {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+.sb .sb-logo:hover,
+.sb .sb-logo:focus-visible {
+  background: rgba(35, 75, 63, 0.08);
+}
+.sb .sb-logo:focus-visible {
+  outline: 2px solid #234b3f;
+  outline-offset: 2px;
+}
+.sb .sb-logo[aria-disabled='true'] {
+  cursor: default;
+}
+.sb .sb-logo--off {
+  opacity: 0.4;
+}
+.sb .sb-logo--off:hover {
+  background: transparent;
+}
+.sb .sb-logo--busy {
+  animation: sb-pulse 1s ease-in-out infinite;
+}
+@keyframes sb-pulse {
+  50% { opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb .sb-logo--busy { animation: none; opacity: 0.6; }
 }
 
 .sb-note {

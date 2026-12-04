@@ -275,3 +275,32 @@
   flex: none;
   margin-top: 2px;
 }
+
+.signup-strength {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+.signup-strength span {
+  height: 5px;
+  border-radius: 999px;
+  background: #d5e2dc;
+}
+.signup-strength span.on {
+  background: #234b3f;
+}
+.signup-terms {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #6b7c75;
+}
+.signup-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

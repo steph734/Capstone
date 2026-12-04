@@ -178,15 +178,15 @@ export default function StaffDocumentsStep({ staffId, view, onView, firstName, d
             <div className="sds-send-card">
               <span className="sds-send-icon"><Icon name="mail" size={22} /></span>
               <h5>Send login to employee</h5>
-              <p>We email a secure sign-in link. A new password is set on first login.</p>
+              <p>We email their login email and a temporary password. They set a new password on first login.</p>
               <label className="sds-eyebrow" htmlFor="sds-email">Send to</label>
               <div className="sds-email">
                 <Icon name="mail" size={16} />
                 <input id="sds-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!!busy} />
               </div>
               <ul className="sds-checks">
-                <li><Icon name="check" size={15} />One-time sign-in link, expires in 48 hours</li>
-                <li><Icon name="check" size={15} />Temporary password is never shown to you</li>
+                <li><Icon name="check" size={15} />Temporary password and sign-in link expire in 48 hours</li>
+                <li><Icon name="check" size={15} />The temporary password is never shown to you</li>
                 <li><Icon name="check" size={15} />Role: {role || 'Therapist'}{branch ? ` · Branch: ${branch}` : ''}</li>
               </ul>
               <button type="button" className="sds-btn-primary" onClick={askSend} disabled={!!busy}>
@@ -284,13 +284,14 @@ function ConfirmSendDialog({ resend, name, email, role, branch, onCancel, onConf
         <span className="sds-dialog-badge"><Icon name="mail" size={26} /></span>
         <h5 id="sds-confirm-title">{resend ? 'Resend the sign-in link?' : 'Send login and request documents?'}</h5>
         <p>{resend
-          ? `${name} gets a new one-time link. The link sent earlier stops working right away.`
-          : `${name} gets an email with a one-time sign-in link, then sets a password and uploads 4 documents.`}</p>
+          ? `${name} gets a new email. If no password has been chosen yet, it has a new temporary password. The earlier link and temporary password stop working right away.`
+          : `${name} gets an email with their login email and a temporary password, then sets a new password and uploads 4 documents.`}</p>
         <div className="sds-summary">
           <div><span>Send to</span><strong>{email}</strong></div>
           <div><span>Role</span><strong>{role || 'Therapist'}</strong></div>
           {branch && <div><span>Branch</span><strong>{branch}</strong></div>}
-          <div><span>Link expires</span><strong>48 hours after sending</strong></div>
+          <div><span>Includes</span><strong>Temporary password (not shown to you)</strong></div>
+          <div><span>Expires</span><strong>48 hours after sending</strong></div>
         </div>
         {!resend && <p className="sds-small">Check the email address: it is the account's sign-in email. It can only be changed before they sign in.</p>}
         {error && <p className="sds-error" role="alert">{error}</p>}
@@ -312,9 +313,9 @@ function SentDialog({ email, expiresAt, resent, name, onClose }) {
       <div className="sds-dialog sds-dialog-center" role="dialog" aria-modal="true" aria-labelledby="sds-sent-title" onClick={(e) => e.stopPropagation()}>
         <span className="sds-dialog-badge sds-dialog-badge-ok"><Icon name="check" size={28} /></span>
         <h5 id="sds-sent-title">{resent ? 'New link sent' : 'Login sent'}</h5>
-        <p>We emailed a one-time sign-in link to <strong>{email}</strong>.{expiresAt ? ` It expires ${dayTime(expiresAt)}.` : ''}{resent ? ' The older link no longer works.' : ''}</p>
+        <p>We emailed the login details to <strong>{email}</strong>.{expiresAt ? ` They expire ${dayTime(expiresAt)}.` : ''}{resent ? ' The earlier link and temporary password no longer work.' : ''}</p>
         <ul className="sds-checks sds-checks-left">
-          <li><Icon name="check" size={15} />{name.charAt(0).toUpperCase() + name.slice(1)} sets a new password on first sign-in</li>
+          <li><Icon name="check" size={15} />{name.charAt(0).toUpperCase() + name.slice(1)} signs in with the temporary password, then sets a new one</li>
           <li><Icon name="check" size={15} />Then uploads PTR, PRC license, diploma and valid ID</li>
           <li><Icon name="check" size={15} />You get a notification and an email when all 4 arrive</li>
         </ul>

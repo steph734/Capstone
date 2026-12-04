@@ -321,6 +321,9 @@ function App() {
         } else if (res.status === 503 && data.code === 'SYSTEM_DOWNTIME') {
           // The system is down for an update and this role may not sign in: Login shows the maintenance screen, not an error.
           return { success: false, maintenance: true, message: data.error }
+        } else if (res.status === 403 && data.code === 'TEMP_PASSWORD_EXPIRED') {
+          // A new hire's emailed temporary password is only valid for 48 hours.
+          return { success: false, message: data.error }
         } else if (res.status === 403 && data.requiresVerification) {
           // Right password, but the email was never confirmed. The backend just
           // re-sent a code — route the user to the verification screen.

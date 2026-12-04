@@ -24,6 +24,7 @@ import { blockingFor, downtimeBody } from '../downtime.js'
 import {
   DOC_TYPES, DOC_LABELS, STATUS, toId, httpError, hashToken, validateUpload, saveDocument, streamFile, signFileUrl, readFileToken,
   ensureIndexes, auditStaff, fullName, assertCanManage, ownersFor, notify, issueInvite, docsFor, allUploaded, appBase,
+  issueTempPassword, recordFirstSignIn,
 } from '../staffOnboarding.js'
 import { sendStaffInviteEmail, sendReuploadRequestEmail, sendDocumentsReceivedEmail, sendNewLinkRequestedEmail, sendAccountReadyEmail } from '../staffOnboardingEmails.js'
 
@@ -129,8 +130,12 @@ export const ownerInvite = route(async (req, res, db) => {
   const setStatus = employee.first_signed_in_at ? {} : { onboarding_status: STATUS.INVITED, documents_status: 'pending' }
   await db.collection('employees').updateOne({ _id: employee._id }, { $set: { ...setStatus, invite_sent_at: invite.created_at, updated_at: new Date() } })
 
+  // Until the hire has chosen a password, every send / resend carries a NEW temporary password (the previous one stops
+  // working). It is only placed in the email; the Owner, the API response and the logs never see it.
+  const tempPassword = user.must_change_password ? await issueTempPassword(db, user._id) : null
+
   try {
-    await sendStaffInviteEmail({ email, name, link: `${appBase(req)}/staff-invite?token=${encodeURIComponent(token)}`, expiresAt: invite.expires_at, ownerName: ctx.user.full_name, branchName, role: employee.specialty || employee.position })
+    await sendStaffInviteEmail({ email, name, tempPassword, loginUrl: `${appBase(req)}/login`, link: `${appBase(req)}/staff-invite?token=${encodeURIComponent(token)}`, expiresAt: invite.expires_at, ownerName: ctx.user.full_name, branchName, role: employee.specialty || employee.position })
   } catch (err) {
     // The new link is already the only valid one; say so instead of pretending it was delivered.
     console.error('staff invite email failed:', err.message)
@@ -138,7 +143,7 @@ export const ownerInvite = route(async (req, res, db) => {
     throw httpError(502, 'We could not send the email. Check the address and try Resend login.')
   }
   const resent = earlier > 0
-  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: resent ? 'staff_invite_resent' : 'staff_invite_sent', staffId: employee._id, description: `${resent ? 'Resent' : 'Sent'} a one-time sign-in link to ${name} (${email}); older links invalidated.` })
+  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: resent ? 'staff_invite_resent' : 'staff_invite_sent', staffId: employee._id, description: `${resent ? 'Resent' : 'Sent'} login details to ${name} (${email}): one-time sign-in link${tempPassword ? ' and a new temporary password (not shown)' : ''}; older links${tempPassword ? ' and passwords' : ''} invalidated.` })
   return res.json({ ok: true, resent, ...(await ownerView(db, await db.collection('employees').findOne({ _id: employee._id }))) })
 })
 
@@ -260,12 +265,8 @@ export const inviteAccept = route(async (req, res, db) => {
 
   const user = await db.collection('users').findOne({ _id: invite.user_id })
   if (!user || user.is_archived) return res.status(403).json({ error: 'This account is no longer available. Contact the clinic owner.', code: 'ACCOUNT_BLOCKED' })
-  const employee = await db.collection('employees').findOne({ _id: invite.staff_id })
   await db.collection('users').updateOne({ _id: user._id }, { $set: { is_verified: true, last_login: now, failed_login_attempts: user.failed_login_attempts ?? 0, updated_at: now } })
-  if (employee && !employee.first_signed_in_at) {
-    await db.collection('employees').updateOne({ _id: employee._id }, { $set: { first_signed_in_at: now, ...(employee.onboarding_status === STATUS.INVITED ? { onboarding_status: STATUS.UPLOADING } : {}) } })
-  }
-  await auditStaff(db, { user, ip: getClientIp(req), action: 'staff_first_sign_in', staffId: invite.staff_id, description: `${user.full_name} signed in with their one-time link.` })
+  await recordFirstSignIn(db, user, getClientIp(req), 'one-time link')
 
   const token = await createSession(user, req, { mfa: false })
   return res.json({
@@ -333,8 +334,9 @@ export const meOnboardingPassword = route(async (req, res, db) => {
   const password = String(req.body?.password || '')
   // The browser sends a SHA-256 hex digest (see utils/hash.js); length and character rules are checked there.
   if (!/^[a-f0-9]{64}$/i.test(password)) throw httpError(400, 'Please choose a valid password.')
+  if (ctx.user.password && await bcrypt.compare(password, ctx.user.password)) throw httpError(400, 'Choose a password different from the temporary one in your email.')
   const now = new Date()
-  await db.collection('users').updateOne({ _id: ctx.user._id }, { $set: { password: await bcrypt.hash(password, 10), must_change_password: false, password_change_at: now, updated_at: now } })
+  await db.collection('users').updateOne({ _id: ctx.user._id }, { $set: { password: await bcrypt.hash(password, 10), must_change_password: false, password_change_at: now, updated_at: now }, $unset: { temp_password_expires_at: '' } })
   await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_password_set', staffId: employee?._id, description: `${ctx.user.full_name} set a new password on first sign-in.` })
   return res.json({ ok: true })
 })

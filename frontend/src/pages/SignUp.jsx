@@ -56,6 +56,10 @@ function BadgeIcon() {
 // Self sign up creates Patient accounts only; staff join by invitation (the server enforces this too).
 const ROLES = ['Patient']
 
+// 0-4 filled bars: 8+ characters, upper and lower case, a number, a symbol. A hint only; the server's rule is 8+.
+const passwordStrength = (pw) => (pw ? [pw.length >= 8, /[a-z]/.test(pw) && /[A-Z]/.test(pw), /\d/.test(pw), /[^A-Za-z0-9]/.test(pw)].filter(Boolean).length : 0)
+const STRENGTH_LABEL = ['none', 'weak', 'fair', 'good', 'strong']
+
 export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) {
   const navigate = useNavigate()
   const [showPassword, setShowPassword] = useState(false)
@@ -66,6 +70,7 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const strength = passwordStrength(password)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -224,6 +229,10 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
                 </svg>
               </button>
             </div>
+            <div className="signup-strength" aria-hidden="true">
+              {[1, 2, 3, 4].map((n) => <span key={n} className={n <= strength ? 'on' : ''} />)}
+            </div>
+            {password && <span className="signup-sr-only" aria-live="polite">Password strength: {STRENGTH_LABEL[strength]}</span>}
           </div>
 
           {error && <p className="signup-error" role="alert">{error}</p>}
@@ -231,9 +240,10 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
           <button type="submit" className="signup-btn" disabled={submitting}>
             {submitting ? 'Creating account…' : 'Sign up'}
           </button>
+          <p className="signup-terms">By creating an account you agree to the Terms and Privacy Policy.</p>
         </form>
 
-        {onSocialSignedIn && <SocialButtons label="or sign up with" text="signup_with" onSignedIn={onSocialSignedIn} disabled={submitting} />}
+        {onSocialSignedIn && <SocialButtons label="or sign up with" onSignedIn={onSocialSignedIn} disabled={submitting} />}
 
         <p className="login-text">
           Already have an account?{' '}

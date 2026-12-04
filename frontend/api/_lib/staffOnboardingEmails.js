@@ -19,23 +19,41 @@ ${inner}
 const button = (href, label) => `<p style="margin:22px 0;text-align:center;"><a href="${esc(href)}" style="display:inline-block;background:#1d4a3c;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:13px 26px;border-radius:10px;">${esc(label)}</a></p>`
 const p = (html) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;">${html}</p>`
 
-// To the new hire: one-time sign-in link (48 h). No password.
-export function sendStaffInviteEmail({ email, name, link, expiresAt, ownerName, branchName, role }) {
-  const first = String(name || '').split(' ')[0]
+// To the new hire: their login email + a temporary password (48 h, must be changed on first sign-in), and a one-time
+// sign-in link as a shortcut. `tempPassword` is null when they already chose their own password (link only).
+export function sendStaffInviteEmail({ email, name, tempPassword, loginUrl, link, expiresAt, ownerName, branchName, role }) {
+  const greet = name ? `Hi ${esc(name)},` : 'Hi,'
   const from = [ownerName, branchName].filter(Boolean).join(' at ')
-  const html = shell(`Welcome to ${BRAND}`, [
-    p(`Hi ${esc(first) || 'there'},`),
-    p(`${from ? esc(from) : 'Your clinic'} added you as <strong>${esc(role || 'a team member')}</strong>. To finish, sign in, choose your own password and upload 4 documents: your PTR, PRC license, diploma or certificate, and a valid ID.`),
-    button(link, 'Sign in and upload documents'),
-    p(`<span style="color:#5d7a6e;font-size:13px;">This link works once and expires on ${esc(when(expiresAt))}. If it has expired, open it anyway and ask for a new one.</span>`),
-  ].join(''))
+  const exp = esc(when(expiresAt))
+  const creds = `<table role="presentation" style="width:100%;border-collapse:separate;border-spacing:0;margin:0 0 22px;background:#102820;border:1px solid #1f3b2e;border-radius:12px;">
+<tr><td style="padding:14px 16px 0;font-size:11px;color:#8fa89c;">Login email</td></tr>
+<tr><td style="padding:2px 16px 12px;font-size:15px;font-weight:700;color:#5fd8a0;">${esc(email)}</td></tr>
+${tempPassword ? `<tr><td style="padding:0 16px;font-size:11px;color:#8fa89c;border-top:1px solid #1f3b2e;padding-top:12px;">Temporary password</td></tr>
+<tr><td style="padding:2px 16px 14px;font-size:17px;font-weight:700;letter-spacing:.5px;color:#f2faf6;font-family:Consolas,Menlo,monospace;">${esc(tempPassword)}</td></tr>` : ''}
+</table>`
+  const html = `<!doctype html>
+<html><body style="margin:0;background:#05100b;font-family:Arial,Helvetica,sans-serif;color:#e7f3ee;">
+<div style="max-width:480px;margin:0 auto;padding:32px 16px;">
+<div style="background:#0d1a14;border:1px solid #1c2e26;border-radius:16px;padding:28px;">
+<h1 style="margin:0 0 4px;font-size:20px;color:#3ddc84;">Welcome to ${BRAND}</h1>
+<p style="margin:0 0 18px;color:#c9d8d1;font-size:13px;">${greet}</p>
+<p style="margin:0 0 20px;font-size:14px;font-weight:700;color:#f2faf6;line-height:1.5;">${from ? esc(from) : 'Your clinic'} added you as ${esc(role || 'a team member')}. ${tempPassword ? "Here's your temporary login:" : 'Sign in with your email and the password you chose:'}</p>
+${creds}
+<p style="margin:0 0 22px;text-align:center;"><a href="${esc(link)}" style="display:inline-block;background:#22c55e;color:#062412;text-decoration:none;font-weight:700;font-size:14px;padding:12px 24px;border-radius:10px;">Sign in and upload documents</a></p>
+<p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#c9d8d1;">After signing in you will set a new password, then upload 4 documents: your PTR, PRC license, diploma or certificate, and a valid ID.</p>
+<p style="margin:0;font-size:12px;line-height:1.6;color:#8fa89c;">${tempPassword ? `The temporary password and the button above stop working on ${exp}. You can also sign in at <a href="${esc(loginUrl)}" style="color:#5fd8a0;">${esc(loginUrl)}</a>.` : `The button above works once and expires on ${exp}.`} If you weren't expecting this email, contact your clinic owner.</p>
+</div></div></body></html>`
   const plain = [
-    `Hi ${first || 'there'},`, '',
-    `${from || 'Your clinic'} added you as ${role || 'a team member'}. Sign in, choose your own password and upload your PTR, PRC license, diploma or certificate, and a valid ID.`, '',
-    `Sign in: ${link}`, '',
-    `This link works once and expires on ${when(expiresAt)}.`,
-  ].join('\n')
-  return sendEmail({ to: email, toName: name || undefined, subject: `Set up your ${BRAND} account`, html, plain })
+    name ? `Hi ${name},` : 'Hi,', '',
+    `${from || 'Your clinic'} added you as ${role || 'a team member'}.`, '',
+    `Login email: ${email}`,
+    tempPassword ? `Temporary password: ${tempPassword}` : null, '',
+    `Sign in: ${loginUrl}`,
+    `Or use this one-time link: ${link}`, '',
+    'After signing in you will set a new password, then upload your PTR, PRC license, diploma or certificate, and a valid ID.',
+    `${tempPassword ? 'The temporary password and the link stop' : 'The link stops'} working on ${when(expiresAt)}.`,
+  ].filter((l) => l !== null).join('\n')
+  return sendEmail({ to: email, toName: name || undefined, subject: `Your ${BRAND} login — set up your account`, html, plain })
 }
 
 // To the hire: the Owner wants a new copy of one document.

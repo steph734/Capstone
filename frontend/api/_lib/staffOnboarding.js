@@ -13,6 +13,7 @@
 //   staff_documents { _id, staff_id, type, file_key, file_name, size, mime, uploaded_by, uploaded_at, status, replace_reason }
 // The file bytes live in the private GridFS bucket `staff_documents` (staff_documents.files / .chunks), never public.
 import crypto from 'node:crypto'
+import bcrypt from 'bcryptjs'
 import mongoose from 'mongoose'
 import { ObjectId } from 'mongodb'
 import { signToken, verifyToken } from './session.js'
@@ -151,6 +152,28 @@ export async function issueInvite(db, { employee, userId, email, createdBy }) {
   const row = { staff_id: employee._id, user_id: userId, email, token_hash: hashToken(token), expires_at: new Date(now.getTime() + INVITE_TTL_MS), used_at: null, revoked_at: null, created_by: createdBy, created_at: now }
   const { insertedId } = await db.collection('staff_invites').insertOne(row)
   return { token, invite: { ...row, _id: insertedId } }
+}
+
+// A fresh temporary password for a hire who has not chosen their own yet. Only its hash is stored (bcrypt over the
+// SHA-256 the browser sends at login, like every password here). It expires with the sign-in link (48 h), replaces any
+// earlier temporary password, and must be changed on first sign-in. The plain value goes into the email only: it is
+// never stored, logged or returned by the API.
+export async function issueTempPassword(db, userId) {
+  const plain = crypto.randomBytes(9).toString('base64url') // 12 characters
+  const digest = crypto.createHash('sha256').update(plain).digest('hex')
+  const now = new Date()
+  await db.collection('users').updateOne({ _id: userId }, {
+    $set: { password: await bcrypt.hash(digest, 10), must_change_password: true, temp_password_expires_at: new Date(now.getTime() + INVITE_TTL_MS), password_change_at: null, updated_at: now },
+  })
+  return plain
+}
+
+// First sign-in of a new hire, through the one-time link or the emailed temporary password.
+export async function recordFirstSignIn(db, user, ip, how) {
+  const employee = await db.collection('employees').findOne({ user_id: user._id })
+  if (!employee || employee.first_signed_in_at) return
+  await db.collection('employees').updateOne({ _id: employee._id }, { $set: { first_signed_in_at: new Date(), ...(employee.onboarding_status === STATUS.INVITED ? { onboarding_status: STATUS.UPLOADING } : {}) } })
+  await auditStaff(db, { user, ip, action: 'staff_first_sign_in', staffId: employee._id, description: `${user.full_name} signed in for the first time (${how}).` })
 }
 
 export async function docsFor(db, staffId) {

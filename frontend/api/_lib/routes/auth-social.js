@@ -77,8 +77,8 @@ export async function socialSignup(req, res) {
         username,
         email: p.e,
         role,
-        is_verified: p.ev === true, // Google verified this email
-        email_verified: p.ev === true,
+        is_verified: true, // the account is confirmed by the provider sign in (it has no password to confirm by email)
+        email_verified: p.ev === true, // Google verified the email; Facebook emails count as unverified
         status: 'Active',
         signup_method: p.p,
         auth_providers: [{ ...providerEntry({ provider: p.p, id: p.pid, email: p.e, emailVerified: p.ev }), linked_at: now }],

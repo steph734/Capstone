@@ -1,46 +1,91 @@
 // Browser side of "Continue with Google / Facebook". The browser only passes along what the provider returned
-// (a Google ID token); the server verifies it and decides (api/_lib/socialAuth.js).
+// (a Google or Facebook access token); the server verifies it with the provider and decides (api/_lib/socialAuth.js).
+//
+// Both popups must open straight from the click, or popup blockers stop them, so the SDKs are preloaded when the logo
+// buttons mount (preloadProviders) and the click handlers call them synchronously.
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { notifyDowntime } from '../downtime/api'
 
 export const GOOGLE_CLIENT_ID = String(import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
-export const socialEnabled = () => Boolean(GOOGLE_CLIENT_ID)
+export const FACEBOOK_APP_ID = String(import.meta.env.VITE_FACEBOOK_APP_ID || '').trim()
 export const PROVIDER_LABEL = { google: 'Google', facebook: 'Facebook' }
+export const providerConfigured = (p) => (p === 'google' ? Boolean(GOOGLE_CLIENT_ID) : p === 'facebook' ? Boolean(FACEBOOK_APP_ID) : false)
 
-// ── Google Identity Services ────────────────────────────────────────────────
-let gisPromise = null
-let gisReady = false
-let googleHandler = null // the button on screen right now owns the callback
-
-export function loadGoogle() {
-  if (gisPromise) return gisPromise
-  gisPromise = new Promise((resolve, reject) => {
-    if (window.google?.accounts?.id) return resolve(window.google)
+function loadScript(src, id) {
+  return new Promise((resolve, reject) => {
+    if (document.getElementById(id)) { resolve(); return }
     const s = document.createElement('script')
-    s.src = 'https://accounts.google.com/gsi/client'
+    s.id = id
+    s.src = src
     s.async = true
     s.defer = true
-    s.onload = () => resolve(window.google)
-    s.onerror = () => { gisPromise = null; reject(new Error('Could not load Google sign in.')) }
+    s.onload = () => resolve()
+    s.onerror = () => { s.remove(); reject(new Error('load failed')) }
     document.head.appendChild(s)
-  }).then((google) => {
-    if (!gisReady) {
-      google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: (resp) => { if (resp?.credential) googleHandler?.(resp.credential) },
-        ux_mode: 'popup',
-        auto_select: false,
-        cancel_on_tap_outside: true,
-        itp_support: true,
-      })
-      gisReady = true
-    }
-    return google
   })
-  return gisPromise
 }
-export const setGoogleHandler = (fn) => { googleHandler = fn }
+
+// ── Google (token popup from our own logo button) ──────────────────────────
+let googleClient = null
+let googlePending = null // { resolve } for the popup that is open right now
+let googleLoad = null
+
+function loadGoogle() {
+  if (!GOOGLE_CLIENT_ID) return Promise.reject(new Error('not configured'))
+  googleLoad ||= loadScript('https://accounts.google.com/gsi/client', 'gsi-client').then(() => {
+    googleClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: 'openid email profile',
+      callback: (resp) => { const p = googlePending; googlePending = null; p?.resolve(resp?.access_token ? { accessToken: resp.access_token } : null) },
+      // A closed or cancelled popup is not an error: the button just resets.
+      error_callback: () => { const p = googlePending; googlePending = null; p?.resolve(null) },
+    })
+  }).catch((e) => { googleLoad = null; throw e })
+  return googleLoad
+}
+
+// Resolves { accessToken } or null (cancelled). Must be called from the click handler.
+function googlePopup() {
+  if (!googleClient) return null
+  return new Promise((resolve) => {
+    googlePending = { resolve }
+    googleClient.requestAccessToken({ prompt: 'select_account' })
+  })
+}
+
+// ── Facebook (FB.login with public_profile and email only) ─────────────────
+let fbLoad = null
+function loadFacebook() {
+  if (!FACEBOOK_APP_ID) return Promise.reject(new Error('not configured'))
+  fbLoad ||= new Promise((resolve, reject) => {
+    window.fbAsyncInit = () => {
+      window.FB.init({ appId: FACEBOOK_APP_ID, version: 'v21.0', cookie: false, xfbml: false })
+      resolve()
+    }
+    loadScript('https://connect.facebook.net/en_US/sdk.js', 'facebook-jssdk').catch((e) => { fbLoad = null; reject(e) })
+  })
+  return fbLoad
+}
+function facebookPopup() {
+  if (!window.FB) return null
+  return new Promise((resolve) => {
+    window.FB.login((resp) => resolve(resp?.authResponse?.accessToken ? { accessToken: resp.authResponse.accessToken } : null), { scope: 'public_profile,email' })
+  })
+}
+
+export function preloadProviders() {
+  if (GOOGLE_CLIENT_ID) loadGoogle().catch(() => {})
+  if (FACEBOOK_APP_ID) loadFacebook().catch(() => {})
+}
+// Opens the provider's popup. Returns a promise of the token payload, null when cancelled, or undefined when the SDK
+// is not loaded yet (the caller shows a short "still loading" message).
+export function openProviderPopup(provider) {
+  const p = provider === 'google' ? googlePopup() : provider === 'facebook' ? facebookPopup() : null
+  if (p) return p
+  preloadProviders()
+  return undefined
+}
 
 // ── API ─────────────────────────────────────────────────────────────────────
 export async function postAuth(path, body) {
@@ -80,17 +125,23 @@ export function useSocialResult(onSignedIn) {
   }, [navigate, onSignedIn])
 }
 
-// Login / Sign up / finish-setup: "Continue with Google" → server → next screen.
+// Logo click → provider popup → server → next screen.
 export function useSocialSignIn(onSignedIn) {
   const handle = useSocialResult(onSignedIn)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const signIn = useCallback(async (provider, payload) => {
+  // Called synchronously from the click (popup blockers), then awaits.
+  const start = useCallback((provider) => {
     setError('')
+    const popup = openProviderPopup(provider)
+    if (popup === undefined) { setError(`${PROVIDER_LABEL[provider]} sign in is still loading. Try again in a moment.`); return }
     setBusy(provider)
-    const msg = handle(await postAuth(`/api/auth/${provider}`, payload))
-    setBusy('')
-    setError(msg)
+    popup.then(async (payload) => {
+      if (!payload) { setBusy(''); return } // cancelled: not an error
+      const msg = handle(await postAuth(`/api/auth/${provider}`, payload))
+      setBusy('')
+      setError(msg)
+    })
   }, [handle])
-  return { busy, error, setError, signIn }
+  return { busy, error, start }
 }

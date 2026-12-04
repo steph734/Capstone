@@ -69,7 +69,7 @@ export default function LinkAccount({ onSignedIn }) {
               <span className="sa-chip-name">{label} account</span>
               <span className="sa-chip-email">{state.providerEmail || state.maskedEmail}</span>
             </div>
-            <span className="sa-badge">
+            <span className="sa-badge" style={{ marginTop: 0 }}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>
               Verified
             </span>
@@ -78,13 +78,13 @@ export default function LinkAccount({ onSignedIn }) {
           <form onSubmit={submit} noValidate>
             <div className="sa-field">
               <label htmlFor="sa-password">Your TherapyPro password</label>
-              <div className="sa-input">
-                <span className="sa-input-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+              <div className="sa-row">
+                <span className="sa-row-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
                 </span>
                 <input id="sa-password" type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" value={password} autoFocus
                   onChange={(e) => setPassword(e.target.value)} />
-                <button type="button" className="sa-input-end" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide password' : 'Show password'}><EyeIcon open={show} /></button>
+                <button type="button" className="sa-row-end" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide password' : 'Show password'}><EyeIcon open={show} /></button>
               </div>
             </div>
 

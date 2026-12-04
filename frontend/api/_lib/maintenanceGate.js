@@ -17,7 +17,11 @@ import { audit } from './noteAccess.js'
 
 const OPEN = [
   /^\/api\/auth\/(login|verify-login-otp|logout|heartbeat|reauth)$/, // sign in, sign out, session refresh / unlock
+  /^\/api\/auth\/(google|facebook|social-signup|link)$/, // Google / Facebook sign in: like login, the route decides (blockingFor) who may enter
   /^\/api\/verify-credentials$/, // the login form's first step (rate limited); /api/auth/login then decides who may enter
+  /^\/api\/staff-invite\/accept$/, // a new hire's one-time sign-in link; like login, the route itself decides (blockingFor) before using the link
+  /^\/api\/staff-invite\/request-new$/, // "this link expired, ask the owner": only notifies the owner (rate limited)
+  /^\/api\/staff-files\/[^/]+$/, // a 10-minute signed file link, minted only for an Owner / Super Admin who already passed this gate
   /^\/api\/maintenance\/status$/,
   /^\/api\/health$/,
   /^\/api\/super-admin\//, // Super Admin module access; the routes themselves allow only a Super Admin session

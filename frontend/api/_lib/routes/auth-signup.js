@@ -5,8 +5,8 @@ import { EmailOtp } from '../models/emailOtp.js'
 import { OTP_TTL_MS, generateCode, hashCode, sendOtpEmail } from '../otp.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-// The sign-up form only offers these two; the other roles are created by admins.
-const SIGNUP_ROLES = ['Therapist', 'Patient']
+// Self sign up is for patients only. Therapists, managers, owners and Super Admins come from invitations.
+const SIGNUP_ROLES = ['Patient']
 
 async function issueOtp({ email, name, purpose = 'signup' }) {
   const code = generateCode()

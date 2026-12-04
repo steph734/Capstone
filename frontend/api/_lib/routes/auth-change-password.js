@@ -28,7 +28,7 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'No account found for that email.' })
     }
 
-    const ok = await bcrypt.compare(currentPassword, user.password)
+    const ok = user.password ? await bcrypt.compare(currentPassword, user.password) : false
     if (!ok) {
       return res.status(401).json({ error: 'Current password is incorrect.' })
     }

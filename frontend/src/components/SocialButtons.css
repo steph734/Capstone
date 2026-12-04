@@ -1,0 +1,61 @@
+.sb {
+  width: 100%;
+  margin-top: 18px;
+}
+
+.sb-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #6b7c75;
+  font-size: 0.85rem;
+  font-weight: 500;
+  margin-bottom: 14px;
+}
+.sb-divider::before,
+.sb-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #cfdad5;
+}
+
+.sb-row {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+.sb-row > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sb-row--busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.sb-google {
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+}
+
+.sb-note {
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: #6b7c75;
+}
+
+/* Errors are soft orange, never red. */
+.sb-error {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fff1e3;
+  border: 1px solid #f6d5b3;
+  color: #9a4a0b;
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.4;
+}

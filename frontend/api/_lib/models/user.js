@@ -8,7 +8,7 @@ import mongoose from 'mongoose'
 const userSchema = new mongoose.Schema(
   {
     username: { type: String, required: true, trim: true },
-    password: { type: String, required: true }, // bcrypt hash, never plaintext
+    password: { type: String }, // bcrypt hash, never plaintext. Absent on Google / Facebook-only accounts.
     full_name: { type: String, required: true, trim: true },
     role: {
       type: String,
@@ -33,6 +33,28 @@ const userSchema = new mongoose.Schema(
     // Maintenance test account: may sign in and use the app during system maintenance. Missing means false.
     // Only the Super Admin's System Maintenance page sets it (routes/system.js); no profile endpoint accepts it.
     maintenance_bypass: { type: Boolean },
+
+    // Google / Facebook sign in (api/_lib/socialAuth.js). Missing on older accounts, which means "password only".
+    auth_providers: {
+      type: [
+        new mongoose.Schema(
+          {
+            provider: { type: String, enum: ['google', 'facebook'], required: true },
+            provider_user_id: { type: String, required: true },
+            email: { type: String, default: null },
+            email_verified: { type: Boolean, default: false },
+            linked_at: { type: Date },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
+    signup_method: { type: String, enum: ['password', 'google', 'facebook'] },
+    email_verified: { type: Boolean },
+    terms_accepted_at: { type: Date },
+    terms_version: { type: String },
+    phone: { type: String },
   },
   {
     collection: 'users',

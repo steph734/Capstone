@@ -1,0 +1,260 @@
+/* Shared by SocialFinishSetup (finish setup after Google / Facebook) and LinkAccount (connect to an existing account). */
+.sa-page {
+  min-height: 100vh;
+  background: #dfe8e4;
+  display: flex;
+  justify-content: center;
+  padding: 36px 16px 48px;
+  box-sizing: border-box;
+}
+.sa-wrap {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sa-card {
+  width: 100%;
+  margin-top: 22px;
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: 0 12px 32px rgba(35, 77, 63, 0.1);
+  padding: 28px 28px 24px;
+  box-sizing: border-box;
+}
+.sa-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #fff1e3;
+  color: #e0782a;
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+}
+.sa-title {
+  margin: 0 0 8px;
+  font-family: var(--heading, system-ui, sans-serif);
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #234d3f;
+}
+.sa-lead {
+  margin: 0 0 18px;
+  color: #5f7069;
+  font-size: 0.98rem;
+  line-height: 1.55;
+}
+.sa-lead strong {
+  color: #234d3f;
+}
+
+.sa-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #eef4f1;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+}
+.sa-chip-pic {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+.sa-chip-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+}
+.sa-chip-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sa-chip-name {
+  font-weight: 700;
+  color: #234d3f;
+  font-size: 0.95rem;
+}
+.sa-chip-email {
+  color: #5f7069;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sa-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #d9f0e3;
+  color: #1e7e4f;
+  font-weight: 700;
+  font-size: 0.8rem;
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.sa-field {
+  margin-bottom: 14px;
+}
+.sa-field label {
+  display: block;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #234d3f;
+  margin-bottom: 6px;
+}
+.sa-field .sa-optional {
+  font-weight: 500;
+  color: #8a9a93;
+}
+.sa-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.sa-input input,
+.sa-input select {
+  width: 100%;
+  box-sizing: border-box;
+  height: 48px;
+  border: 1px solid #d6e0db;
+  border-radius: 14px;
+  background: #fff;
+  color: #1f2d28;
+  font: inherit;
+  font-size: 0.98rem;
+  padding: 0 44px 0 42px;
+  appearance: none;
+}
+.sa-input input:focus,
+.sa-input select:focus {
+  outline: none;
+  border-color: #4a6b5d;
+  box-shadow: 0 0 0 3px rgba(74, 107, 93, 0.15);
+}
+.sa-input input[aria-invalid='true'] {
+  border-color: #e9a768;
+}
+.sa-input-icon {
+  position: absolute;
+  left: 14px;
+  color: #7d8f87;
+  display: flex;
+  pointer-events: none;
+}
+.sa-input-end {
+  position: absolute;
+  right: 12px;
+  color: #5f7069;
+  display: flex;
+  background: none;
+  border: 0;
+  padding: 4px;
+  cursor: pointer;
+}
+.sa-input-end--static {
+  pointer-events: none;
+}
+.sa-hint {
+  display: flex;
+  gap: 6px;
+  margin: 6px 2px 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #6b7c75;
+}
+.sa-hint svg {
+  flex: none;
+  margin-top: 2px;
+}
+.sa-field-error {
+  margin: 6px 2px 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #b25a12;
+}
+
+.sa-btn {
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-radius: 14px;
+  background: #234d3f;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+  margin-top: 6px;
+}
+.sa-btn:hover:not(:disabled) {
+  background: #1b3d32;
+}
+.sa-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Errors are soft orange, never red. */
+.sa-error {
+  margin: 4px 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fff1e3;
+  border: 1px solid #f6d5b3;
+  color: #9a4a0b;
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.sa-terms {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #6b7c75;
+}
+.sa-links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 14px;
+}
+.sa-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #5f7069;
+  cursor: pointer;
+}
+.sa-link:hover {
+  color: #234d3f;
+  text-decoration: underline;
+}
+.sa-footnote {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #6b7c75;
+}
+
+@media (max-width: 480px) {
+  .sa-card {
+    padding: 22px 18px 20px;
+    border-radius: 18px;
+  }
+  .sa-title {
+    font-size: 1.35rem;
+  }
+}

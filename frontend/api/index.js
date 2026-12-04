@@ -70,6 +70,7 @@ import authSignup from './_lib/routes/auth-signup.js'
 import authVerifyOtp from './_lib/routes/auth-verify-otp.js'
 import authResendOtp from './_lib/routes/auth-resend-otp.js'
 import authLogin from './_lib/routes/auth-login.js'
+import * as socialAuth from './_lib/routes/auth-social.js'
 import authChangePassword from './_lib/routes/auth-change-password.js'
 import sendResetOtp from './_lib/routes/send-reset-otp.js'
 import verifyResetOtp from './_lib/routes/verify-reset-otp.js'
@@ -150,6 +151,7 @@ import employeesApprove from './_lib/routes/employees-approve.js'
 import employeesDocumentFile from './_lib/routes/employees-document-file.js'
 import employeesPhoto from './_lib/routes/employees-photo.js'
 import employeesItem from './_lib/routes/employees-item.js'
+import * as staffOnboarding from './_lib/routes/staff-onboarding.js'
 import branchesList from './_lib/routes/branches-list.js'
 import adminDashboard from './_lib/routes/admin-dashboard.js'
 import ownerPatients from './_lib/routes/owner-patients.js'
@@ -302,6 +304,10 @@ app.all('/api/auth/logout', authReauth)
 app.all('/api/auth/change-password', authChangePassword)
 app.all('/api/auth/send-reset-otp', sendResetOtp)
 app.all('/api/auth/verify-reset-otp', verifyResetOtp)
+app.all('/api/auth/social-signup', socialAuth.socialSignup) // Continue with Google / Facebook: see _lib/socialAuth.js
+app.all('/api/auth/link', socialAuth.linkProvider)
+app.all('/api/auth/google', socialAuth.providerLogin('google'))
+app.all('/api/auth/facebook', socialAuth.providerLogin('facebook'))
 app.all('/api/audit-logs', auditLogs)
 app.all('/api/set-password/:token', setPassword)
 app.all('/api/attendance/scan', attendanceScan)
@@ -463,6 +469,20 @@ app.all('/api/employees/:id/documents/:key/file', employeesDocumentFile)
 app.all('/api/employees/:id/photo', employeesPhoto)
 app.all('/api/employees/:id', employeesItem)
 app.all('/api/employees', employeesCollection)
+// Add New Staff step 3: the new hire uploads their own documents (see _lib/staffOnboarding.js).
+app.all('/api/owner/staff/:id/invite', staffOnboarding.ownerInvite)
+app.all('/api/owner/staff/:id/documents', staffOnboarding.ownerDocuments)
+app.all('/api/owner/staff/:id/documents/:type/view', staffOnboarding.ownerDocumentView)
+app.all('/api/owner/staff/:id/documents/:type/request-replace', staffOnboarding.ownerRequestReplace)
+app.all('/api/owner/staff/:id/documents/:type', staffOnboarding.ownerUploadOnBehalf)
+app.all('/api/owner/staff/:id/finish', staffOnboarding.ownerFinish)
+app.all('/api/me/onboarding', staffOnboarding.meOnboarding)
+app.all('/api/me/onboarding/password', staffOnboarding.meOnboardingPassword)
+app.all('/api/me/documents/submit', staffOnboarding.meDocumentsSubmit) // before /:type
+app.all('/api/me/documents/:type', staffOnboarding.meDocumentUpload)
+app.all('/api/staff-invite/accept', staffOnboarding.inviteAccept)
+app.all('/api/staff-invite/request-new', staffOnboarding.inviteRequestNew)
+app.all('/api/staff-files/:token', staffOnboarding.staffFile)
 app.all('/api/branches', branchesList)
 app.all('/api/admin/dashboard', adminDashboard)
 app.all('/api/owner/patients', ownerPatients)

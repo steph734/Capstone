@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import LogoCircle from '../components/LogoCircle'
+import SocialButtons from '../components/SocialButtons'
 import { notifyDowntime } from '../downtime/api'
 import './Login.css'
 
@@ -40,7 +41,7 @@ function EyeIcon({ open }) {
   )
 }
 
-export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClick, onLogin, onVerify2fa }) {
+export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClick, onLogin, onVerify2fa, onSocialSignedIn }) {
   const location = useLocation()
   const signupEmail = location.state?.signupEmail || ''
   const passedNotice = location.state?.notice || ''
@@ -210,6 +211,8 @@ export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClic
           </button>
         </form>
         )}
+
+        {!twoFactorEmail && onSocialSignedIn && <SocialButtons label="or login with" text="continue_with" onSignedIn={onSocialSignedIn} disabled={isSubmitting} />}
 
         <p className="signup-text">
           Don&apos;t have an account?{' '}

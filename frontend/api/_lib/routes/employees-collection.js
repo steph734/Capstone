@@ -85,6 +85,9 @@ async function handleCreate(req, res) {
   const position = String(body.position || body.specialty || '').trim()
   const hiredAt = body.hiredAt ? new Date(body.hiredAt) : null
   const employeeId = String(body.employeeId || '').trim()
+  // Add New Staff step 3: the hire uploads their own documents after signing in with a one-time link, so none are
+  // sent here. The account stays 'Invited' (setup modal only) until the Owner finishes "Review & add".
+  const selfUpload = String(body.selfUpload || '') === 'true'
 
   if (!fullName || !email || !branchId || !position || !hiredAt || Number.isNaN(hiredAt.getTime()) || !employeeId) {
     return res.status(400).json({ error: 'Name, email, branch, position, hire date, and employee ID are required.' })
@@ -118,8 +121,10 @@ async function handleCreate(req, res) {
       role: 'Therapist',
       password: password_hash,
       is_verified: false,
-      status: 'Active',
+      status: selfUpload ? 'Invited' : 'Active',
     })
+    // Not in the Mongoose schema, so set it with the driver: first sign-in must choose a new password.
+    if (selfUpload) await mongoose.connection.db.collection('users').updateOne({ _id: user._id }, { $set: { must_change_password: true } })
   } catch (err) {
     if (err && err.code === 11000) {
       return res.status(409).json({ error: 'That email or username is already registered.' })
@@ -138,6 +143,7 @@ async function handleCreate(req, res) {
     hired_at: hiredAt,
     email,
     status: 'for_review',
+    ...(selfUpload ? { onboarding_status: 'invited', documents_status: 'pending' } : {}),
   }
 
   if (body.phoneCode && body.phone) doc.phone = { country_code: String(body.phoneCode), number: String(body.phone) }
@@ -163,7 +169,7 @@ async function handleCreate(req, res) {
   }
 
   const files = req.files || {}
-  const missing = DOC_KEYS.filter((key) => !files[key]?.[0])
+  const missing = selfUpload ? [] : DOC_KEYS.filter((key) => !files[key]?.[0])
   if (missing.length) {
     await User.deleteOne({ _id: user._id }).catch(() => {})
     return res.status(400).json({ error: `Please upload PDF/JPG/PNG files (under 5MB) for: ${missing.join(', ')}.` })
@@ -181,7 +187,7 @@ async function handleCreate(req, res) {
     const bucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'staff_documents' })
     const documents = {}
     // The four documents upload in parallel (one after another was slow enough to hit the serverless time limit).
-    await Promise.all(DOC_KEYS.map(async (key) => {
+    await Promise.all((selfUpload ? [] : DOC_KEYS).map(async (key) => {
       const file = files[key][0]
       const fileId = new mongoose.Types.ObjectId()
       await new Promise((resolve, reject) => {
@@ -192,7 +198,7 @@ async function handleCreate(req, res) {
       })
       documents[key] = fileId.toString()
     }))
-    employee.documents = documents
+    if (!selfUpload) employee.documents = documents
 
     const photoFile = files.photo?.[0]
     if (photoFile) {
@@ -217,6 +223,9 @@ async function handleCreate(req, res) {
     console.error('upload employee documents error:', err)
     return res.status(500).json({ error: 'Could not save the uploaded documents. Please try again.' })
   }
+
+  // Self-upload hires get the sign-in link from POST /api/owner/staff/:id/invite next (no "application received" mail).
+  if (selfUpload) return res.status(201).json({ success: true, employee, user: user.toSafeJSON() })
 
   await User.updateOne({ _id: user._id }, { $set: { is_verified: true } })
   user.is_verified = true

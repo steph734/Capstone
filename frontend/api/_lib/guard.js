@@ -48,8 +48,11 @@ const PUBLIC = [
   /^\/api\/maintenance\/status$/, // active flag, title, start, end and message only
   /^\/api\/health$/,
   /^\/api\/auth\/(signup|verify-otp|resend-otp|login|verify-login-otp|send-reset-otp|verify-reset-otp|reauth|logout)$/,
+  /^\/api\/auth\/(google|facebook|social-signup|link)$/, // Google / Facebook: the provider's token or a signed single-use step token (rate limited below)
   /^\/api\/reset-password$/, // needs the signed one-time reset token
   /^\/api\/set-password\/[^/]+$/, // needs the emailed one-time invite token
+  /^\/api\/staff-invite\/(accept|request-new)$/, // needs the emailed single-use staff sign-in link (rate limited below)
+  /^\/api\/staff-files\/[^/]+$/, // a new hire's document: needs a 10-minute signed URL that only the Owner / Super Admin can get
   /^\/api\/verify-credentials$/, // part of sign-in (rate limited below)
   /^\/api\/stripe\/webhook$/, // verified with Stripe's signature
   /^\/api\/bookings\//, // each call needs the booking token (header x-booking-token); expire-holds needs the cron secret
@@ -97,7 +100,11 @@ const LIMITS = [
   { re: /^\/api\/(send-appointment-sms|send-appointment-confirmation|send-receipt|send-trial-reminder)$/, name: 'notify', max: 10, windowMs: 60 * MIN },
   { re: /^\/api\/auth\/(signup|resend-otp|send-reset-otp)$/, name: 'auth-mail', max: 8, windowMs: 15 * MIN, byIp: true },
   { re: /^\/api\/auth\/(verify-otp|verify-reset-otp|verify-login-otp)$/, name: 'auth-otp', max: 20, windowMs: 15 * MIN, byIp: true },
+  { re: /^\/api\/auth\/(google|facebook|social-signup|link)$/, name: 'auth-social', max: 10, windowMs: MIN, byIp: true },
   { re: /^\/api\/(reset-password|verify-credentials)$/, name: 'auth-misc', max: 20, windowMs: 15 * MIN, byIp: true },
+  { re: /^\/api\/staff-invite\/(accept|request-new)$/, name: 'staff-invite', max: 20, windowMs: 15 * MIN, byIp: true },
+  { re: /^\/api\/owner\/staff\/[^/]+\/invite$/, name: 'staff-invite-send', max: 20, windowMs: 60 * MIN },
+  { re: /^\/api\/me\/documents\/[^/]+$/, name: 'staff-upload', max: 60, windowMs: 15 * MIN },
   { re: /^\/api\/auth\/change-password$/, name: 'pw-change', max: 10, windowMs: 15 * MIN },
   { re: /^\/api\/(create-payment-intent|create-setup-intent|create-subscription)$/, name: 'pay', max: 30, windowMs: 15 * MIN },
   { re: /^\/api\/owner\/reports\/[^/]+\/export$/, name: 'report-export', max: 30, windowMs: 15 * MIN },
@@ -119,7 +126,18 @@ const MANAGER_ROUTES = [
   { re: /^\/api\/maintenance\/me$/, get: true },
   { re: /^\/api\/super-admin\/view-as\/(exit|current|mode)$/ }, // a Super Admin viewing as a Manager leaves the view
 ]
-export const managerMayCall = (method, path) => MANAGER_ROUTES.some((r) => r.re.test(path) && (!r.get || ['GET', 'HEAD'].includes(method)))
+// A new hire whose account is not active yet (users.status 'Invited', or still on the temporary password) may only
+// use the setup modal: choose a password, upload documents, sign out. Everything else is a 403 until the Owner
+// finishes "Review & add".
+const SETUP_ROUTES = [
+  /^\/api\/me\/onboarding(\/password)?$/,
+  /^\/api\/me\/documents\/[^/]+$/,
+  /^\/api\/auth\/(logout|heartbeat)$/,
+  /^\/api\/(server-time|maintenance\/me)$/,
+]
+export const inSetup = (user) => user?.status === 'Invited' || user?.must_change_password === true
+export const setupMayCall = (path) => SETUP_ROUTES.some((re) => re.test(path))
+export const managerMayCall =(method, path) => MANAGER_ROUTES.some((r) => r.re.test(path) && (!r.get || ['GET', 'HEAD'].includes(method)))
 
 // ── System Health protection (settings come from alert_settings, cached 60 s) ──
 const blockCache = new Map()
@@ -178,6 +196,10 @@ export async function apiGuard(req, res, next) {
     if (role !== 'Super Admin' && (await ipIsBlocked(getClientIp(req)))) return res.status(403).json({ error: 'Access from your network is not available right now. Please try again later.', code: 'IP_BLOCKED' })
 
     // System maintenance is enforced before this, by maintenanceGate (api/_lib/maintenanceGate.js).
+
+    if (inSetup(ctx.user) && !ctx.session?.scope && !setupMayCall(path)) {
+      return res.status(403).json({ error: 'Finish setting up your account first.', code: 'ONBOARDING_REQUIRED' })
+    }
 
     if (role === 'Manager' && !managerMayCall(req.method, path)) {
       return res.status(403).json({ error: 'You do not have access to this.', code: 'FORBIDDEN' })

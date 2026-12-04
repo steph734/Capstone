@@ -78,6 +78,22 @@ export function checkBackendHealth() {
   return apiGet('/api/health')
 }
 
+// Staff documents are only served through short-lived signed links: ask the API for one (GET or POST `path`, with the
+// sign-in token), then open it in a new tab. The tab is opened first so pop-up blockers allow it.
+export async function openSignedFile(path, method = 'GET') {
+  const tab = window.open('', '_blank')
+  try {
+    const res = await fetch(`${API_BASE}${path}`, { method, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.url) throw new Error(data.error || `Could not open the file (${res.status}).`)
+    if (tab) tab.location.href = `${API_BASE}${data.url}`
+    else window.location.href = `${API_BASE}${data.url}`
+  } catch (err) {
+    if (tab) tab.close()
+    alert(err.message || 'Could not open the file.')
+  }
+}
+
 // Opens a protected file (an endpoint that needs the sign-in token) in a new tab. A plain <a href> can't send
 // the Authorization header, so fetch it with the token and show it from a temporary blob URL.
 export async function openProtectedFile(path) {

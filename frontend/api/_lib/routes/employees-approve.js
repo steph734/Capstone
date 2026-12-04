@@ -28,6 +28,11 @@ export default async function handler(req, res) {
     await getMongo()
     const employee = await Employee.findById(id).populate('user_id', 'is_verified email full_name')
     if (!employee) return res.status(404).json({ error: 'Employee not found.' })
+    // Hires added with the self-upload flow are finished through POST /api/owner/staff/:id/finish, which never
+    // creates or emails a password. This older route would, so it refuses them.
+    if (employee.get('onboarding_status')) {
+      return res.status(409).json({ error: 'Open this staff member and finish "Review & add" instead.', code: 'USE_FINISH' })
+    }
     if (!employee.user_id?.is_verified) {
       return res.status(400).json({ error: 'This hire has not finished uploading their documents yet.' })
     }

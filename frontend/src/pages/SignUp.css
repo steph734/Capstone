@@ -261,3 +261,17 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+.signup-role-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 2px 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #6b7c75;
+}
+.signup-role-note svg {
+  flex: none;
+  margin-top: 2px;
+}

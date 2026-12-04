@@ -36,6 +36,8 @@ export async function recordSuccess(db, user) {
 // Re-entry of the password (as the same SHA-256 hex the login form sends).
 export async function checkPasswordReentry(db, user, passwordHash) {
   if (!passwordHash || typeof passwordHash !== 'string') return { ok: false, error: 'Enter your password to continue.' }
+  // A Google / Facebook-only account has no password to re-enter: tell them to sign in again instead of counting a failure.
+  if (!user.password) return { ok: false, noPassword: true, error: 'This account signs in with Google or Facebook. Sign out and sign in again to continue.' }
   const ok = await bcrypt.compare(passwordHash, user.password)
   if (ok) { await recordSuccess(db, user); return { ok: true } }
   const f = await recordFailure(db, user)
@@ -66,7 +68,7 @@ export async function checkSigningPassword(db, user, passwordHash, { ip = null, 
   }
   if (!passwordHash || typeof passwordHash !== 'string') return { ok: false, error: 'Enter your password to continue.' }
 
-  if (await bcrypt.compare(passwordHash, user.password)) {
+  if (user.password && (await bcrypt.compare(passwordHash, user.password))) {
     if (row) await col.deleteOne({ user_id: user._id })
     return { ok: true }
   }

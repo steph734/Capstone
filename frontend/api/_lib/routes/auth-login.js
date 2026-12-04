@@ -91,7 +91,8 @@ export default async function handler(req, res) {
       })
     }
 
-    const ok = await bcrypt.compare(password, user.password)
+    // A Google / Facebook-only account has no password: any password is simply wrong (same answer, same counter).
+    const ok = user.password ? await bcrypt.compare(password, user.password) : false
     user.last_login_attempt = now
 
     if (!ok) {
@@ -177,7 +178,10 @@ export default async function handler(req, res) {
     await onLoginSuccess(await getDb(), req, { ip: clientIp, email: identifier, user: user.toObject() })
     const token = await createSession(user, req, { mfa: false })
     await logMaintenanceSignIn(await getDb(), user, clientIp)
-    return res.status(200).json({ success: true, user: user.toSafeJSON(), token })
+    // A new hire still in setup (Add New Staff, step 3) only gets the setup modal; the browser reads this flag.
+    const raw = user.toObject()
+    const onboarding = raw.status === 'Invited' || raw.must_change_password === true
+    return res.status(200).json({ success: true, user: { ...user.toSafeJSON(), ...(onboarding ? { onboarding: true } : {}) }, token })
   } catch (err) {
     console.error('auth/login error:', err)
     return res.status(500).json({ error: 'Could not sign you in.' })

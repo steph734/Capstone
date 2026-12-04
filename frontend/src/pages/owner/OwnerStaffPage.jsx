@@ -7,7 +7,8 @@ import { getOwnerMenuItems } from './ownerSidebarConfig'
 import { logActivity } from '../../utils/auditLog'
 import { authFetch, getSessionToken } from '../../utils/session'
 import { saveLocal } from '../../offline/repo'
-import { apiGet, apiPost, apiPostForm, apiPatch, apiDelete, API_BASE, openProtectedFile } from '../../utils/api'
+import { apiGet, apiPost, apiPostForm, apiPatch, apiDelete, API_BASE, openSignedFile } from '../../utils/api'
+import StaffDocumentsStep, { ONBOARDING_CHIPS, documentsPhase, documentsHint } from './StaffDocumentsStep'
 import { generateUniqueId } from '../../utils/idGenerator'
 import ScanIdModal from '../../components/ScanIdModal'
 import AttendanceConfirmModal from '../../components/AttendanceConfirmModal'
@@ -373,7 +374,7 @@ function LeaveRequestsPanel({ requests, onApprove, onDecline }) {
 }
 
 /* ── For Review (Job Applicants) panel ─────────────────────── */
-function ApplicantsPanel({ applicants, onApprove, onReject }) {
+function ApplicantsPanel({ applicants, onApprove, onReject, onResume }) {
   const [collapsed, setCollapsed] = useState(false)
   const [reviewingId, setReviewingId] = useState(null)
   const [viewingApplicantId, setViewingApplicantId] = useState(null)
@@ -480,15 +481,26 @@ function ApplicantsPanel({ applicants, onApprove, onReject }) {
                         ? <span className="os-ap-doc-missing">{a.missingDocs} missing</span>
                         : <span className="os-ap-doc-complete">Complete</span>}
                     </td>
-                    <td><span className="os-pill os-pill-yellow">Pending</span></td>
                     <td>
-                      <button
-                        type="button"
-                        className={`os-ap-review-btn ${reviewingId === a.id ? 'active' : ''}`}
-                        onClick={() => setReviewingId(reviewingId === a.id ? null : a.id)}
-                      >
-                        Review
-                      </button>
+                      {a.onboardingStatus && ONBOARDING_CHIPS[a.onboardingStatus]
+                        ? <span className={`sds-chip sds-chip-${ONBOARDING_CHIPS[a.onboardingStatus].tone}`}>{ONBOARDING_CHIPS[a.onboardingStatus].label}</span>
+                        : <span className="os-pill os-pill-yellow">Pending</span>}
+                    </td>
+                    <td>
+                      {a.onboardingStatus ? (
+                        // Self-upload hires continue in the Add New Staff modal at step 3 (no approve/password here).
+                        <button type="button" className="os-ap-review-btn" onClick={() => onResume?.(a)}>
+                          Continue
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`os-ap-review-btn ${reviewingId === a.id ? 'active' : ''}`}
+                          onClick={() => setReviewingId(reviewingId === a.id ? null : a.id)}
+                        >
+                          Review
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1314,7 +1326,7 @@ function ViewModal({ staffMember, onClose }) {
                       <div className={`os-doc-hint ${doc ? 'uploaded' : ''}`}>
                         {doc
                           ? (fileUrl
-                            ? <a href="#" onClick={(e) => { e.preventDefault(); openProtectedFile(fileUrl) }}>✓ View file</a>
+                            ? <a href="#" onClick={(e) => { e.preventDefault(); openSignedFile(fileUrl) }}>✓ View file</a>
                             : `✓ ${doc.name || 'Uploaded'}`)
                           : 'Not uploaded'}
                       </div>
@@ -1417,7 +1429,7 @@ function EditStaffModal({ staffMember, onClose, onSave }) {
 // Documents are uploaded by the hire themselves during self-setup (see
 // StaffSetup.jsx), not by the owner — this list is only used here to render
 // a staff member's already-uploaded documents in the read-only ViewModal tab.
-const WIZARD_STEPS = ['Personal Information', 'Professional Information', 'Upload Documents', 'Review & Add']
+const WIZARD_STEPS = ['Personal information', 'Professional information', 'Documents', 'Review & add']
 // The host rejects (or stalls on) uploads over ~4.5 MB in total, so photos are shrunk in the browser before sending.
 const MAX_UPLOAD_BYTES = 4.2 * 1024 * 1024
 async function shrinkImage(file, maxSide = 1600, quality = 0.8) {
@@ -1597,24 +1609,45 @@ function ExpiryDatePicker({ value, onChange }) {
   )
 }
 
-function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
-  const [step, setStep] = useState(0)
-  const [form, setForm] = useState({
-    name: '', email: '', phoneCode: '+63', phone: '',
-    dob: '', gender: '', address: '', emergencyContact: '', emergencyCode: '+63', emergencyPhone: '',
-    specialty: null, branch: BRANCHES[0], status: STATUSES[0],
-    // Therapist/staff ID scheme: "T-" + 6 random digits, unique against
-    // every employeeId already in use (approved staff and pending review).
-    employeeId: generateUniqueId('T', existingIds),
-    prcNumber: '', experience: '', employment: EMPLOYMENT_TYPES[0], licenseExpiry: '',
+// "+63 09123456789" -> ['+63', '09123456789']
+function splitPhone(value) {
+  const m = String(value || '').trim().match(/^(\+\d+)\s+(\d+)$/)
+  return m ? [m[1], m[2]] : ['+63', String(value || '').replace(/\D/g, '').slice(0, 11)]
+}
+
+// `resume`: a "For Review" hire created with the self-upload flow. The wizard reopens at step 3 (Documents).
+function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = [], resume = null }) {
+  const [step, setStep] = useState(resume ? 2 : 0)
+  const [form, setForm] = useState(() => {
+    const [phoneCode, phone] = splitPhone(resume?.phone)
+    const [emergencyCode, emergencyPhone] = splitPhone(resume?.emergencyPhone)
+    return {
+      name: resume?.name || '', email: resume?.email || '', phoneCode, phone: resume ? phone : '',
+      dob: resume?.dob || '', gender: resume?.gender || '', address: resume?.address || '',
+      emergencyContact: resume?.emergencyContact || '', emergencyCode, emergencyPhone: resume ? emergencyPhone : '',
+      specialty: resume?.appliedFor || null, branch: resume?.branch || BRANCHES[0], status: STATUSES[0],
+      // Therapist/staff ID scheme: "T-" + 6 random digits, unique against
+      // every employeeId already in use (approved staff and pending review).
+      employeeId: resume?.employeeId || generateUniqueId('T', existingIds),
+      prcNumber: resume?.prcNumber || '', experience: resume?.experience ?? '', employment: resume?.employment || EMPLOYMENT_TYPES[0], licenseExpiry: resume?.licenseExpiry || '',
+    }
   })
+  // Step 3: the hire's record exists once "Send login and request documents" was clicked. After that the details of
+  // steps 1-2 are read-only here (edit them from the staff record).
+  const [staffId, setStaffId] = useState(resume?.mongoEmployeeId || null)
+  const [docView, setDocView] = useState(null)
+  useEffect(() => {
+    if (!staffId) return undefined
+    let cancelled = false
+    apiGet(`/api/owner/staff/${staffId}/documents`).then((v) => { if (!cancelled) setDocView(v) }).catch((err) => { if (!cancelled) setSubmitError(err.message) })
+    return () => { cancelled = true }
+  }, [staffId])
   // The DB's `employees` collection needs a real branch_id (ObjectId), not the
   // demo branch names above, so this pulls the live list from the `branchs`
   // collection instead of reusing BRANCHES.
   const [branches, setBranches] = useState([])
   const [branchId, setBranchId] = useState('')
   const [branchesLoading, setBranchesLoading] = useState(true)
-  const [files, setFiles] = useState({ ptr: null, prc: null, diploma: null, id: null })
   const [photo, setPhoto] = useState(null)
   const [photoPreview, setPhotoPreview] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -1636,9 +1669,10 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
         if (cancelled) return
         const list = data.branches || []
         setBranches(list)
-        if (list.length) {
-          setBranchId(list[0].id)
-          setForm((f) => ({ ...f, branch: list[0].branch_name }))
+        const pick = (resume && list.find((b) => b.branch_name === resume.branch)) || list[0]
+        if (pick) {
+          setBranchId(pick.id)
+          setForm((f) => ({ ...f, branch: pick.branch_name }))
         }
       })
       .catch(() => { if (!cancelled) setBranches([]) })
@@ -1647,8 +1681,6 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
   }, [])
 
   const set = (key, val) => setForm((f) => ({ ...f, [key]: val }))
-  const setFile = (key, file) => setFiles((f) => ({ ...f, [key]: file }))
-  const allFilesChosen = DOC_FIELDS.every((d) => files[d.key])
 
   const handlePhotoChange = (file) => {
     if (!file) { setPhoto(null); return }
@@ -1671,19 +1703,49 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
       && (!form.emergencyPhone || form.emergencyPhone.length === 11),
     !!form.specialty && form.prcNumber.trim() && String(form.experience).trim() && !!form.licenseExpiry
       && !!branchId,
-    allFilesChosen,
-    true,
+    // The Owner cannot go past Documents until all 4 files are in (the server checks again on finish).
+    !!staffId && documentsPhase(docView) === 'received',
+    !!staffId && documentsPhase(docView) === 'received',
   ]
 
   const next = () => setStep((s) => Math.min(s + 1, WIZARD_STEPS.length - 1))
   const back = () => setStep((s) => Math.max(s - 1, 0))
 
   const nextLabel = submitting ? 'Saving…' : ['Next', 'Next', 'Next', 'Add Staff'][step]
+  const firstName = form.name.trim().split(/\s+/)[0] || ''
+  const hint = step === 2 ? documentsHint(docView, firstName) : null
 
-  const submit = async () => {
+  // Step 3 "Send login and request documents": create the hire (no documents; the account stays 'Invited'),
+  // then email the one-time sign-in link. Clicking again after a failed email only re-sends.
+  const sendLogin = async (email) => {
+    let id = staffId
+    if (!id) {
+      const created = await createHire(email)
+      id = created
+      setStaffId(id)
+    }
+    setDocView(await apiPost(`/api/owner/staff/${id}/invite`, { email }))
+  }
+
+  // Step 4 "Review & add": activates the account. No password is created or shown here.
+  const finish = async () => {
     setSubmitError('')
     setSubmitting(true)
     try {
+      const data = await apiPost(`/api/owner/staff/${staffId}/finish`, {})
+      onFinished?.({ ...form, mongoEmployeeId: staffId, employee: data.employee })
+      onSuccess({ name: form.name.trim(), email: docView?.staff?.email || form.email.trim(), finished: true })
+      onClose()
+    } catch (err) {
+      setSubmitError(err.message || 'Could not add this staff member.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const createHire = async (inviteEmail) => {
+    {
+      setForm((f) => ({ ...f, email: inviteEmail }))
       const today = new Date()
       // The DB requires `position` and `hired_at` but the wizard doesn't ask for
       // them separately — the therapy specialty doubles as the position, and
@@ -1693,7 +1755,8 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
       const formData = new FormData()
       const fields = {
         name: form.name.trim(),
-        email: form.email.trim(),
+        email: inviteEmail,
+        selfUpload: 'true',
         phoneCode: form.phoneCode,
         phone: form.phone,
         dob: form.dob,
@@ -1714,21 +1777,16 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
         status: form.status,
       }
       Object.entries(fields).forEach(([key, val]) => formData.append(key, val ?? ''))
-      const docs = await Promise.all(DOC_FIELDS.map((d) => shrinkImage(files[d.key])))
+      // Documents are no longer sent here: the hire uploads them after signing in (step 3).
       const profile = photo ? await shrinkImage(photo, 800) : null
-      const total = [...docs, profile].reduce((n, x) => n + (x ? x.size : 0), 0)
-      if (total > MAX_UPLOAD_BYTES) {
-        const mb = (total / 1048576).toFixed(1)
-        throw new Error(`The files add up to ${mb} MB, but only about 4 MB can be uploaded at once. Use smaller PDFs or photos and try again.`)
-      }
-      DOC_FIELDS.forEach((d, i) => formData.append(d.key, docs[i]))
+      if (profile && profile.size > MAX_UPLOAD_BYTES) throw new Error('The profile photo is too large. Use a smaller photo.')
       if (profile) formData.append('photo', profile)
 
       const data = await apiPostForm('/api/employees', formData)
 
       onAdd({
         name: form.name.trim(),
-        email: form.email.trim(),
+        email: inviteEmail,
         phone: form.phone ? `${form.phoneCode} ${form.phone}` : '',
         dob: form.dob,
         gender: form.gender,
@@ -1749,13 +1807,9 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
         accountStatus: 'pending',
         documents: data.employee?.documents || {},
         photoUrl: data.employee?.profile_picture?.url ? `${API_BASE}${data.employee.profile_picture.url}` : '',
+        onboardingStatus: 'invited',
       })
-      onSuccess({ name: form.name.trim(), email: form.email.trim() })
-      onClose()
-    } catch (err) {
-      setSubmitError(err.message || 'Could not save this staff member.')
-    } finally {
-      setSubmitting(false)
+      return data.employee?._id
     }
   }
 
@@ -1786,6 +1840,8 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
         </div>
 
         <div className="os-modal-body">
+          {staffId && step < 2 && <p className="os-wizard-hint">These details were saved when the login was sent. Edit them later from the staff record.</p>}
+          <fieldset disabled={!!staffId && step < 2} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {step === 0 && (
             <div className="os-wizard-single">
               <h4 className="os-wizard-section">Personal Information</h4>
@@ -1944,28 +2000,19 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
           )}
 
           {step === 2 && (
-            <div className="os-wizard-single">
-              <h4 className="os-wizard-section">Upload Documents</h4>
-              <p className="os-wizard-hint">Upload {form.name || 'the new hire'}'s PTR, PRC license, diploma, and a valid ID. PDF, JPG, or PNG — up to 5MB each.</p>
-              {DOC_FIELDS.map((f) => (
-                <label key={f.key} className="os-doc-card os-doc-upload">
-                  <div className="os-doc-icon" style={{ background: f.tint, color: f.color }}>{f.icon}</div>
-                  <div className="os-doc-info">
-                    <div className="os-doc-label">{f.label} <span className="os-req">*</span></div>
-                    <div className={`os-doc-hint ${files[f.key] ? 'uploaded' : ''}`}>
-                      {files[f.key] ? files[f.key].name : 'PDF, JPG, PNG (max 5MB)'}
-                    </div>
-                  </div>
-                  <span className="os-doc-btn">{files[f.key] ? 'Replace' : 'Upload'}</span>
-                  <input
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    hidden
-                    onChange={(e) => setFile(f.key, e.target.files?.[0] || null)}
-                  />
-                </label>
-              ))}
-            </div>
+            <>
+              <StaffDocumentsStep
+                staffId={staffId}
+                view={docView}
+                onView={setDocView}
+                firstName={firstName}
+                defaultEmail={form.email.trim()}
+                role={form.specialty || 'Therapist'}
+                branch={form.branch}
+                onSendLogin={sendLogin}
+              />
+              {submitError && <p className="os-form-error">{submitError}</p>}
+            </>
           )}
 
           {step === 3 && (
@@ -1981,21 +2028,28 @@ function AddStaffModal({ onClose, onAdd, onSuccess, existingIds = [] }) {
               </div>
               <div className="os-doc-note">
                 <ShieldIcon />
-                <p>{form.name || 'They'} will appear under "For Review" with the documents you uploaded, so you can double-check them before approving {form.name ? `${form.name.split(' ')[0]}` : 'them'} onto your staff.</p>
+                <p>Adding {firstName || 'this person'} activates the account and moves them from "For Review" to your staff list. They get an email that the account is ready. No password is created or shown here.</p>
               </div>
               {submitError && <p className="os-form-error">{submitError}</p>}
             </div>
           )}
+          </fieldset>
         </div>
 
         <div className="os-modal-footer os-wizard-footer">
-          <button className="os-btn-cancel" onClick={step === 0 ? onClose : back} disabled={submitting}>
-            {step === 0 ? 'Cancel' : 'Back'}
-          </button>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button className="os-btn-cancel" onClick={step === 0 ? onClose : back} disabled={submitting}>
+              {step === 0 ? 'Cancel' : 'Back'}
+            </button>
+            {staffId && step >= 2 && (
+              <button className="os-btn-cancel" onClick={onClose} disabled={submitting}>Save and close</button>
+            )}
+          </div>
+          {hint && <span className={`sds-hint ${hint.tone}`}>{hint.tone === 'ok' ? '✓' : 'ⓘ'} {hint.text}</span>}
           <button
             className="os-btn-save"
             disabled={!stepValid[step] || submitting}
-            onClick={() => (step === WIZARD_STEPS.length - 1 ? submit() : next())}
+            onClick={() => (step === WIZARD_STEPS.length - 1 ? finish() : next())}
           >
             {nextLabel}
           </button>
@@ -2017,13 +2071,10 @@ function AddStaffSuccessModal({ name, email, onClose }) {
             <div className="os-success-check"><CheckCircleIcon /></div>
             <h4 className="os-wizard-section">Staff added</h4>
             <p>
-              <strong>{name}</strong>'s details and documents have been saved. They now appear under{' '}
-              <strong>For Review</strong> — mark their documents as complete and set approval to add
-              {name ? ` ${name.split(' ')[0]}` : ' them'} to your TherapyPro list.
+              <strong>{name}</strong> is now on your staff list and the account is active.
             </p>
             <p>
-              An email has been sent to <strong>{email}</strong> letting them know their application is being
-              processed and will be reviewed within 2–3 working days.
+              An email was sent to <strong>{email}</strong> saying the account is ready. No password was shown or sent.
             </p>
           </div>
         </div>
@@ -2120,6 +2171,8 @@ function mapEmployeeToApplicant(emp) {
     hiredAt: emp.hired_at || '',
     status: REVERSE_EMPLOYEE_STATUS[emp.status] || 'On Duty',
     documents: emp.documents || {},
+    // Set for hires added with the self-upload flow: they are continued in the Add New Staff modal, not approved here.
+    onboardingStatus: emp.onboarding_status || null,
   }
 }
 
@@ -2138,6 +2191,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
   const [statusFilter, setStatusFilter] = useState('All')
   const [toneFilter, setToneFilter] = useState('All')
   const [showAdd, setShowAdd] = useState(false)
+  const [resumeTarget, setResumeTarget] = useState(null) // a "For Review" hire reopened at step 3
   const [addSuccess, setAddSuccess] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [editing, setEditing] = useState(null)
@@ -2163,6 +2217,10 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         const mappedApplicants = forReview.map(mapEmployeeToApplicant)
         setStaff((prev) => [...mappedStaff, ...prev.filter((s) => !s.mongoEmployeeId)])
         setApplicants((prev) => [...mappedApplicants, ...prev.filter((a) => !a.mongoEmployeeId)])
+        // The "Documents received" notification links here with ?resume=<staff id>: reopen that hire at step 3.
+        const resumeId = new URLSearchParams(window.location.search).get('resume')
+        const target = resumeId && mappedApplicants.find((a) => String(a.mongoEmployeeId) === resumeId && a.onboardingStatus)
+        if (target) setResumeTarget(target)
       })
       .catch(() => {})
     return () => { cancelled = true }
@@ -2293,6 +2351,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         employment: form.employment, licenseExpiry: form.licenseExpiry,
         position: form.position, hiredAt: form.hiredAt, status: form.status,
         documents: form.documents || {}, photoUrl: form.photoUrl || '',
+        onboardingStatus: form.onboardingStatus || null,
       },
       ...prev,
     ])
@@ -2413,6 +2472,26 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
     } finally {
       setLeaveBusy(false)
     }
+  }
+
+  // Step 4 "Review & add" finished: the hire leaves "For Review" and joins the staff list.
+  const handleOnboardingFinished = (form) => {
+    const id = form.mongoEmployeeId
+    const emp = form.employee
+    setApplicants((prev) => prev.filter((a) => a.mongoEmployeeId !== id))
+    setStaff((prev) => [
+      emp ? mapEmployeeDoc({ ...emp, branch_id: { branch_name: form.branch }, user_id: { is_verified: true } }) : { id, mongoEmployeeId: id, name: form.name, email: form.email, specialty: form.specialty, branch: form.branch, status: 'On Duty', archived: false, documents: {} },
+      ...prev.filter((s) => s.mongoEmployeeId !== id),
+    ])
+    logStaff('✅', `Reviewed documents and added ${form.name} as ${form.specialty || 'staff'} (${branchLabel(form.branch)})`, id)
+  }
+
+  // Reload one hire's chip after the modal closes (documents may have arrived meanwhile).
+  const refreshApplicants = () => {
+    apiGet('/api/employees').then((data) => {
+      const forReview = (data.employees || []).filter((e) => !e.approved_at).map(mapEmployeeToApplicant)
+      setApplicants((prev) => [...forReview, ...prev.filter((a) => !a.mongoEmployeeId)])
+    }).catch(() => {})
   }
 
   const handleApproveApplicant = async (applicant) => {
@@ -2544,6 +2623,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
           applicants={applicants}
           onApprove={handleApproveApplicant}
           onReject={handleRejectApplicant}
+          onResume={(a) => setResumeTarget(a)}
         />
       )}
 
@@ -2789,10 +2869,13 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         </div>
       )}
 
-      {showAdd && (
+      {(showAdd || resumeTarget) && (
         <AddStaffModal
-          onClose={() => setShowAdd(false)}
+          key={resumeTarget?.mongoEmployeeId || 'new'}
+          resume={resumeTarget}
+          onClose={() => { setShowAdd(false); setResumeTarget(null); refreshApplicants() }}
           onAdd={handleAdd}
+          onFinished={handleOnboardingFinished}
           onSuccess={(info) => setAddSuccess(info)}
           existingIds={[...staff, ...applicants].map((s) => s.employeeId).filter(Boolean)}
         />

@@ -30,6 +30,7 @@
     "dexie": "^4.4.6",
     "express": "^5.2.1",
     "fflate": "^0.8.3",
+    "google-auth-library": "^10.9.1",
     "helmet": "^8.3.0",
     "jsbarcode": "^3.12.3",
     "jspdf": "^4.2.1",

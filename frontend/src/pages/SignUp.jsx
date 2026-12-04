@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import LogoCircle from '../components/LogoCircle'
+import SocialButtons from '../components/SocialButtons'
 import { sha256Hex } from '../utils/hash'
 import './SignUp.css'
 
@@ -52,15 +53,16 @@ function BadgeIcon() {
   )
 }
 
-const ROLES = ['Therapist', 'Patient']
+// Self sign up creates Patient accounts only; staff join by invitation (the server enforces this too).
+const ROLES = ['Patient']
 
-export default function SignUp({ onLogoClick, onLoginClick }) {
+export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) {
   const navigate = useNavigate()
   const [showPassword, setShowPassword] = useState(false)
   const [fullName, setFullName] = useState('')
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState('')
+  const [role, setRole] = useState('Patient')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -177,12 +179,15 @@ export default function SignUp({ onLogoClick, onLoginClick }) {
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
               >
-                <option value="" disabled>Select your role</option>
                 {ROLES.map((r) => (
                   <option key={r} value={r}>{r}</option>
                 ))}
               </select>
             </div>
+            <p className="signup-role-note">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+              Self sign up is for patients. Therapists, managers and owners join by invitation from the clinic.
+            </p>
           </div>
 
           <div className="form-group">
@@ -227,6 +232,8 @@ export default function SignUp({ onLogoClick, onLoginClick }) {
             {submitting ? 'Creating account…' : 'Sign up'}
           </button>
         </form>
+
+        {onSocialSignedIn && <SocialButtons label="or sign up with" text="signup_with" onSignedIn={onSocialSignedIn} disabled={submitting} />}
 
         <p className="login-text">
           Already have an account?{' '}

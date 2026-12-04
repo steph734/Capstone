@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import TherapistSetupModal from './components/TherapistSetupModal'
+import StaffInvite from './pages/StaffInvite'
 import useEntitlements, { invalidateEntitlements, clearEntitlements } from './hooks/useEntitlements'
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { MessagesProvider } from './context/MessagesContext'
@@ -26,6 +28,8 @@ import './GlobalToast.css'
 import Splash from './pages/Splash'
 import Login from './pages/Login'
 import SignUp from './pages/SignUp'
+import SocialFinishSetup from './pages/SocialFinishSetup'
+import LinkAccount from './pages/LinkAccount'
 import VerifyOtp from './pages/VerifyOtp'
 import ForgotPassword from './pages/ForgotPassword'
 import VerifyResetOtp from './pages/VerifyResetOtp'
@@ -154,7 +158,7 @@ function RecommendationBookingRoute(props) {
 }
 
 // Login wrapper to handle authentication
-function LoginWrapper({ onLogin, onVerify2fa }) {
+function LoginWrapper({ onLogin, onVerify2fa, onSocialSignedIn }) {
   const navigate = useNavigate()
   
   const handleLogin = async (email, password) => {
@@ -173,6 +177,7 @@ function LoginWrapper({ onLogin, onVerify2fa }) {
       onSignUpClick={() => navigate('/signup')}
       onForgotPasswordClick={() => navigate('/forgot-password')}
       onLogin={handleLogin}
+      onSocialSignedIn={onSocialSignedIn}
       onVerify2fa={async (email, code) => {
         const result = await onVerify2fa(email, code)
         if (result.success) navigate(landingPath(result.user?.role))
@@ -195,12 +200,15 @@ function App() {
     }
   })
   useEffect(() => { localStorage.removeItem('activePlan'); localStorage.removeItem('activePlanTrialEnds') }, []) // old client-side plan values are no longer used
+  // A new hire from "Add New Staff" who has not been activated yet: only the setup modal is shown (the API refuses
+  // everything else with ONBOARDING_REQUIRED until the Owner finishes "Review & add").
+  const inSetup = isAuthenticated && !currentUser?.scope && currentUser?.onboarding === true
   const [ownerBetaTier, setOwnerBetaTier] = useState(() => localStorage.getItem('betaTier') || null)
   // The paid, active subscription tier ('silver' | 'gold' | null). Set once a
   // Stripe payment succeeds; supersedes the beta preview flag above.
   // The clinic's plan comes from the server (GET /api/me/entitlements), resolved from its stored subscription. It is NOT kept
   // in localStorage / sessionStorage / the login token, so every role sees the same plan and a downgrade reaches everyone.
-  const { ent: clinicEnt } = useEntitlements({ enabled: isAuthenticated })
+  const { ent: clinicEnt } = useEntitlements({ enabled: isAuthenticated && !inSetup })
   const ownerActivePlan = clinicEnt && clinicEnt.plan_key !== 'FREE' ? clinicEnt.plan_key.toLowerCase() : null
   // ISO date string when the current plan is on a free trial, else null.
   const ownerPlanTrialEnds = clinicEnt?.is_trial ? clinicEnt.renews_at : null
@@ -218,7 +226,7 @@ function App() {
   // their last data with no connection. Everything stops on logout (handleLogout), which also
   // erases the local copy.
   // Never during a Super Admin view (view-as / module / sandbox): offline sync would write as the viewed person.
-  const syncRole = isAuthenticated && !currentUser?.scope && ['Therapist', 'Patient', 'Owner'].includes(currentUser?.role) ? currentUser.role : null
+  const syncRole = isAuthenticated && !inSetup && !currentUser?.scope && ['Therapist', 'Patient', 'Owner'].includes(currentUser?.role) ? currentUser.role : null
   useEffect(() => {
     if (syncRole) {
       startSync(syncRole)
@@ -438,6 +446,37 @@ function App() {
     })
   }
 
+  // One-time staff sign-in link (/staff-invite): the server already checked the link and opened a session.
+  const handleInviteSignIn = (user, token) => {
+    setSessionToken(token)
+    setBranchScope('')
+    const u = { avatar: '/therapy-pro-logo.png', ...user }
+    setIsAuthenticated(true)
+    setCurrentUser(u)
+    localStorage.setItem('isAuthenticated', 'true')
+    localStorage.setItem('currentUser', JSON.stringify(u))
+  }
+
+  // Continue with Google / Facebook: the server verified the provider and issued the same session as the password
+  // login. Stores it the same way and returns where to land (the normal role redirect).
+  const handleSocialSignIn = useCallback((user, token) => {
+    handleInviteSignIn(user, token)
+    setLoginToast('Login successful!')
+    return landingPath(user?.role)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A therapist's setup state is confirmed with the server on every load (the flag in localStorage is only a hint).
+  useEffect(() => {
+    if (!isAuthenticated || currentUser?.scope || currentUser?.role !== 'Therapist') return undefined
+    let cancelled = false
+    authFetch('/api/me/onboarding')
+      .then((d) => { if (!cancelled && Boolean(d.required) !== Boolean(currentUser?.onboarding)) handleUpdateUser({ onboarding: Boolean(d.required) }) })
+      .catch(() => {})
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, currentUser?.email, currentUser?.role])
+  const finishSetup = useCallback(() => handleUpdateUser({ onboarding: false }), []) // eslint-disable-line react-hooks/exhaustive-deps
+
   // The saved name and photo (from the server) are applied to the signed-in user as soon as the app knows who
   // they are, so every page and sidebar shows them after a reload or a fresh login, not only the profile page.
   useEffect(() => {
@@ -472,7 +511,11 @@ function App() {
       <IdleGate isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout} />
       {isAuthenticated && currentUser?.scope && <ScopeRibbons user={currentUser} onExit={leaveView} />}
       <DowntimeProvider isAuthenticated={isAuthenticated} role={currentUser?.role} onLogout={handleLogout}>
+      {inSetup ? (
+        <TherapistSetupModal user={currentUser} onLogout={handleLogout} onComplete={finishSetup} />
+      ) : (
       <Routes>
+        <Route path="/staff-invite" element={<StaffInvite onSignedIn={handleInviteSignIn} />} />
         <Route path="/confirm-email" element={<ConfirmEmailPage />} />
         <Route path="/accept-manager-invite" element={<AcceptManagerInvitePage />} />
         <Route path="/session-expired" element={<SessionExpiredPage />} />
@@ -493,14 +536,22 @@ function App() {
             isAuthenticated ? (
               <Navigate to={landingPath(currentUser?.role)} replace />
             ) : (
-              <LoginWrapper onLogin={handleLogin} onVerify2fa={handleVerify2fa} />
+              <LoginWrapper onLogin={handleLogin} onVerify2fa={handleVerify2fa} onSocialSignedIn={handleSocialSignIn} />
             )
-          } 
+          }
         />
-        
+
         <Route
           path="/signup"
-          element={<SignUp />}
+          element={<SignUp onSocialSignedIn={handleSocialSignIn} />}
+        />
+        <Route
+          path="/signup/finish"
+          element={isAuthenticated ? <Navigate to={landingPath(currentUser?.role)} replace /> : <SocialFinishSetup onSignedIn={handleSocialSignIn} />}
+        />
+        <Route
+          path="/link-account"
+          element={isAuthenticated ? <Navigate to={landingPath(currentUser?.role)} replace /> : <LinkAccount onSignedIn={handleSocialSignIn} />}
         />
 
         <Route
@@ -1676,8 +1727,9 @@ function App() {
           }
         />
       </Routes>
+      )}
       </DowntimeProvider>
-      {isAuthenticated && ['Owner', 'Therapist', 'Patient'].includes(currentUser?.role) && <PaoBot user={currentUser} />}
+      {isAuthenticated && !inSetup && ['Owner', 'Therapist', 'Patient'].includes(currentUser?.role) && <PaoBot user={currentUser} />}
       {/* Therapists have the sync pill in their page header; patients and owners get a floating one. */}
       {isAuthenticated && ['Owner', 'Patient'].includes(currentUser?.role) && <SyncStatus floating />}
     </Router>

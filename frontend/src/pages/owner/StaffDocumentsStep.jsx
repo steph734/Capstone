@@ -89,15 +89,22 @@ export default function StaffDocumentsStep({ staffId, view, onView, firstName, d
     try { await fn() } catch (err) { setError(err.message || 'Something went wrong. Please try again.') } finally { setBusy('') }
   }
 
-  const send = () => run('send', async () => {
-    const e = email.trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error('Enter a valid email address.')
-    await onSendLogin(e)
-  })
-  const resend = () => run('resend', async () => {
-    onView(await apiPost(`/api/owner/staff/${staffId}/invite`, {}))
-    setNotice('A new sign-in link was sent. The older link no longer works.')
-  })
+  // Send / Resend go through a confirmation, then a success screen.
+  const [confirm, setConfirm] = useState(null) // null | 'send' | 'resend'
+  const [sent, setSent] = useState(null) // { email, expiresAt, resent }
+  const askSend = () => {
+    setError(''); setNotice('')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError('Enter a valid email address.'); return }
+    setConfirm('send')
+  }
+  const askResend = () => { setError(''); setNotice(''); setConfirm('resend') }
+  const doConfirmed = async () => {
+    const resent = confirm === 'resend'
+    let v
+    if (resent) { v = await apiPost(`/api/owner/staff/${staffId}/invite`, {}); onView(v) } else v = await onSendLogin(email.trim())
+    setConfirm(null)
+    setSent({ email: v?.invite?.email || email.trim(), expiresAt: v?.invite?.expires_at || null, resent })
+  }
   const uploadBehalf = (type, file) => run(`up-${type}`, async () => {
     onView(await uploadDocument(`/api/owner/staff/${staffId}/documents/${type}`, file))
   })
@@ -182,8 +189,8 @@ export default function StaffDocumentsStep({ staffId, view, onView, firstName, d
                 <li><Icon name="check" size={15} />Temporary password is never shown to you</li>
                 <li><Icon name="check" size={15} />Role: {role || 'Therapist'}{branch ? ` · Branch: ${branch}` : ''}</li>
               </ul>
-              <button type="button" className="sds-btn-primary" onClick={send} disabled={!!busy}>
-                <Icon name="send" size={17} /> {busy === 'send' ? 'Sending…' : 'Send login and request documents'}
+              <button type="button" className="sds-btn-primary" onClick={askSend} disabled={!!busy}>
+                <Icon name="send" size={17} /> Send login and request documents
               </button>
             </div>
           </div>
@@ -209,8 +216,8 @@ export default function StaffDocumentsStep({ staffId, view, onView, firstName, d
                   </span>
                 ) : <span>Documents were uploaded on their behalf. Send a login so {name} can sign in.</span>}
               </div>
-              <button type="button" className="sds-btn-ghost" onClick={resend} disabled={!!busy}>
-                <Icon name="refresh" size={16} /> {busy === 'resend' ? 'Sending…' : inv ? 'Resend login' : 'Send login'}
+              <button type="button" className="sds-btn-ghost" onClick={askResend} disabled={!!busy}>
+                <Icon name="refresh" size={16} /> {inv ? 'Resend login' : 'Send login'}
               </button>
             </div>
           )}
@@ -234,6 +241,19 @@ export default function StaffDocumentsStep({ staffId, view, onView, firstName, d
       {notice && <p className="sds-notice">{notice}</p>}
       {error && <p className="sds-error" role="alert">{error}</p>}
 
+      {confirm && (
+        <ConfirmSendDialog
+          resend={confirm === 'resend' && !!inv}
+          name={name}
+          email={confirm === 'resend' ? inv?.email || email.trim() : email.trim()}
+          role={role}
+          branch={branch}
+          onCancel={() => setConfirm(null)}
+          onConfirm={doConfirmed}
+        />
+      )}
+      {sent && <SentDialog {...sent} name={name} onClose={() => setSent(null)} />}
+
       {askOpen && (
         <AskReplaceDialog
           docs={docs.filter((d) => d.status === 'uploaded')}
@@ -246,6 +266,63 @@ export default function StaffDocumentsStep({ staffId, view, onView, firstName, d
           }}
         />
       )}
+    </div>
+  )
+}
+
+// "Send login and request documents?" — shows exactly who gets what before the email goes out.
+function ConfirmSendDialog({ resend, name, email, role, branch, onCancel, onConfirm }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const go = async () => {
+    setBusy(true); setError('')
+    try { await onConfirm() } catch (err) { setError(err.message || 'Could not send the email. Please try again.'); setBusy(false) }
+  }
+  return (
+    <div className="sds-dialog-backdrop" onClick={() => !busy && onCancel()}>
+      <div className="sds-dialog sds-dialog-center" role="dialog" aria-modal="true" aria-labelledby="sds-confirm-title" onClick={(e) => e.stopPropagation()}>
+        <span className="sds-dialog-badge"><Icon name="mail" size={26} /></span>
+        <h5 id="sds-confirm-title">{resend ? 'Resend the sign-in link?' : 'Send login and request documents?'}</h5>
+        <p>{resend
+          ? `${name} gets a new one-time link. The link sent earlier stops working right away.`
+          : `${name} gets an email with a one-time sign-in link, then sets a password and uploads 4 documents.`}</p>
+        <div className="sds-summary">
+          <div><span>Send to</span><strong>{email}</strong></div>
+          <div><span>Role</span><strong>{role || 'Therapist'}</strong></div>
+          {branch && <div><span>Branch</span><strong>{branch}</strong></div>}
+          <div><span>Link expires</span><strong>48 hours after sending</strong></div>
+        </div>
+        {!resend && <p className="sds-small">Check the email address: it is the account's sign-in email. It can only be changed before they sign in.</p>}
+        {error && <p className="sds-error" role="alert">{error}</p>}
+        <div className="sds-dialog-actions">
+          <button type="button" className="sds-btn-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button type="button" className="sds-btn-primary sds-btn-inline" onClick={go} disabled={busy}>
+            <Icon name="send" size={16} /> {busy ? 'Sending…' : resend ? 'Resend link' : 'Send login'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Shown once the email is on its way.
+function SentDialog({ email, expiresAt, resent, name, onClose }) {
+  return (
+    <div className="sds-dialog-backdrop" onClick={onClose}>
+      <div className="sds-dialog sds-dialog-center" role="dialog" aria-modal="true" aria-labelledby="sds-sent-title" onClick={(e) => e.stopPropagation()}>
+        <span className="sds-dialog-badge sds-dialog-badge-ok"><Icon name="check" size={28} /></span>
+        <h5 id="sds-sent-title">{resent ? 'New link sent' : 'Login sent'}</h5>
+        <p>We emailed a one-time sign-in link to <strong>{email}</strong>.{expiresAt ? ` It expires ${dayTime(expiresAt)}.` : ''}{resent ? ' The older link no longer works.' : ''}</p>
+        <ul className="sds-checks sds-checks-left">
+          <li><Icon name="check" size={15} />{name.charAt(0).toUpperCase() + name.slice(1)} sets a new password on first sign-in</li>
+          <li><Icon name="check" size={15} />Then uploads PTR, PRC license, diploma and valid ID</li>
+          <li><Icon name="check" size={15} />You get a notification and an email when all 4 arrive</li>
+        </ul>
+        <p className="sds-small">You can close the Add New Staff window. They stay under "For Review", and Continue brings you back here.</p>
+        <div className="sds-dialog-actions sds-dialog-actions-center">
+          <button type="button" className="sds-btn-primary sds-btn-inline" onClick={onClose} autoFocus>Got it</button>
+        </div>
+      </div>
     </div>
   )
 }

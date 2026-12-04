@@ -67,6 +67,18 @@
 .sds-dialog > p { margin: 0 0 16px; font-size: 13.5px; color: var(--sds-muted); }
 .sds-input { display: block; width: 100%; box-sizing: border-box; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--sds-line); border-radius: 10px; background: #fff; font: inherit; font-size: 14px; color: var(--sds-text); resize: vertical; }
 .sds-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.sds-dialog-actions-center { justify-content: center; }
+.sds-dialog-center { max-width: 460px; text-align: center; }
+.sds-dialog-center > p { margin-bottom: 14px; line-height: 1.55; }
+.sds-dialog-badge { width: 60px; height: 60px; margin: 0 auto 14px; border-radius: 50%; background: #e6f3ee; color: var(--sds-ink, #1d4a3c); display: grid; place-items: center; }
+.sds-dialog-badge-ok { background: #e1f4ea; color: #1f8a5b; }
+.sds-summary { margin: 0 0 12px; padding: 4px 16px; border: 1px solid #e3ece7; border-radius: 12px; background: #f7fbf9; text-align: left; }
+.sds-summary > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 13.5px; border-bottom: 1px solid #e9f0ec; }
+.sds-summary > div:last-child { border-bottom: 0; }
+.sds-summary span { color: #6b7c75; flex: 0 0 auto; }
+.sds-summary strong { color: #1d4a3c; text-align: right; overflow-wrap: anywhere; }
+.sds-small { margin: 0 0 14px; font-size: 12.5px; color: #6b7c75; line-height: 1.5; }
+.sds-checks-left { text-align: left; margin: 0 0 14px; padding: 12px 16px; border-radius: 12px; background: #f2faf6; }
 
 /* Footer hint next to the wizard's Next button */
 .sds-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sds-muted, #6b7c75); text-align: center; }

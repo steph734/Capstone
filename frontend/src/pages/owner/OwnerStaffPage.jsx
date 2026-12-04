@@ -1724,7 +1724,9 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
       id = created
       setStaffId(id)
     }
-    setDocView(await apiPost(`/api/owner/staff/${id}/invite`, { email }))
+    const view = await apiPost(`/api/owner/staff/${id}/invite`, { email })
+    setDocView(view)
+    return view
   }
 
   // Step 4 "Review & add": activates the account. No password is created or shown here.

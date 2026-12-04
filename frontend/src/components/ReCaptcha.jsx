@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import './ReCaptcha.css'
 
-const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY
+// Google reCAPTCHA v2 checkbox. The server checks the token (api/_lib/recaptcha.js, RECAPTCHA_SECRET_KEY).
+// Without VITE_RECAPTCHA_SITE_KEY in the build nothing is shown and forms do not ask for it.
+const SITE_KEY = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY || '').trim()
+export const RECAPTCHA_ENABLED = !!SITE_KEY
 const MOBILE_BREAKPOINT = 768
 
 const WIDGET = {
@@ -58,13 +61,21 @@ function computeLayout(hostWidth) {
   }
 }
 
-export default function ReCaptcha({ onChange, onExpired }) {
+// ref.reset(): a token works only once, so a form calls this after a failed attempt.
+const ReCaptcha = forwardRef(function ReCaptcha({ onChange, onExpired }, ref) {
   const hostRef = useRef(null)
   const mountRef = useRef(null)
   const widgetIdRef = useRef(null)
   const onChangeRef = useRef(onChange)
   const onExpiredRef = useRef(onExpired)
   const [layout, setLayout] = useState(null)
+
+  useImperativeHandle(ref, () => ({
+    reset() {
+      try { if (widgetIdRef.current !== null) window.grecaptcha?.reset(widgetIdRef.current) } catch { /* widget gone */ }
+      onChangeRef.current?.(null)
+    },
+  }), [])
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -122,6 +133,7 @@ export default function ReCaptcha({ onChange, onExpired }) {
           onChangeRef.current?.(null)
           onExpiredRef.current?.()
         },
+        'error-callback': () => onChangeRef.current?.(null),
       })
     }
 
@@ -138,6 +150,8 @@ export default function ReCaptcha({ onChange, onExpired }) {
       if (mountRef.current) mountRef.current.innerHTML = ''
     }
   }, [layout?.size])
+
+  if (!SITE_KEY) return null
 
   const scale = layout?.scale ?? 1
   const scaleStyle =
@@ -167,4 +181,6 @@ export default function ReCaptcha({ onChange, onExpired }) {
       </div>
     </div>
   )
-}
+})
+
+export default ReCaptcha

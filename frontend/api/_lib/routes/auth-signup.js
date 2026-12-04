@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { getMongo } from '../mongo.js'
+import { requireRecaptcha } from '../recaptcha.js'
 import { User } from '../models/user.js'
 import { EmailOtp } from '../models/emailOtp.js'
 import { OTP_TTL_MS, generateCode, hashCode, sendOtpEmail } from '../otp.js'
@@ -39,6 +40,9 @@ export default async function handler(req, res) {
     if (!full_name || !username || !email || !role || !password) {
       return res.status(400).json({ error: 'All fields are required.' })
     }
+    // "I'm not a robot" (api/_lib/recaptcha.js).
+    const fwd = req.headers['x-forwarded-for']
+    if (!(await requireRecaptcha(req, res, fwd ? String(fwd).split(',')[0].trim() : req.socket?.remoteAddress))) return
     if (!EMAIL_RE.test(email)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' })
     }

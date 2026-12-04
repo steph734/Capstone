@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import ReCaptcha, { RECAPTCHA_ENABLED } from '../components/ReCaptcha'
 import LogoCircle from '../components/LogoCircle'
 import SocialButtons from '../components/SocialButtons'
 import { sha256Hex } from '../utils/hash'
@@ -70,6 +71,9 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  // "I'm not a robot": one-time token, checked by /api/auth/signup.
+  const [captchaToken, setCaptchaToken] = useState(null)
+  const captchaRef = useRef(null)
   const strength = passwordStrength(password)
 
   const handleSubmit = async (e) => {
@@ -84,8 +88,13 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
       setError('Password must be at least 8 characters.')
       return
     }
+    if (RECAPTCHA_ENABLED && !captchaToken) {
+      setError('Please tick "I\'m not a robot".')
+      return
+    }
 
     setSubmitting(true)
+    let created = false
     try {
       // Hashed client-side so the raw password never appears in the request
       // payload — must match the hashing done at login (App.jsx) and reset
@@ -100,10 +109,12 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
           email: email.trim(),
           role,
           password: passwordHash,
+          captchaToken,
         }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Could not create your account.')
+      created = true
       // Account created in MongoDB (unverified). A 6-digit code was emailed —
       // send them to the verification screen before they can sign in.
       navigate('/verify-otp', {
@@ -117,6 +128,8 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
       )
     } finally {
       setSubmitting(false)
+      // The token was used up: a retry needs the box ticked again.
+      if (!created) captchaRef.current?.reset()
     }
   }
 
@@ -235,9 +248,11 @@ export default function SignUp({ onLogoClick, onLoginClick, onSocialSignedIn }) 
             {password && <span className="signup-sr-only" aria-live="polite">Password strength: {STRENGTH_LABEL[strength]}</span>}
           </div>
 
+          <ReCaptcha ref={captchaRef} onChange={(t) => { setCaptchaToken(t); if (t) setError('') }} />
+
           {error && <p className="signup-error" role="alert">{error}</p>}
 
-          <button type="submit" className="signup-btn" disabled={submitting}>
+          <button type="submit" className="signup-btn" disabled={submitting || (RECAPTCHA_ENABLED && !captchaToken)}>
             {submitting ? 'Creating account…' : 'Sign up'}
           </button>
           <p className="signup-terms">By creating an account you agree to the Terms and Privacy Policy.</p>

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import ReCaptcha, { RECAPTCHA_ENABLED } from '../components/ReCaptcha'
 import LogoCircle from '../components/LogoCircle'
 import SocialButtons from '../components/SocialButtons'
 import { notifyDowntime } from '../downtime/api'
@@ -57,15 +58,19 @@ export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClic
   // Therapist / owner accounts get a second step: the 6-digit code we email.
   const [twoFactorEmail, setTwoFactorEmail] = useState('')
   const [code, setCode] = useState('')
+  // "I'm not a robot": a one-time token, sent with the sign-in and checked by the server.
+  const [captchaToken, setCaptchaToken] = useState(null)
+  const captchaRef = useRef(null)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!onLogin || isSubmitting) return
+    if (RECAPTCHA_ENABLED && !captchaToken) { setLoginError('Please tick "I\'m not a robot".'); return }
 
     setLoginError('')
     setNotice('')
     setIsSubmitting(true)
-    const result = await onLogin(email, password)
+    const result = await onLogin(email, password, captchaToken)
 
     // On success the wrapper navigates away immediately (a global toast
     // shows on the page the user lands on), so this component unmounts
@@ -73,6 +78,8 @@ export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClic
     if (result?.success) return
 
     setIsSubmitting(false)
+    // The token was used up by that attempt: the box must be ticked again.
+    captchaRef.current?.reset()
     if (result?.requires2fa) {
       setTwoFactorEmail(result.email || email)
       setNotice(result.message || 'We emailed you a 6-digit sign-in code.')
@@ -199,7 +206,9 @@ export default function Login({ onLogoClick, onSignUpClick, onForgotPasswordClic
             </button>
           </div>
 
-          <button type="submit" className="login-btn" disabled={isSubmitting} aria-busy={isSubmitting}>
+          <ReCaptcha ref={captchaRef} onChange={(t) => { setCaptchaToken(t); if (t) setLoginError('') }} />
+
+          <button type="submit" className="login-btn" disabled={isSubmitting || (RECAPTCHA_ENABLED && !captchaToken)} aria-busy={isSubmitting}>
             {isSubmitting ? (
               <>
                 <span className="login-btn-spinner" aria-hidden="true" />

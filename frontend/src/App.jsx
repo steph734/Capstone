@@ -161,8 +161,8 @@ function RecommendationBookingRoute(props) {
 function LoginWrapper({ onLogin, onVerify2fa, onSocialSignedIn }) {
   const navigate = useNavigate()
   
-  const handleLogin = async (email, password) => {
-    const result = await onLogin(email, password)
+  const handleLogin = async (email, password, captchaToken) => {
+    const result = await onLogin(email, password, captchaToken)
     if (result.success) {
       navigate(landingPath(result.user?.role))
     } else if (result.requiresVerification) {
@@ -255,7 +255,8 @@ function App() {
   // The plan is changed on the server (payment confirm, trial, downgrade); this just refreshes what every page shows.
   const handleOwnerPlanActivate = () => { invalidateEntitlements() }
 
-  const handleLogin = async (email, password) => {
+  // `captchaToken`: the reCAPTCHA checkbox token from the login form; /api/auth/login checks it with Google.
+  const handleLogin = async (email, password, captchaToken = null) => {
     const typedEmail = String(email || '').trim().toLowerCase()
 
     // 1. Local check: built-in password, or one set via the reset flow in THIS
@@ -308,7 +309,7 @@ function App() {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: typedEmail, password: passwordHash }),
+          body: JSON.stringify({ email: typedEmail, password: passwordHash, captchaToken }),
         })
         const data = await res.json().catch(() => ({}))
         if (res.ok && data.requires2fa) {
@@ -321,6 +322,8 @@ function App() {
         } else if (res.status === 503 && data.code === 'SYSTEM_DOWNTIME') {
           // The system is down for an update and this role may not sign in: Login shows the maintenance screen, not an error.
           return { success: false, maintenance: true, message: data.error }
+        } else if (res.status === 400 && data.code === 'CAPTCHA_FAILED') {
+          return { success: false, message: data.error }
         } else if (res.status === 403 && data.code === 'TEMP_PASSWORD_EXPIRED') {
           // A new hire's emailed temporary password is only valid for 48 hours.
           return { success: false, message: data.error }
@@ -354,10 +357,12 @@ function App() {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: typedEmail, password: passwordHash }),
+          body: JSON.stringify({ email: typedEmail, password: passwordHash, captchaToken }),
         })
         const data = await res.json().catch(() => ({}))
         if (res.status === 503 && data.code === 'SYSTEM_DOWNTIME') { setSessionToken(''); return { success: false, maintenance: true, message: data.error } }
+        // The built-in demo accounts pass the same "I'm not a robot" check.
+        if (res.status === 400 && data.code === 'CAPTCHA_FAILED') { setSessionToken(''); return { success: false, message: data.error } }
         setSessionToken(res.ok && data.token ? data.token : '')
       } catch {
         setSessionToken('')

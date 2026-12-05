@@ -1,0 +1,98 @@
+/* Therapist setup modal, redesigned shell + step 1 (mockups 371-372). Prefix ts-.
+   Palette: dark green #234B3F, success #1E8A5A on #E8F6EF, waiting/warning #E0701A on #FFF8EE (never red). */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap');
+
+.ts-backdrop {
+  --ts-ink: #234B3F; --ts-text: #2F4A41; --ts-muted: #5F7A70; --ts-line: #D5E2DC;
+  --ts-ok: #1E8A5A; --ts-ok-bg: #E8F6EF; --ts-warn: #E0701A; --ts-warn-bg: #FFF8EE;
+  position: fixed; inset: 0; z-index: 3000; background: #6E8A80;
+  display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto;
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif; color: var(--ts-text);
+}
+.ts-card {
+  position: relative; width: 520px; max-width: 100%; margin: auto; box-sizing: border-box;
+  background: #fff; border-radius: 24px; padding: 26px 30px 30px;
+  box-shadow: 0 24px 60px rgba(20, 45, 37, .28), 0 2px 8px rgba(20, 45, 37, .08);
+}
+.ts-card-wide { width: 580px; }
+@media (max-width: 560px) { .ts-card { padding: 22px 20px 24px; border-radius: 20px; } }
+
+/* Top row: Step N of 3 · dots · label · X */
+.ts-top { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 18px; }
+.ts-stepno { font-size: 13.5px; font-weight: 700; color: var(--ts-muted); white-space: nowrap; }
+.ts-dots { display: inline-flex; align-items: center; gap: 5px; }
+.ts-dots i { display: block; width: 6px; height: 6px; border-radius: 999px; background: #DCE6E1; }
+.ts-dots i.done { background: var(--ts-ink); }
+.ts-dots i.cur { width: 26px; background: var(--ts-ink); }
+.ts-steplabel { font-size: 13.5px; font-weight: 700; color: var(--ts-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-x {
+  margin-left: auto; width: 34px; height: 34px; flex: 0 0 auto; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: 10px; background: transparent; color: var(--ts-muted); cursor: pointer;
+}
+.ts-x:hover { background: #EEF4F1; color: var(--ts-ink); }
+
+/* Title + Pao */
+.ts-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+.ts-titlerow h2 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 25px; font-weight: 700; line-height: 1.25; color: var(--ts-ink); }
+.ts-pao { width: 54px; height: 54px; object-fit: contain; flex: 0 0 auto; }
+.ts-lead { margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: var(--ts-muted); }
+@media (max-width: 400px) { .ts-titlerow h2 { font-size: 22px; } .ts-pao { width: 44px; height: 44px; } }
+
+/* Password fields */
+.ts-field { margin-bottom: 16px; }
+.ts-field label { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 700; color: #1F3A31; }
+.ts-input-wrap { position: relative; }
+.ts-input-wrap input {
+  display: block; width: 100%; height: 52px; box-sizing: border-box; padding: 0 84px 0 16px;
+  border: 1px solid var(--ts-line); border-radius: 13px; background: #fff;
+  font: inherit; font-size: 15.5px; color: #1F3A31; letter-spacing: .02em; outline: 0;
+  transition: border-color .15s, box-shadow .15s;
+}
+.ts-input-wrap input::placeholder { color: #9AACA4; letter-spacing: 0; }
+.ts-input-wrap input:focus { border: 1.5px solid var(--ts-ink); box-shadow: 0 0 0 4px rgba(35, 75, 63, .12); }
+.ts-field-ok { position: absolute; right: 50px; top: 50%; transform: translateY(-50%); color: var(--ts-ok); display: flex; }
+.ts-eye {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 9px; background: transparent; color: #5F7A70; cursor: pointer;
+}
+.ts-eye:hover { background: #F1F6F3; color: var(--ts-ink); }
+.ts-eye:focus-visible, .ts-x:focus-visible, .ts-btn:focus-visible, .ts-btn-outline:focus-visible { outline: 2px solid var(--ts-ink); outline-offset: 2px; }
+
+/* Live requirement pills */
+.ts-pills { list-style: none; margin: 4px 0 24px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ts-pills li {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+  background: #F0F4F2; color: #5F7A70; font-size: 13.5px; font-weight: 600; transition: background .15s, color .15s;
+}
+.ts-pills li svg { color: #9AACA4; }
+.ts-pills li.ok { background: var(--ts-ok-bg); color: var(--ts-ok); }
+.ts-pills li.ok svg { color: var(--ts-ok); }
+.ts-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Buttons */
+.ts-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; padding: 0 24px;
+  border: 0; border-radius: 13px; background: var(--ts-ink); color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+  transition: background .15s, opacity .15s;
+}
+.ts-btn:hover:not(:disabled) { background: #1A3A30; }
+.ts-btn:disabled { opacity: .4; cursor: not-allowed; }
+.ts-btn-block { width: 100%; }
+.ts-btn-outline {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 20px;
+  border: 1.5px solid var(--ts-line); border-radius: 13px; background: #fff; color: var(--ts-ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.ts-btn-outline:hover { background: #F4F8F6; }
+.ts-error { margin: -10px 0 16px; padding: 10px 12px; border-radius: 10px; background: var(--ts-warn-bg); color: #A4500F; font-size: 14px; font-weight: 600; }
+
+/* "Leave setup?" */
+.ts-leave { position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 255, 255, .86); display: grid; place-items: center; padding: 20px; z-index: 2; }
+.ts-leave-box { width: 100%; max-width: 340px; padding: 22px; border-radius: 18px; background: #fff; border: 1px solid var(--ts-line); box-shadow: 0 14px 40px rgba(20, 45, 37, .18); text-align: center; }
+.ts-leave-box h3 { margin: 0 0 6px; font-family: Poppins, Inter, sans-serif; font-size: 19px; color: var(--ts-ink); }
+.ts-leave-box p { margin: 0 0 18px; font-size: 14.5px; color: var(--ts-muted); }
+.ts-leave-actions { display: flex; gap: 10px; }
+.ts-leave-actions > * { flex: 1; min-height: 46px; }
+
+/* Steps 2-3 still use the older .tsm-body content until their redesign: drop its extra padding/footer bleed here. */
+.ts-card .tsm-body { padding: 0; overflow: visible; }
+.ts-card .tsm-foot { margin: 20px 0 0; padding: 16px 0 0; }

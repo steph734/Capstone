@@ -47,7 +47,9 @@ function loadRecaptchaScript() {
 
 function computeLayout(hostWidth) {
   const isMobile = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`).matches
-  const size = isMobile || hostWidth < WIDGET.normal.width ? 'compact' : 'normal'
+  // The normal checkbox (304x78) fits most phones; when the form is a bit narrower it is scaled down. The tall
+  // "compact" widget is only for very narrow screens (it clipped messages and left a large gap on phones).
+  const size = hostWidth < WIDGET.normal.width * 0.75 ? 'compact' : 'normal'
   const { width: baseWidth, height: baseHeight } = WIDGET[size]
   const scale = hostWidth < baseWidth ? hostWidth / baseWidth : 1
 

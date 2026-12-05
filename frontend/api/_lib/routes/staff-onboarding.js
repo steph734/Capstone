@@ -337,6 +337,10 @@ export const meOnboardingPassword = route(async (req, res, db) => {
   if (ctx.user.password && await bcrypt.compare(password, ctx.user.password)) throw httpError(400, 'Choose a password different from the temporary one in your email.')
   const now = new Date()
   await db.collection('users').updateOne({ _id: ctx.user._id }, { $set: { password: await bcrypt.hash(password, 10), must_change_password: false, password_change_at: now, updated_at: now }, $unset: { temp_password_expires_at: '' } })
+  // Step 1 done: the invite moves on to "uploading" (step 2).
+  if (employee && (!employee.onboarding_status || employee.onboarding_status === STATUS.INVITED)) {
+    await db.collection('employees').updateOne({ _id: employee._id }, { $set: { onboarding_status: STATUS.UPLOADING, first_signed_in_at: employee.first_signed_in_at || now, updated_at: now } })
+  }
   await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_password_set', staffId: employee?._id, description: `${ctx.user.full_name} set a new password on first sign-in.` })
   return res.json({ ok: true })
 })

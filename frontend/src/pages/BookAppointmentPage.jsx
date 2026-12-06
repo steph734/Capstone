@@ -42,13 +42,13 @@ const RELATIONSHIPS = ['Mother', 'Father', 'Guardian', 'Grandparent', 'Sibling',
 
 const PAYMENT_METHODS = [
   { id: 'cash',   label: 'Cash',                desc: 'Pay in cash at the clinic' },
-  { id: 'stripe', label: 'Pay Online (Stripe)', desc: 'Card / online banking via Stripe' },
+  { id: 'stripe', label: 'GCash or Maya QR', desc: 'Scan the QR code and send the exact amount' }, // id stays 'stripe' (an internal key saved with older bookings)
 ]
 
 // Display label for the method actually saved in the payments collection
 // (the server's canonical enum: cash/card/gcash/paymaya) — used for the
-// email and receipt instead of the top-level "Pay Online (Stripe)" choice,
-// which doesn't say whether the payer used a card or GCash.
+// email and receipt instead of the top-level "GCash or Maya QR" choice,
+// which doesn't say which of the two the payer used.
 const METHOD_LABEL = { cash: 'Cash', card: 'Card', gcash: 'GCash QR', paymaya: 'Maya' }
 
 const SESSION_FEE = 300
@@ -192,7 +192,7 @@ export default function BookAppointmentPage({ user }) {
   // Change is measured against the per-session rate.
   const cashChange = cashReceived > SESSION_FEE ? cashReceived - SESSION_FEE : 0
 
-  // Pay Online (Stripe): the checkout modal runs before the confirmation screen.
+  // Pay Online (GCash or Maya QR): the checkout modal runs before the confirmation screen.
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   // A checkout that was in progress when the page was refreshed or closed: reopen it and let the SERVER say where it is
   // (still processing, paid, failed or waiting for verification). Nothing is guessed from the browser.
@@ -229,7 +229,7 @@ export default function BookAppointmentPage({ user }) {
     if (step === 2) {
       const e = validate3()
       if (Object.keys(e).length) { setErrors3(e); if (e.received) setCashOpen(true); return }
-      // Pay Online → run the Stripe checkout first; advance only once it's paid.
+      // Pay Online → run the QR checkout first; advance once the payment proof was sent for verification.
       if (payMethod === 'stripe' && !onlinePayment) { setCheckoutOpen(true); return }
     }
     setStep(s => Math.min(s + 1, 3))
@@ -839,6 +839,12 @@ export default function BookAppointmentPage({ user }) {
         patientName={fullName}
         merchantName={`TherapyPro · ${sessionModeObj?.label || 'Session'} with ${therapistObj?.name || 'Therapist'}`}
         amountCentavos={SESSION_FEE * 100}
+        summary={{
+          forLabel: `${sessionModeObj?.label || 'Therapy'} session with ${therapistObj?.name || 'your therapist'}`,
+          dateLabel: new Date(preselectedYear, preselectedMonth, preselectedDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+          timeLabel: String(pickedTime || '').replace(/\s*[-–]\s*/, ' to '),
+          modeLabel: 'Online session',
+        }}
         lineItems={[
           { name: `Therapy Session (${sessionModeObj?.label || 'Session'})`, qty: 1, unitCentavos: SESSION_FEE * 100 },
         ]}

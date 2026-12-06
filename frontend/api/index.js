@@ -151,6 +151,7 @@ import employeesApprove from './_lib/routes/employees-approve.js'
 import employeesDocumentFile from './_lib/routes/employees-document-file.js'
 import employeesPhoto from './_lib/routes/employees-photo.js'
 import employeesItem from './_lib/routes/employees-item.js'
+import paymentMethodsRoute from './_lib/routes/payment-methods.js'
 import * as staffOnboarding from './_lib/routes/staff-onboarding.js'
 import branchesList from './_lib/routes/branches-list.js'
 import adminDashboard from './_lib/routes/admin-dashboard.js'
@@ -241,6 +242,7 @@ app.all('/api/server-time', serverTime) // the server's date for the note form
 app.all('/api/bookings/start', bookingsStart)
 app.all('/api/bookings/expire-holds', bookingsExpire)
 app.all('/api/bookings/:id/:action', bookingsItem)
+app.get('/api/payment-methods', paymentMethodsRoute) // online payment: the enabled GCash / Maya QR codes
 app.all('/api/payments/awaiting-verification', paymentsAwaiting)
 app.all('/api/payments/:id/:action', paymentsItem)
 app.all('/api/payments/:id', paymentsItem)

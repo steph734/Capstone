@@ -1,0 +1,109 @@
+/* Online payment modal (CheckoutModal.jsx): GCash / Maya QR, two columns. Prefix ck-.
+   Palette: dark green #234B3F, mint left panel, warnings and the timer in soft orange #E0701A on #FFF8EE (never red).
+   Inter is used for the amounts so the peso sign renders clearly. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+.ck-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+  padding: 16px; overflow-y: auto; background: rgba(46, 78, 68, .66);
+}
+.ck-dialog {
+  --ck-ink: #234B3F; --ck-text: #1F3A31; --ck-muted: #5F7A70; --ck-line: #DDE7E2; --ck-mint: #F6FAF8;
+  position: relative; display: flex; width: 100%; max-width: 900px; margin: auto; overflow: hidden;
+  border-radius: 26px; background: #fff; color: var(--ck-ink); box-shadow: 0 28px 70px rgba(20, 45, 37, .32);
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif; color-scheme: light;
+}
+.ck-close {
+  position: absolute; right: 22px; top: 22px; z-index: 5; width: 38px; height: 38px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: 12px; background: transparent; color: var(--ck-muted); cursor: pointer;
+}
+.ck-close:hover { background: #EEF4F1; color: var(--ck-ink); }
+.ck-close:focus-visible { outline: 2px solid var(--ck-ink); outline-offset: 2px; }
+
+/* Left: what you are paying for */
+.ck-left { flex: 0 0 42%; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px; padding: 34px 32px; background: var(--ck-mint); }
+.ck-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ck-muted); }
+.ck-amount { margin-top: 6px; font-size: 46px; line-height: 1.05; font-weight: 800; letter-spacing: -.02em; color: var(--ck-ink); font-variant-numeric: tabular-nums; }
+.ck-for-text { margin-top: 8px; font-size: 17px; line-height: 1.45; font-weight: 600; color: var(--ck-text); }
+.ck-when { display: flex; flex-direction: column; gap: 9px; padding-top: 20px; border-top: 1px solid var(--ck-line); font-size: 15.5px; color: var(--ck-muted); }
+.ck-total { display: flex; align-items: baseline; justify-content: space-between; margin-top: auto; padding-top: 18px; border-top: 1px solid var(--ck-line); font-size: 18px; font-weight: 700; color: var(--ck-text); }
+.ck-total strong { font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* Right */
+.ck-right { flex: 1 1 auto; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; padding: 32px 36px 32px; }
+.ck-steps { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 4px; margin: 0 0 22px; padding: 0 52px 0 0; list-style: none; min-height: 38px; }
+.ck-step { display: flex; align-items: center; gap: 10px; }
+.ck-step-num { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: #E7EEEA; color: var(--ck-muted); font-size: 14px; font-weight: 700; }
+.ck-step-num.on { background: var(--ck-ink); color: #fff; }
+.ck-step-label { font-size: 15.5px; font-weight: 600; color: var(--ck-muted); }
+.ck-step-label.active { color: var(--ck-text); font-weight: 700; }
+.ck-step-line { width: 44px; height: 1px; margin: 0 10px 0 6px; background: #CBD9D2; }
+
+.ck-tabs { display: flex; gap: 0; height: 48px; padding: 4px; box-sizing: border-box; border-radius: 15px; background: #EAF0ED; }
+.ck-tab {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: 12px; background: transparent;
+  font: inherit; font-size: 16px; font-weight: 700; color: var(--ck-muted); cursor: pointer; transition: background .15s, color .15s, box-shadow .15s;
+}
+.ck-tab.active { background: #fff; color: var(--ck-text); box-shadow: 0 1px 4px rgba(20, 45, 37, .14); }
+.ck-tab:disabled { cursor: default; opacity: .7; }
+.ck-tab:focus-visible { outline: 2px solid var(--ck-ink); outline-offset: 1px; }
+.ck-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+
+.ck-qrcard { display: flex; align-items: center; gap: 26px; margin-top: 16px; padding: 22px; border: 1px solid var(--ck-line); border-radius: 18px; background: #fff; }
+.ck-qr { flex: 0 0 auto; width: 175px; height: 175px; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; border: 6px solid #D5E2DC; border-radius: 16px; background: #fff; }
+.ck-qr img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ck-qr-empty { padding: 10px; text-align: center; font-size: 13px; color: var(--ck-muted); }
+.ck-qr-info { flex: 1 1 auto; min-width: 0; }
+.ck-send { margin-top: 4px; font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -.01em; color: var(--ck-ink); font-variant-numeric: tabular-nums; }
+.ck-account-label { margin-top: 12px; font-size: 14px; color: var(--ck-muted); }
+.ck-account { margin-top: 1px; font-size: 16px; font-weight: 700; letter-spacing: .01em; color: var(--ck-text); overflow-wrap: anywhere; }
+.ck-howto { margin: 14px 0 0; padding: 0; list-style: none; counter-reset: ck; display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; line-height: 1.4; color: var(--ck-text); }
+.ck-howto li { position: relative; padding-left: 24px; counter-increment: ck; }
+.ck-howto li::before { content: counter(ck); position: absolute; left: 0; top: 0; font-weight: 700; color: var(--ck-accent, var(--ck-ink)); }
+
+.ck-timer { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 15px; border-radius: 12px; background: #FFF8EE; color: #B4570E; font-size: 14.5px; font-weight: 500; }
+.ck-timer svg { flex: 0 0 auto; color: #E0701A; }
+.ck-timer b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.ck-manual { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--ck-muted); }
+.ck-error { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: #FFF8EE; color: #A4500F; font-size: 14px; font-weight: 600; }
+.ck-footer { display: flex; gap: 12px; margin-top: auto; padding-top: 22px; }
+.ck-footer > :first-child { flex: 0 0 auto; min-width: 108px; }
+
+/* Single-message states: time is up, not available, could not continue */
+.ck-state { display: flex; flex-direction: column; align-items: stretch; }
+.ck-state .ck-steps { margin-bottom: 14px; }
+.ck-state-icon { width: 60px; height: 60px; margin: 6px 0 14px; display: grid; place-items: center; border-radius: 50%; }
+.ck-state-icon.warn { background: #FFF1DE; color: #E0701A; }
+.ck-title { margin: 0 0 8px; font-size: 25px; line-height: 1.25; font-weight: 800; color: var(--ck-ink); outline: none; }
+.ck-lead { margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: var(--ck-muted); }
+.ck-warnbox { margin-bottom: 14px; padding: 12px 14px; border: 1px solid #F2C38E; border-radius: 14px; background: #FFF8EE; color: #8A4A0F; font-size: 14px; }
+.ck-warnbox p { margin: 4px 0 0; }
+.ck-details { margin: 0 0 14px; padding: 0 16px; border: 1px solid var(--ck-line); border-radius: 14px; font-size: 14px; }
+.ck-details > div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; }
+.ck-details > div + div { border-top: 1px solid #EDF2EF; }
+.ck-details dt { color: var(--ck-muted); }
+.ck-details dd { margin: 0; text-align: right; font-weight: 600; color: var(--ck-text); }
+.ck-actions { display: flex; gap: 12px; margin-top: 4px; }
+.ck-small { margin: 14px 0 0; font-size: 12.5px; color: var(--ck-muted); }
+.ck-link { font-weight: 700; color: var(--ck-ink); text-decoration: underline; }
+
+/* Phones: one column, the summary on top */
+@media (max-width: 767px) {
+  .ck-backdrop { padding: 16px; align-items: flex-start; }
+  .ck-dialog { flex-direction: column; border-radius: 22px; }
+  .ck-left { flex: 0 0 auto; gap: 12px; padding: 22px 20px 18px; }
+  .ck-amount { font-size: 36px; }
+  .ck-for-text { font-size: 15px; margin-top: 4px; }
+  .ck-when { flex-direction: row; flex-wrap: wrap; gap: 4px 14px; padding-top: 12px; font-size: 14px; }
+  .ck-total { display: none; }
+  .ck-right { padding: 20px 20px 22px; }
+  .ck-close { right: 14px; top: 14px; }
+  .ck-steps { padding-right: 44px; margin-bottom: 16px; }
+  .ck-step-line { width: 22px; margin: 0 6px 0 2px; }
+  .ck-step-label { font-size: 14px; }
+  .ck-qrcard { flex-direction: column; align-items: stretch; gap: 16px; padding: 18px; }
+  .ck-qr { align-self: center; }
+  .ck-send { font-size: 30px; }
+  .ck-footer { padding-top: 18px; }
+}
+@media (max-width: 380px) { .ck-step-label { font-size: 13px; } .ck-step-num { width: 28px; height: 28px; } }

@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 // "Select payment method" on the booking page (Summary & Payment). The cards keep the page's existing classes, so the
 // look does not change. Under them, when "Pay Online" is chosen, a four-step strip says what happens next.
 export const ONLINE_STEPS = [
-  { title: 'Pay at checkout', text: 'Card or GCash/Maya QR through secure Stripe checkout' },
+  { title: 'Pay at checkout', text: 'GCash or Maya QR: scan and send the exact amount' },
   { title: 'Confirm your payment', text: 'Check the amount and details' },
   { title: 'Add proof', text: 'Reference number + receipt image (both required)' },
   { title: 'Therapist receives', text: 'Booking is confirmed after they verify' },

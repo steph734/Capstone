@@ -14,15 +14,25 @@ const clock = (d) => (d ? new Date(d).toLocaleTimeString('en-US', { timeZone: 'A
 const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'
 const Face = ({ name }) => <span className="pcq-face" aria-hidden="true">{initials(name)}</span>
 
-// The "Payments to verify" panel above the appointments table.
-export function PaymentQueuePanel({ items, onReview }) {
-  if (!items.length) return null
+const OUTCOME = {
+  sent: ['Sent to therapist', 'ok'],
+  confirmed: ['Confirmed', 'ok'],
+  declined: ['Therapist declined', 'warn'],
+  sent_back: ['Sent back to guardian', 'warn'],
+}
+
+// The "Payments to verify" panel above the appointments table. It stays on the page after a payment is reviewed:
+// the ones still waiting come first, then the recently reviewed ones with what happened to them.
+export function PaymentQueuePanel({ items, reviewed = [], onReview }) {
+  if (!items.length && !reviewed.length) return null
   return (
     <section className="pcq-panel" aria-label="Payments to verify">
       <header>
         <ShieldCheck size={20} aria-hidden="true" />
         <h2>Payments to verify</h2>
-        <span className="pcq-count">{items.length} {items.length === 1 ? 'needs' : 'need'} your check</span>
+        {items.length
+          ? <span className="pcq-count">{items.length} {items.length === 1 ? 'needs' : 'need'} your check</span>
+          : <span className="pcq-count done">All checked</span>}
         <p>After you confirm a payment, the therapist is asked to accept the booking.</p>
       </header>
       <ul>
@@ -38,6 +48,27 @@ export function PaymentQueuePanel({ items, onReview }) {
           </li>
         ))}
       </ul>
+      {reviewed.length > 0 && (
+        <>
+          <h3 className="pcq-sub">Recently reviewed</h3>
+          <ul aria-label="Recently reviewed payments">
+            {reviewed.map((r) => {
+              const [label, tone] = OUTCOME[r.outcome] || OUTCOME.sent
+              return (
+                <li key={r.id} className="pcq-done">
+                  <Face name={r.patientName} />
+                  <span className="pcq-who"><strong>{r.patientName}</strong><em>{day(r.date)} · {fmt12(r.start)}</em></span>
+                  <span className="pcq-service">{r.service}</span>
+                  <span className="pcq-who"><strong>{r.methodLabel}</strong><em>{r.paidAt ? `Paid ${clock(r.paidAt)}` : 'Reviewed'}</em></span>
+                  <b className="pcq-money">{r.amountCentavos != null ? pesoFromCentavos(r.amountCentavos) : ''}</b>
+                  <span className={`pcq-flag ${tone}`}>{tone === 'ok' ? '✓ ' : '● '}{label}</span>
+                  <span className="pcq-when">{r.decidedAt ? stamp(r.decidedAt) : ''}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
     </section>
   )
 }

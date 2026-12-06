@@ -12,6 +12,7 @@ import { stageOf, validateOwnerReject, OWNER_REJECT_REASONS, REJECT_HOLD_HOURS, 
 import { clinicForEmployee } from './clinicAddress.js'
 import { accountRecords } from './patientRecord.js'
 import { liveBookings } from './patientBookings.js'
+import { buildTherapistRequestEmail, sendTracked } from './reviewEmails.js'
 
 const isId = (s) => /^[a-f0-9]{24}$/i.test(String(s || ''))
 const METHOD = { gcash: 'GCash QR', paymaya: 'Maya QR', card: 'Card' }
@@ -66,7 +67,32 @@ export async function ownerQueue(db, now = new Date(), staff = null) {
       ],
     })
   }
-  return { items }
+  return { items, reviewed: await ownerReviewed(db, staff) }
+}
+
+// Payments the Owner already decided on, newest first. They stay on the list so the Owner can see what happened to them:
+// "Sent to therapist" (then Confirmed / Declined once the therapist answers) or "Sent back to guardian".
+// A payment the guardian re-sent is pending again, so it is shown in the main list instead, not here.
+export async function ownerReviewed(db, staff = null, limit = 10) {
+  const rows = await db.collection('appointments').find({
+    'payment.status': { $in: ['verified', 'rejected'] }, payment_state: { $ne: 'pending_verification' }, is_archived: { $ne: true },
+    ...(staff ? { employee_id: { $in: staff } } : {}),
+  }).sort({ updated_at: -1 }).limit(40).toArray()
+  const out = rows.map((a) => {
+    const sentBack = a.payment?.status === 'rejected'
+    const stage = stageOf(a)
+    const decidedAt = (sentBack ? a.payment?.rejectedAt : a.payment?.verifiedAt) || a.updated_at || null
+    const outcome = sentBack ? 'sent_back'
+      : stage === 'confirmed' || stage === 'completed' ? 'confirmed'
+        : stage === 'declined' || stage === 'cancelled' ? 'declined'
+          : 'sent'
+    return {
+      id: String(a._id), patientName: a.patient_name || 'Patient', service: a.session_type ? `${a.session_type} Therapy` : a.therapist_role || 'Therapy session',
+      date: a.session_date, start: a.start_time, outcome, decidedAt,
+      method: a.payment?.method || null, methodLabel: METHOD[a.payment?.method] || 'QR', amountCentavos: a.payment?.amountCentavos ?? null, paidAt: a.payment?.paidAt || null,
+    }
+  })
+  return out.sort((x, y) => new Date(y.decidedAt || 0) - new Date(x.decidedAt || 0)).slice(0, limit)
 }
 
 export async function ownerVerify(db, user, appointmentId, now = new Date()) {
@@ -96,6 +122,18 @@ export async function ownerVerify(db, user, appointmentId, now = new Date()) {
   if (!claim.modifiedCount) return { already: true, stage: 'awaiting_therapist' }
   await paymentAudit(db, attempt, 'verified_by_owner', user.email)
   await notifyTherapist(db, after, { title: 'New appointment request', body: `${after.patient_name || 'A patient'}'s payment is verified. Please accept or decline ${sessionWhen(after)}.` })
+  // Also email the therapist (best effort: a failed email never undoes the verified payment; it is recorded in appointment_emails).
+  if (therapist?.email) {
+    try {
+      const email = buildTherapistRequestEmail({
+        therapistName: therapist.first_name, patient: after.patient_name,
+        dateShort: after.session_date ? new Date(after.session_date).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : '',
+        dateLong: after.session_date ? new Date(after.session_date).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '',
+        timeLabel: after.time_slot_label || '', sessionType: after.session_type ? `${after.session_type} Therapy` : after.therapist_role || '', clinic: '',
+      })
+      await sendTracked(db, { appointmentId: after._id, type: 'therapist_request', to: therapist.email, toName: therapist.first_name || undefined, email })
+    } catch (err) { console.error('therapist request email failed (payment stays verified):', err.message) }
+  }
   return { already: false, stage: 'awaiting_therapist', appointment: after }
 }
 

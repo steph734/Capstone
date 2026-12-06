@@ -146,8 +146,9 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
   const [dateTo, setDateTo] = useState('')
   const [viewing, setViewing] = useState(null)
   const [queue, setQueue] = useState([])
+  const [reviewedList, setReviewedList] = useState([])
   const [reviewId, setReviewId] = useState(null)
-  const loadQueue = () => flowApi.ownerQueue().then((d) => setQueue(d.items)).catch((e) => console.error('payment queue:', e.message))
+  const loadQueue = () => flowApi.ownerQueue().then((d) => { setQueue(d.items); setReviewedList(d.reviewed || []) }).catch((e) => console.error('payment queue:', e.message))
   useEffect(() => {
     loadQueue()
     const id = setInterval(loadQueue, 60000)
@@ -247,7 +248,7 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
         </div>
       </div>
 
-      <PaymentQueuePanel items={queue} onReview={setReviewId} />
+      <PaymentQueuePanel items={queue} reviewed={reviewedList} onReview={setReviewId} />
 
       {/* Toolbar */}
       <div className="oa-toolbar">

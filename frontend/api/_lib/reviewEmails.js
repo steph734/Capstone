@@ -130,6 +130,25 @@ export function buildProcessingEmail(v) {
   return { subject, html, text }
 }
 
+// "New appointment request": sent to the THERAPIST once the Owner has verified the payment, asking them to accept or decline.
+// view: { therapistName, patient, dateShort, dateLong, timeLabel, sessionType, clinic }
+export function buildTherapistRequestEmail(v) {
+  const subject = `New appointment request for ${v.dateShort}: please accept or decline`
+  const list = [['Patient', v.patient], ['Date', v.dateLong], ['Time', v.timeLabel], ['Session · Clinic', [v.sessionType, v.clinic || 'Main Clinic'].filter(Boolean).join(' · ')]]
+  const body = `
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.6;">The clinic has verified the payment for this appointment request. <strong>Please accept or decline it</strong> so the family knows whether the session is on.</p>
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">${rows(list)}</table>
+        <div style="margin:20px 0 0;border:1px solid #f3d284;background:#fff8e6;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.6;color:#7a4a06;">The booking is not confirmed until you accept it. Open Appointments to accept or decline.</div>`
+  const html = shell({ heading: 'New appointment request', greeting: `Hello ${v.therapistName || 'there'},`, body, button: { label: 'Review the request', href: `${appBase()}/therapist/appointments` }, footer: 'You are receiving this because an appointment was booked with you on TherapyPro.' })
+  const text = [
+    `Hello ${v.therapistName || 'there'},`, '',
+    'The clinic has verified the payment for this appointment request. Please accept or decline it so the family knows whether the session is on.', '',
+    ...list.filter(([, x]) => x).map(([k, x]) => `${k}: ${x}`), '',
+    'The booking is not confirmed until you accept it.', `Review the request: ${appBase()}/therapist/appointments`,
+  ].join('\n')
+  return { subject, html, text }
+}
+
 // Sends an email, retrying twice, and records it in `appointment_emails` (type, to, status, attempts). A failure is stored,
 // never thrown: the decision it belongs to is already saved and must not roll back.
 //   -> { id, status: 'sent' | 'failed', error? }

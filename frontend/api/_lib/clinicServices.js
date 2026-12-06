@@ -2,7 +2,9 @@
 // Collection `services`: { slug, name, description, therapy_key, order, enabled }. The Owner can add, edit or hide one
 // (enabled: false) later; nothing about the list is written into the page. The four below are only the seed data, saved
 // once when the collection is empty.
-// A service is shown only while at least one ACTIVE therapist offers it (matched by the therapist's position or specialty).
+// A service is shown only while at least one therapist who works here offers it (matched by position or specialty).
+// A therapist on leave still counts: they come back, and hiding the service for a few weeks would only confuse patients.
+// Inactive, terminated and for-review staff do not count.
 import { therapyKey } from './profileClinical.js'
 
 export const SERVICE_SEED = [
@@ -26,7 +28,7 @@ export async function listClinicServices(db) {
   await seedIfEmpty(db)
   const [rows, therapists] = await Promise.all([
     db.collection('services').find({ enabled: { $ne: false } }).sort({ order: 1 }).toArray(),
-    db.collection('employees').find({ status: 'active' }, { projection: { position: 1, specialty: 1 } }).toArray(),
+    db.collection('employees').find({ status: { $in: ['active', 'on_leave'] } }, { projection: { position: 1, specialty: 1 } }).toArray(),
   ])
   const offered = new Set(therapists.flatMap((t) => [therapyKey(t.position), therapyKey(t.specialty)]).filter(Boolean))
   return rows.filter((s) => offered.has(s.therapy_key)).map((s) => ({ slug: s.slug, name: s.name, description: s.description || '', key: s.therapy_key }))

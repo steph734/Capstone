@@ -6,9 +6,8 @@
 // trust rule every other Pao route uses, never a client-supplied id.
 import { getMongo, getDb } from '../mongo.js'
 import { resolveRequestPatient } from '../resolveRequestPatient.js'
+import { SKILL_LABEL, skillKeysOf, skillPercents, badgeHint, weekdayBars, paoLine } from '../patientProgress.js'
 
-const STAT_KEYS = ['intelligence', 'focus', 'resistance', 'creativity', 'speed', 'memory']
-const STAT_LABEL = { intelligence: 'Thinking', focus: 'Focus', resistance: 'Listening & speaking', creativity: 'Creativity', speed: 'Speed', memory: 'Memory' }
 const DAY_LETTER = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000 // Asia/Manila is UTC+8, no DST
 
@@ -20,6 +19,9 @@ function manilaMidnightUtc(daysAgo) {
   now.setUTCHours(0, 0, 0, 0)
   now.setUTCDate(now.getUTCDate() - daysAgo)
   return new Date(now.getTime() - MANILA_OFFSET_MS)
+}
+function manilaDow(d) {
+  return new Date(new Date(d).getTime() + MANILA_OFFSET_MS).getUTCDay()
 }
 function xpToNext(level) {
   return 100 + (Math.max(1, level) - 1) * 50
@@ -64,7 +66,7 @@ export default async function handler(req, res) {
       db.collection('game_sessions').find({ patient_id: patientId, status: 'completed', completed_at: { $gte: weekChartStart } }).toArray(),
       db.collection('game_sessions').find({ patient_id: patientId, status: 'completed', completed_at: { $gte: manilaMidnightUtc(89) } }).sort({ completed_at: -1 }).toArray(),
       db.collection('activity_sessions').find({ patient_id: patientId, started_at: { $gte: rangeStart } }).toArray(),
-      db.collection('games').find({}, { projection: { name: 1, therapy_type: 1 } }).toArray(),
+      db.collection('games').find({}, { projection: { name: 1, therapy_type: 1, game_type: 1, stat_gains: 1 } }).toArray(),
     ])
 
     const gameById = new Map(games.map((g) => [String(g._id), g]))
@@ -88,55 +90,46 @@ export default async function handler(req, res) {
       if (t) typeSet.add(t.charAt(0).toUpperCase() + t.slice(1))
     }
 
-    // ── Skills: live stat value + what was gained from sessions finished
-    //    this month (the only historical signal we actually store). ──────
-    const monthStart = manilaMidnightUtc(29)
-    const gainThisMonth = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]))
-    for (const s of completedForWeek.concat(completedPrev, completedInRange)) {
-      if (new Date(s.completed_at) < monthStart) continue
-      const gains = s.reward?.stat_gains || {}
-      for (const k of STAT_KEYS) gainThisMonth[k] += Number(gains[k]) || 0
-    }
-    const skills = STAT_KEYS.map((k) => ({
-      key: k, label: STAT_LABEL[k], value: (profile?.stats?.[k]) ?? 5, deltaMonth: gainThisMonth[k],
-    }))
+    // ── Skills: average score (0-100) of the games finished in this range
+    //    for each skill. 0 when none were played, never a made-up number. ──
+    const skills = skillPercents(completedInRange, gameById)
 
-    // ── Badges grid ───────────────────────────────────────────────────────
-    const badges = allBadges.map((b) => ({
-      code: b.code, name: b.name, shape: b.art?.shape || 'circle', colour: b.art?.color || 'gold', symbol: b.art?.symbol || 'star',
+    // ── Badges: every badge (the page shows the first 8), the first unearned one as "next".
+    //    Earning is decided on the server when a game ends (game-sessions-complete). ──
+    const badgeAll = allBadges.map((b) => ({
+      code: b.code, name: b.name,
       earned: earnedCodes.has(b.code),
+      hint: badgeHint(b, gameById.get(String(b.criteria?.game_id))?.name),
     }))
-    const nextBadge = badges.find((b) => !b.earned)
-      ? { name: badges.find((b) => !b.earned).name } : null
+    const badges = badgeAll // the page shows the first 8 and expands to all on "View all badges"
+    const nextUnearned = badgeAll.find((b) => !b.earned)
+    const nextBadge = nextUnearned ? { name: nextUnearned.name, hint: nextUnearned.hint } : null
 
-    // ── Recent games (last 4) ────────────────────────────────────────────
-    const recent = completedRecentLookback.slice(0, 4).map((s) => {
-      const g = gameById.get(String(s.game_id))
-      const stars = s.result?.stars ?? starsFor(s.result?.correct ?? 0, s.result?.attempts ?? 0)
-      return {
-        gameId: String(s.game_id),
-        name: g?.name || 'Game',
-        therapyType: g?.therapy_type || null,
-        playedAt: s.completed_at,
-        stars: Math.max(1, Math.min(3, stars)),
-      }
-    })
+    // ── Games I played: latest first, inside the chosen range ────────────
+    const todayKey = manilaDayKey(new Date())
+    const dayNumber = (k) => Math.floor(Date.parse(`${k}T00:00:00Z`) / 86400000)
+    const recent = [...completedInRange]
+      .sort((x, y) => new Date(y.completed_at) - new Date(x.completed_at))
+      .slice(0, 4)
+      .map((s) => {
+        const g = gameById.get(String(s.game_id))
+        const stars = s.result?.stars ?? starsFor(s.result?.correct ?? 0, s.result?.attempts ?? 0)
+        const skillKey = skillKeysOf(g)[0]
+        return {
+          gameId: String(s.game_id),
+          name: g?.name || 'Game',
+          skill: SKILL_LABEL[skillKey] || (g?.therapy_type ? g.therapy_type.charAt(0).toUpperCase() + g.therapy_type.slice(1) : ''),
+          playedAt: s.completed_at,
+          daysAgo: Math.max(0, dayNumber(todayKey) - dayNumber(manilaDayKey(s.completed_at))),
+          stars: Math.max(1, Math.min(3, stars)),
+        }
+      })
 
-    // ── "My week": games finished per day, last 7 days, Sun..Sat ─────────
-    const weekBuckets = new Map()
-    for (let i = 6; i >= 0; i--) {
-      const d = manilaMidnightUtc(i)
-      weekBuckets.set(manilaDayKey(d), { day: DAY_LETTER[new Date(d.getTime() + MANILA_OFFSET_MS).getUTCDay()], games: 0 })
-    }
-    for (const s of completedForWeek) {
-      const key = manilaDayKey(s.completed_at)
-      if (weekBuckets.has(key)) weekBuckets.get(key).games += 1
-    }
-    const week = [...weekBuckets.values()]
+    // ── "My week": games per weekday (Mon..Sun) inside the chosen range ──
+    const week = weekdayBars(completedInRange, manilaDow)
 
     // ── Streak: consecutive days with at least one completed game ───────
     const playedDayKeys = new Set(completedRecentLookback.map((s) => manilaDayKey(s.completed_at)))
-    const todayKey = manilaDayKey(new Date())
     let current = 0
     for (let i = 0; i < 90; i++) {
       const key = manilaDayKey(manilaMidnightUtc(i))
@@ -149,21 +142,21 @@ export default async function handler(req, res) {
       const key = manilaDayKey(manilaMidnightUtc(i))
       if (playedDayKeys.has(key)) { run += 1; best = Math.max(best, run) } else run = 0
     }
-    const days7 = Array.from({ length: 7 }, (_, i) => playedDayKeys.has(manilaDayKey(manilaMidnightUtc(6 - i))))
+    // This calendar week, Sunday first, so the S M T W T F S letters are true. Days still to come stay empty.
+    const todayDow = manilaDow(new Date())
+    const days7 = Array.from({ length: 7 }, (_, i) => i <= todayDow && playedDayKeys.has(manilaDayKey(manilaMidnightUtc(todayDow - i))))
 
-    // ── Pao's message + a suggestion ──────────────────────────────────────
-    const playedGameIds = new Set(completedRecentLookback.map((s) => String(s.game_id)))
-    const notYetPlayed = games.find((g) => !playedGameIds.has(String(g._id)))
-    const suggestedGameId = notYetPlayed ? String(notYetPlayed._id) : null
-    const paoMessage = completedInRange.length > 0
-      ? `Great job this ${range}, ${name}! You played ${completedInRange.length} game${completedInRange.length === 1 ? '' : 's'}.${notYetPlayed ? ` Let's try ${notYetPlayed.name} next!` : ''}`
-      : `Let's play a game together, ${name}!`
+    const firstName = (patient?.first_name || '').trim() || 'Friend'
+    const isNew = completedRecentLookback.length === 0 && xp === 0
+    const playedToday = completedRecentLookback.some((s) => manilaDayKey(s.completed_at) === todayKey)
+    const paoMessage = paoLine({ firstName, playedToday, playedInRange: completedInRange.length > 0, range })
 
     return res.status(200).json({
-      name,
+      name, firstName, isNew,
       level, xp, xpMax,
       badgeCount: earnedCodes.size,
-      headline: 'Getting better at everyday skills practice!',
+      badgeTotal: allBadges.length,
+      headline: isNew ? 'Your journey starts here' : 'Great job, keep going!',
       streak: { current, best, days: days7 },
       kpis,
       moreThanBefore,
@@ -174,7 +167,7 @@ export default async function handler(req, res) {
       recent,
       week,
       paoMessage,
-      suggestedGameId,
+      range,
     })
   } catch (err) {
     console.error('patient/progress error:', err)

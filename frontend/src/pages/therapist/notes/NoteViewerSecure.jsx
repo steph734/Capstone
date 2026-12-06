@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Lock } from 'lucide-react'
 import { openNote, noteHistory, addAddendum, voidNote, logExport } from './notesApi'
 import { exportNotePdf, printNote } from './notePdf'
 import { unescapeHtml } from '../../../utils/session'
-import SignaturePad from './SignaturePad'
+import SignNoteModal from './SignNoteModal'
 
 // Read-only view of ONE note. It is fetched on open (so the server can check
 // access, decrypt, verify the SHA-256 and write the "view" audit entry), never
@@ -27,7 +28,8 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState({ reason: '', text: '', password: '' })
   const [errors, setErrors] = useState({})
-  const [sig, setSig] = useState(null) // drawn signature for the addendum
+  const [signOpen, setSignOpen] = useState(false) // the two-step signing modal, used for an addendum
+  const addendumBtn = useRef(null)
 
   const handleErr = useCallback((err) => {
     if (err.code === 'SESSION_LOCKED' || err.code === 'NO_SESSION') { onSessionError?.(err); return true }
@@ -42,7 +44,7 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
 
   const loadHistory = () => noteHistory(noteId).then(setHistory).catch((err) => { if (!handleErr(err)) setError(err.message) })
   const toggle = (name) => {
-    setErrors({}); setForm({ reason: '', text: '', password: '' }); setSig(null)
+    setErrors({}); setForm({ reason: '', text: '', password: '' })
     setPanel((p) => (p === name ? null : name))
     if (name === 'history' && panel !== 'history') loadHistory()
   }
@@ -50,16 +52,29 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
   const submit = async (kind) => {
     setBusy(true); setErrors({})
     try {
-      if (kind === 'addendum' && !sig) { setErrors({ signature: 'Draw and confirm your signature.' }); return }
-      if (kind === 'addendum') await addAddendum(noteId, { reason: form.reason, text: form.text, password: form.password, signatureImage: sig })
-      else await voidNote(noteId, form.reason)
-      setPanel(null); setForm({ reason: '', text: '', password: '' }); setSig(null)
+      await voidNote(noteId, form.reason)
+      setPanel(null); setForm({ reason: '', text: '', password: '' })
       load(); onChanged?.()
       if (history) loadHistory()
     } catch (err) {
       if (handleErr(err)) return
       setErrors({ ...(err.fields || {}), _: err.message })
     } finally { setBusy(false); setForm((f) => ({ ...f, password: '' })) } // the password never stays in state after an attempt
+  }
+
+  // An addendum is signed with the same two steps as the note: signature, then password.
+  const askSignAddendum = () => {
+    const e = {}
+    if (!form.reason.trim()) e.reason = 'Add a reason for the addendum.'
+    if (!form.text.trim()) e.text = 'Write the addendum.'
+    setErrors(e)
+    if (!Object.keys(e).length) setSignOpen(true)
+  }
+  const signAddendum = async ({ signature, password }) => {
+    await addAddendum(noteId, { reason: form.reason, text: form.text, password, signatureImage: signature })
+    setSignOpen(false); setPanel(null); setForm({ reason: '', text: '', password: '' })
+    load(); onChanged?.()
+    if (history) loadHistory()
   }
 
   const doExport = async (kind) => {
@@ -82,7 +97,7 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
       <div className="tnp-spiral" aria-hidden="true">{Array.from({ length: 14 }).map((_, i) => <div key={i} className="tnp-ring" />)}</div>
       <div className="tnp-paper">
         <div className="tnp-title-row">
-          <h2 className="tnp-title">Session Note {note.voided ? '· VOID' : !signed ? '· DRAFT' : ''}</h2>
+          <h2 className="tnp-title">Session Note {note.voided ? '· VOID' : !signed ? '· DRAFT' : ''}{signed && !note.voided && <span className="tnp-status-chip signed"><Lock size={12} aria-hidden="true" />Signed and locked</span>}</h2>
           <div className="tnp-date-box"><span className="tnp-field-label">📅 Date:</span><span className="tnp-field-val tnp-field-line">{note.date}</span></div>
         </div>
         <div className="tnp-field-row"><span className="tnp-field-label">👤 Patient:</span><span className="tnp-field-val tnp-field-line">{note.patientName || patient?.name}</span></div>
@@ -126,7 +141,7 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
 
         <div className="tnp-sig-section">
           <div className="tnp-sig-row">
-            <span className="tnp-sig-cheer">{signed ? `✍️ Signed${note.signedByName ? ` by ${note.signedByName}` : ''} on ${when(note.signedAt)}` : 'Not signed yet'}</span>
+            <span className="tnp-sig-cheer">{signed ? `Signed${note.signedByName ? ` by ${note.signedByName}` : ''} on ${when(note.signedAt)} · Locked` : 'Not signed yet'}</span>
             <div className="tnp-sig-right">
               {note.signatureImage ? <img src={note.signatureImage} alt="Therapist signature" className="tnp-sig-img" /> : <div className="tnp-sig-placeholder-line" />}
               <span className="tnp-sig-text">Therapist Signature</span>
@@ -140,7 +155,7 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
           <button className="tnp-ghost-btn" onClick={onBack}>← Back</button>
           <button className="tnp-ghost-btn" onClick={() => toggle('history')} aria-expanded={panel === 'history'}>🕘 History</button>
           {note.canEdit && !signed && !note.voided && <button className="tnp-primary-btn" onClick={() => onEditDraft(note)}>✏️ Edit draft</button>}
-          {note.canEdit && signed && !note.voided && <button className="tnp-ghost-btn" onClick={() => toggle('addendum')} aria-expanded={panel === 'addendum'}>＋ Addendum</button>}
+          {note.canEdit && signed && !note.voided && <button className="tnp-ghost-btn" onClick={() => toggle('addendum')} aria-expanded={panel === 'addendum'}>Add addendum</button>}
           {note.canEdit && !note.voided && <button className="tnp-ghost-btn" onClick={() => toggle('void')} aria-expanded={panel === 'void'} style={{ color: '#b45309' }}>Void…</button>}
           {signed && <button className="tnp-ghost-btn" onClick={() => doExport('export')}>⬇ PDF</button>}
           {signed && <button className="tnp-ghost-btn" onClick={() => doExport('print')}>🖨 Print</button>}
@@ -155,13 +170,8 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
             <label className="tnp-field-label" htmlFor="ad-text" style={{ display: 'block', marginTop: 8 }}>Addendum</label>
             <textarea id="ad-text" className="tnp-textarea" rows={4} value={form.text} maxLength={5000} onChange={(e) => setForm({ ...form, text: e.target.value })} />
             {errors.text && <span style={fieldErr}>{errors.text}</span>}
-            <label className="tnp-field-label" style={{ display: 'block', marginTop: 8 }}>Draw your signature</label>
-            <SignaturePad onSign={(d) => { setSig(d); setErrors((x) => ({ ...x, signature: '' })) }} onClear={() => setSig(null)} />
-            {errors.signature && <span style={fieldErr}>{errors.signature}</span>}
-            <label className="tnp-field-label" htmlFor="ad-pw" style={{ display: 'block', marginTop: 8 }}>Re-enter your password to sign</label>
-            <input id="ad-pw" type="password" name="addendum-signing-password" autoComplete="new-password" className="tnp-textarea" style={{ minHeight: 40 }} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-            {(errors.password || errors._) && <span style={fieldErr}>{errors.password || errors._}</span>}
-            <div style={{ marginTop: 10 }}><button className="tnp-primary-btn" disabled={busy} onClick={() => submit('addendum')}>{busy ? 'Saving…' : 'Sign addendum'}</button></div>
+            {errors._ && <span style={fieldErr}>{errors._}</span>}
+            <div style={{ marginTop: 10 }}><button ref={addendumBtn} className="tnp-primary-btn" disabled={busy} onClick={askSignAddendum}>Sign addendum</button></div>
           </div>
         )}
 
@@ -197,6 +207,7 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
           </div>
         )}
       </div>
+      {signOpen && <SignNoteModal kind="addendum" returnRef={addendumBtn} onClose={() => setSignOpen(false)} onSubmit={signAddendum} />}
     </div>
   )
 }

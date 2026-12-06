@@ -157,7 +157,8 @@ export default function StaffDocumentsStep({ staffId, view, onView, firstName, d
     </div>
   )
 
-  const behalfLink = staffId && phase !== 'received' && (
+  // The owner cannot upload documents for a hire (the server refuses it); only the hire uploads their own.
+  const behalfLink = false && staffId && phase !== 'received' && (
     <button type="button" className="sds-link" onClick={() => setBehalf((v) => !v)}>
       {behalf ? 'Done uploading on their behalf' : 'Upload on their behalf'}
     </button>

@@ -15,6 +15,41 @@ import { BRANCH_STAFF, branchScope, scopedDb } from '../branchScope.js'
 const ACTIVE_WINDOW_DAYS = 60
 const CANCELLED = new Set(['cancelled', 'declined', 'rejected'])
 
+export const SORTS = ['firstName_asc', 'firstName_desc', 'lastName_asc', 'lastName_desc']
+export const MAX_LIMIT = 50
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+// Lowercase, accent-free text for sorting and searching ("Ángel" sorts and matches as "angel").
+export const fold = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+
+// Applies the page's filters, sort and paging to the full list. Pure, so it is easy to test.
+//   status: All | Active | Inactive | New     branch: name or ''     q: free text (name, condition, guardian)
+//   bookingFrom / bookingTo: YYYY-MM-DD (clinic days). A patient matches when ANY appointment date falls inside.
+export function queryPatients(list, { page = 1, limit = 6, status = '', branch = '', q = '', bookingFrom = '', bookingTo = '', sort = 'firstName_asc' } = {}) {
+  if (bookingFrom && !DATE_RE.test(bookingFrom)) return { error: 'Booking date "from" is not a valid date.' }
+  if (bookingTo && !DATE_RE.test(bookingTo)) return { error: 'Booking date "to" is not a valid date.' }
+  if (bookingFrom && bookingTo && bookingFrom > bookingTo) return { error: 'The "from" date cannot be after the "to" date.' }
+  const needle = fold(q)
+  const key = SORTS.includes(sort) ? sort : 'firstName_asc'
+  const [primary, dir] = key.split('_')
+  const other = primary === 'firstName' ? 'lastName' : 'firstName'
+  const sign = dir === 'desc' ? -1 : 1
+  const rows = list.filter((p) => {
+    if (status && status !== 'All' && p.status !== status) return false
+    if (branch && branch !== 'All' && p.branch !== branch) return false
+    if (needle && !(fold(p.name).includes(needle) || fold(p.condition).includes(needle) || fold(p.guardian).includes(needle))) return false
+    if (bookingFrom || bookingTo) {
+      if (!(p.bookingDays || []).some((d) => (!bookingFrom || d >= bookingFrom) && (!bookingTo || d <= bookingTo))) return false
+    }
+    return true
+  })
+  rows.sort((a, b) => sign * fold(a[primary]).localeCompare(fold(b[primary])) || fold(a[other]).localeCompare(fold(b[other])) || String(a.id).localeCompare(String(b.id)))
+  const size = Math.min(MAX_LIMIT, Math.max(1, Number.parseInt(limit, 10) || 6))
+  const total = rows.length
+  const pages = Math.max(1, Math.ceil(total / size))
+  const current = Math.min(pages, Math.max(1, Number.parseInt(page, 10) || 1))
+  return { items: rows.slice((current - 1) * size, current * size), total, page: current, pages }
+}
+
 const dayIso = (d) => { const t = new Date(d); return Number.isNaN(t.getTime()) ? null : t.toISOString().slice(0, 10) }
 const fullName = (...parts) => parts.filter(Boolean).join(' ').trim()
 
@@ -72,6 +107,9 @@ export default async function handler(req, res) {
       return {
         id: String(p._id),
         name: fullName(p.first_name, p.last_name) || 'Unknown',
+        firstName: String(p.first_name || '').trim(),
+        lastName: String(p.last_name || '').trim(),
+        bookingDays: [...new Set(mine.map((a) => dayIso(a.session_date)).filter(Boolean))],
         age: ageFrom(p.birthdate),
         gender: p.gender || null,
         condition: [...mine].reverse().map((a) => a.condition).find((c) => c && c !== 'Other') || [...mine].reverse().map((a) => a.condition).find(Boolean) || '',
@@ -89,10 +127,18 @@ export default async function handler(req, res) {
         address: p.address || '',
         joined: p.created_at ? dayIso(p.created_at) : null,
       }
-    }).sort((a, b) => a.name.localeCompare(b.name))
+    })
 
     res.setHeader('Cache-Control', 'no-store')
-    return res.json({ patients: list, branches: branches.map((b) => b.branch_name).filter(Boolean).sort() })
+    const branchList = branches.map((b) => b.branch_name).filter(Boolean).sort()
+    // ?page= asks for one page (filters and sort are applied here); without it the whole list comes back as before.
+    if (req.query?.page !== undefined || req.query?.limit !== undefined) {
+      const out = queryPatients(list, { ...req.query, bookingFrom: req.query.bookingFrom, bookingTo: req.query.bookingTo })
+      if (out.error) return res.status(400).json({ error: out.error })
+      const counts = { total: list.length, active: list.filter((x) => x.status === 'Active').length, inactive: list.filter((x) => x.status === 'Inactive').length, new: list.filter((x) => x.status === 'New').length }
+      return res.json({ ...out, items: out.items.map(({ bookingDays, ...rest }) => rest), counts, branches: branchList })
+    }
+    return res.json({ patients: [...list].sort((a, b) => a.name.localeCompare(b.name)).map(({ bookingDays, ...rest }) => rest), branches: branchList })
   } catch (err) {
     console.error('owner patients error:', err)
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Could not load patients.' })

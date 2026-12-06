@@ -20,7 +20,9 @@ import {
 import { unescapeHtml } from '../../utils/session'
 import { saveLocal, getDoc, listDocs } from '../../offline/repo'
 import OfflineDrafts from '../../offline/OfflineDrafts'
-import SignaturePad from './notes/SignaturePad'
+import SignNoteModal, { SignedModal } from './notes/SignNoteModal'
+import { PAGE_SIZE, DEFAULT_SORT, SORT_OPTIONS, TAB_KEYS, usePatientsPage, useViewportSize, SortMenu, BookingDateMenu, Pagination, BookingPills, BookingTiles, ListSkeleton, ListError, FiltersSheet, bookingLabel } from './notes/PatientListControls'
+import { SlidersHorizontal } from 'lucide-react'
 
 // authFetch errors carry an HTTP status; a failed fetch (no connection) does not.
 const isNetworkError = (err) => !err?.status
@@ -146,9 +148,10 @@ function NoteForm({ patient, initial, onSave, onEnsureDraft, onCancel, locked, c
   const [soap, setSoap] = useState(() => Object.fromEntries(SOAP_SECTIONS.map(({ key }) => [key, unescapeHtml(initial?.[key] || '')])))
   // Latest text, updated synchronously so back-to-back dictated phrases never overwrite each other.
   const soapRef = useRef(soap)
-  const [sigData, setSigData] = useState(null)
-  const pwRef = useRef(null) // the password lives only in the input element, never in React state
-  const clearPassword = () => { if (pwRef.current) pwRef.current.value = '' }
+  const [signOpen, setSignOpen] = useState(false) // the two-step signing modal
+  const [signedAt, setSignedAt] = useState(null)
+  const [savedAt, setSavedAt] = useState(null)
+  const signBtn = useRef(null)
   const [busy, setBusy] = useState('')
   const [done, setDone] = useState(null) // 'signed' | 'draft'
   const [errors, setErrors] = useState({})
@@ -286,36 +289,59 @@ function NoteForm({ patient, initial, onSave, onEnsureDraft, onCancel, locked, c
   }
   const homeBlock = !home ? '' : soap.subjective.includes(home.mark) ? 'Replace the highlighted placeholder in Subjective with the caregiver report.' : reviewedCount < 4 ? `Review all 4 sections to sign (${reviewedCount} of 4 done).` : ''
 
-  const submit = async (sign) => {
-    const e = {}
-    if (sign && homeBlock) { setFormError(homeBlock); return }
-    if (sign && home) await persistReview()
-    const password = pwRef.current?.value || '' // read once, used for this request only
-    if (sign) {
-      for (const { key } of SOAP_SECTIONS) {
-        const len = soap[key].trim().length
-        if (len < 10) e[key] = len === 0 ? 'This section is required.' : 'Write at least 10 characters.'
-      }
-      if (!sigData) e.signature = 'Draw and confirm your signature.'
-      if (!password) e.password = 'Re-enter your password to sign.'
-    } else if (!Object.values(soap).some((v) => v.trim())) e.subjective = 'Write something before saving a draft.'
-    setErrors(e); setFormError('')
-    if (Object.keys(e).length) { setFormError('Please fix the highlighted fields.'); return }
-    setBusy(sign ? 'sign' : 'draft')
+  // "Save draft": needs no signature and no password.
+  const submit = async () => {
+    if (!Object.values(soap).some((v) => v.trim())) { setErrors({ subjective: 'Write something before saving a draft.' }); setFormError('Please fix the highlighted fields.'); return }
+    setErrors({}); setFormError('')
+    setBusy('draft')
     try {
-      // The voice log must be stored before signing, because signing closes it.
-      if (sign && !(await flushVoice())) { setFormError('The voice log could not be saved yet. Please try again.'); return }
-      const id = await onSave({ ...soap, sign, signatureData: sigData, password, noteId: noteIdRef.current })
+      const id = await onSave({ ...soap, sign: false, noteId: noteIdRef.current })
       if (id) { noteIdRef.current = id; setNoteId(id) }
-      if (sign) voice.stop()
-      else await flushVoice()
-      setDone(sign ? 'signed' : 'draft')
+      await flushVoice()
+      setDone('draft')
     } catch (err) {
       setErrors(err.fields || {})
       setFormError(err.message || 'Could not save this note.')
-    } finally { clearPassword(); setBusy('') } // cleared after every attempt, success or not
+    } finally { setBusy('') }
   }
-  saveDraftRef.current = () => { if (!busy) submit(false) }
+  const allFilled = SOAP_SECTIONS.every(({ key }) => soap[key].trim().length > 0)
+
+  // "Sign note": the draft is saved first, then the signature modal opens. Signing itself happens in finishSign.
+  const startSign = async () => {
+    if (busy) return
+    if (homeBlock) { setFormError(homeBlock); return }
+    const e = {}
+    for (const { key } of SOAP_SECTIONS) {
+      const len = soapRef.current[key].trim().length
+      if (len < 10) e[key] = len === 0 ? 'This section is required.' : 'Write at least 10 characters.'
+    }
+    setErrors(e); setFormError('')
+    if (Object.keys(e).length) { setFormError('Please fix the highlighted fields.'); return }
+    setBusy('draft')
+    try {
+      if (home) await persistReview()
+      const id = await onSave({ ...soapRef.current, sign: false, noteId: noteIdRef.current })
+      if (id) { noteIdRef.current = id; setNoteId(id) }
+      lastSavedRef.current = JSON.stringify(soapRef.current)
+      setSavedAt(new Date())
+      setSignOpen(true)
+    } catch (err) {
+      setErrors(err.fields || {})
+      setFormError(err.message || 'Could not save this note.')
+    } finally { setBusy('') }
+  }
+  // Called by the modal with the drawn signature and the typed password. A thrown error keeps the modal open.
+  const finishSign = async ({ signature, password }) => {
+    // The voice log must be stored before signing, because signing closes it.
+    if (!(await flushVoice())) throw new Error('The voice log could not be saved yet. Please try again.')
+    const id = await onSave({ ...soapRef.current, sign: true, signatureData: signature, password, noteId: noteIdRef.current })
+    if (id) { noteIdRef.current = id; setNoteId(id) }
+    voice.stop()
+    setSignedAt(new Date())
+    setSignOpen(false)
+    setDone('signed')
+  }
+  saveDraftRef.current = () => { if (!busy) submit() }
 
   if (done === 'signed' && home) {
     return (
@@ -335,6 +361,11 @@ function NoteForm({ patient, initial, onSave, onEnsureDraft, onCancel, locked, c
         </div>
       </div>
     )
+  }
+
+  if (done === 'signed') {
+    const stamp = (signedAt || new Date()).toLocaleString('en-US', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/, (\d+:\d+)/, ' at $1')
+    return <SignedModal signer={meName || 'you'} when={stamp} onView={() => onOpenSigned?.(noteIdRef.current)} onBack={onCancel} />
   }
 
   if (done) {
@@ -365,7 +396,7 @@ function NoteForm({ patient, initial, onSave, onEnsureDraft, onCancel, locked, c
           <div className="tnp-paper">
             <div className="tnp-deco-tr"><ClipboardList size={22} aria-hidden="true" /></div>
             <div className="tnp-title-row">
-              <h2 className="tnp-title">{home ? 'Home Practice Note' : initial ? 'Edit Draft' : 'Session Note'}</h2>
+              <h2 className="tnp-title">{home ? 'Home Practice Note' : initial ? 'Edit Draft' : 'Session Note'}<span className="tnp-status-chip draft">Draft</span></h2>
               <div className="tnp-date-box"><span className="tnp-field-label"><Calendar size={14} aria-hidden="true" /> Date:</span><span className="tnp-field-val tnp-field-line">{today}</span></div>
             </div>
             <div className="tnp-field-row"><span className="tnp-field-label"><User size={14} aria-hidden="true" /> Patient:</span><span className="tnp-field-val tnp-field-line">{patient.name}</span></div>
@@ -409,27 +440,15 @@ function NoteForm({ patient, initial, onSave, onEnsureDraft, onCancel, locked, c
               )
             })}
 
-            <div className="tnp-sig-section">
-              <div className="tnp-sig-title"><PenLine size={15} aria-hidden="true" /> {cover ? 'Covering Therapist Signature' : 'Therapist Signature'}</div>
-              {cover && <p className="cv-sigline">Signed as {meName}, covering for {cover.owner.name}. {cover.owner.name.split(' ')[0]} gets the signed note and is notified.</p>}
-              <p className="tnp-sig-desc">Draw your signature, then re-enter your password to certify and lock this note. Signing can't be done by voice.</p>
-              <SignaturePad onSign={(d) => { setSigData(d); setErrors((x) => ({ ...x, signature: '' })) }} onClear={() => setSigData(null)} />
-              {errors.signature && <span role="alert" style={fieldErrStyle}>{errors.signature}</span>}
-              <label className="tnp-field-label" htmlFor="sign-pw" style={{ display: 'block', marginTop: 12 }}><KeyRound size={14} aria-hidden="true" /> Your account password</label>
-              <input id="sign-pw" ref={pwRef} type="password" name="note-signing-password" autoComplete="new-password" defaultValue="" className="vn-password"
-                placeholder="Enter the password you use to sign in" aria-describedby="sign-pw-hint" aria-invalid={!!errors.password}
-                onChange={() => setErrors((x) => ({ ...x, password: '' }))} />
-              <p id="sign-pw-hint" className="vn-pw-hint">Use the password of the account you are signed in with (not a note password). It is checked by the server and never stored with the note.</p>
-              {errors.password && <span role="alert" style={fieldErrStyle}>{errors.password}</span>}
-            </div>
-
+            {cover && <p className="cv-sigline">You will sign as {meName}, covering for {cover.owner.name}. {cover.owner.name.split(' ')[0]} gets the signed note and is notified.</p>}
             {formError && <p role="alert" style={{ ...fieldErrStyle, fontSize: 13 }}>{formError}</p>}
-            <div className="tnp-form-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
-              {home && <p style={{ flex: '1 1 220px', margin: 0, fontSize: 13, color: '#6b7c75' }}>{homeBlock || 'All 4 sections reviewed. Sign to unlock the next set.'} Nothing is shared with the family until you choose.</p>}
+            <div className="tnp-form-footer tnp-sticky" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <p className="tnp-autosave">{home ? (homeBlock || 'All 4 sections reviewed. Sign to unlock the next set.') + ' Nothing is shared with the family until you choose. ' : ''}{savedAt ? 'Draft saved just now. ' : ''}Signing locks this note and it can no longer be edited.</p>
               {home && <button className="tnp-ghost-btn" onClick={redraftNote} disabled={!!busy} type="button">↻ Redraft</button>}
-              <button className="tnp-ghost-btn" onClick={onCancel} type="button">Cancel</button>
-              <button className="tnp-ghost-btn" onClick={() => submit(false)} disabled={!!busy} type="button">{busy === 'draft' ? 'Saving…' : <><FileText size={15} aria-hidden="true" /> Save draft</>}</button>
-              <button className="tnp-primary-btn" onClick={() => submit(true)} disabled={!!busy || Boolean(homeBlock)} title={homeBlock || ''} type="button">{busy === 'sign' ? 'Signing…' : <><Lock size={15} aria-hidden="true" /> {home ? 'Sign & save' : 'Sign & lock note'}</>}</button>
+              <button className="tnp-ghost-btn tnp-cancel" onClick={onCancel} type="button">Cancel</button>
+              <button className="tnp-ghost-btn" onClick={() => submit()} disabled={!!busy} type="button">{busy === 'draft' ? 'Saving…' : <><FileText size={15} aria-hidden="true" /> Save draft</>}</button>
+              <button ref={signBtn} className="tnp-primary-btn" onClick={startSign} disabled={!!busy || !allFilled || Boolean(homeBlock) || locked}
+                title={!allFilled ? 'Complete all four sections to sign' : homeBlock || ''} type="button"><PenLine size={15} aria-hidden="true" /> Sign note</button>
             </div>
           </div>
         </div>
@@ -465,6 +484,7 @@ function NoteForm({ patient, initial, onSave, onEnsureDraft, onCancel, locked, c
       )}
     </div>
     {pastOpen && cover && <ContextModal share={cover} part="past" onClose={() => setPastOpen(false)} />}
+    {signOpen && <SignNoteModal returnRef={signBtn} onClose={() => setSignOpen(false)} onSubmit={finishSign} />}
     </div>
   )
 }
@@ -481,8 +501,8 @@ function statusPillClass(status) {
 }
 
 const PATIENT_FILTERS = ['All', 'Needs signing', 'Signed', 'No notes']
+const TAB_KEYS_REV = Object.fromEntries(Object.entries(TAB_KEYS).map(([k, v]) => [v, k]))
 
-const PAGE_SIZE = 5
 const MOBILE_QUERY = '(max-width: 767px)'
 
 function useIsMobile() {
@@ -522,10 +542,42 @@ function CheckIcon() {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="5 12 10 17 19 7" /></svg>
 }
 
-function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, onViewNote, onEditDraft, onShareNote, onUnshare, isMobile, coverUi }) {
-  const [filter, setFilter] = useState('All')
-  const [search, setSearch] = useState('')
-  const [visible, setVisible] = useState(PAGE_SIZE)
+function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, onViewNote, onEditDraft, onShareNote, onUnshare, isMobile, coverUi, refreshKey }) {
+  // Filters, sort, search and page live in the URL, next to ?patient=, so a refresh or a shared link keeps them.
+  const [sp, setSp] = useSearchParams()
+  const loc = useLocation()
+  const size = useViewportSize()
+  const limit = PAGE_SIZE[size]
+  const tab = TAB_KEYS_REV[sp.get('tab')] ? sp.get('tab') : 'all'
+  const qUrl = sp.get('q') || ''
+  const page = Math.max(1, Number.parseInt(sp.get('page'), 10) || 1)
+  const sort = SORT_OPTIONS.some((o) => o.value === sp.get('sort')) ? sp.get('sort') : DEFAULT_SORT
+  const booking = { preset: sp.get('preset') || 'any', from: sp.get('bFrom') || '', to: sp.get('bTo') || '', kind: sp.get('bType') || '' }
+  const [search, setSearch] = useState(qUrl)
+  const autoPick = useRef(false)
+  const setParams = (patch, { keepPage = false } = {}) => {
+    setSp((prev) => {
+      const n = new URLSearchParams(prev)
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === '' || v == null || (k === 'tab' && v === 'all') || (k === 'sort' && v === DEFAULT_SORT) || (k === 'preset' && v === 'any') || (k === 'page' && Number(v) <= 1)) n.delete(k)
+        else n.set(k, String(v))
+      }
+      if (!keepPage) n.delete('page')
+      return n
+    }, { replace: true, state: loc.state })
+    autoPick.current = true
+  }
+  useEffect(() => {
+    if (search.trim() === qUrl) return undefined
+    const t = setTimeout(() => setParams({ q: search.trim() }), 300) // wait for a pause in typing
+    return () => clearTimeout(t)
+  }, [search]) // eslint-disable-line react-hooks/exhaustive-deps
+  const clientTab = tab === 'shared' || tab === 'with_me'
+  const { data, loading: listLoading, error: listError, retry } = usePatientsPage({
+    query: { tab: clientTab ? 'all' : tab, q: qUrl, page, bookingFrom: booking.from, bookingTo: booking.to, bookingType: booking.kind, sort },
+    limit, selected: selectedId, refreshKey, enabled: !clientTab,
+  })
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetSearch, setSheetSearch] = useState('')
   const [voiceFor, setVoiceFor] = useState(null)
@@ -533,8 +585,8 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
   const listRef = useRef(null)
   const savedScroll = useRef(null)
 
-  const changeFilter = (f) => { setFilter(f); setVisible(PAGE_SIZE) }
-  const changeSearch = (v) => { setSearch(v); setVisible(PAGE_SIZE) }
+  const changeFilter = (f) => setParams({ tab: TAB_KEYS[f] })
+  const changeSearch = (v) => setSearch(v)
 
   const mobileDetail = isMobile && selectedId != null
   const showList = !mobileDetail
@@ -578,42 +630,34 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
   const outCount = patients.filter(isOut).length
   const inCount = patients.filter((p) => p.cover).length
   const FILTERS = [...PATIENT_FILTERS, ...(outCount ? ['Shared'] : []), ...(inCount ? ['Shared with me'] : [])]
-  const activeFilter = FILTERS.includes(filter) ? filter : 'All'
+  const activeFilter = FILTERS.includes(TAB_KEYS_REV[tab]) ? TAB_KEYS_REV[tab] : 'All'
+  const sc = data?.counts || {}
   const counts = {
     Shared: outCount, 'Shared with me': inCount,
-    All: patients.length,
-    'Needs signing': patients.filter(p => statusFor(p) === 'Draft').length,
-    Signed: patients.filter(p => statusFor(p) === 'Signed').length,
-    'No notes': patients.filter(p => statusFor(p) === 'No notes').length,
+    All: sc.all ?? 0, 'Needs signing': sc.needs_signing ?? 0, Signed: sc.signed ?? 0, 'No notes': sc.no_notes ?? 0,
   }
+  const byId = new Map(patients.map((p) => [p.id, p]))
+  const needle = qUrl.toLowerCase()
+  const clientList = patients.filter((p) => (tab === 'shared' ? isOut(p) : Boolean(p.cover)) && (!needle || p.name.toLowerCase().includes(needle) || p.diagnosis.toLowerCase().includes(needle)))
+  const serverRows = (data?.items || []).map((it) => ({ ...(byId.get(it.id) || { id: it.id, name: `${it.firstName} ${it.lastName}`.trim(), diagnosis: it.diagnosis || 'No condition on file' }), booking: it }))
+  const pagedPatients = clientTab ? clientList : serverRows
+  const total = clientTab ? clientList.length : (data?.total ?? 0)
+  const pages = clientTab ? 1 : (data?.pages ?? 1)
+  const selBooking = data?.selected || (data?.items || []).find((it) => it.id === selectedId) || null
+  const filtersActive = Boolean(booking.from || booking.to || booking.kind || sort !== DEFAULT_SORT)
 
-  const filteredPatients = patients.filter(p => {
-    const status = statusFor(p)
-    const matchFilter =
-      activeFilter === 'All' ? true :
-      activeFilter === 'Needs signing' ? status === 'Draft' :
-      activeFilter === 'Signed' ? status === 'Signed' :
-      activeFilter === 'Shared' ? isOut(p) :
-      activeFilter === 'Shared with me' ? Boolean(p.cover) :
-      status === 'No notes'
-    const q = search.toLowerCase()
-    const matchSearch = !q || p.name.toLowerCase().includes(q) || p.diagnosis.toLowerCase().includes(q)
-    return matchFilter && matchSearch
-  })
+  // After the user changes a filter, the sort or the page, open the first patient of the new list (not on phones).
+  useEffect(() => {
+    if (!autoPick.current || listLoading || !data) return
+    autoPick.current = false
+    if (!isMobile && data.items.length && !data.items.some((it) => it.id === selectedId)) onSelect(data.items[0].id, { replace: true })
+  }, [data, listLoading]) // eslint-disable-line react-hooks/exhaustive-deps
+  const goPage = (n) => { setParams({ page: n }, { keepPage: true }); listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  const clearBooking = () => setParams({ preset: '', bFrom: '', bTo: '', bType: '' })
+  const applyBooking = (v) => setParams({ preset: v.preset, bFrom: v.from, bTo: v.to, bType: v.kind })
 
   const selectedPatient = patients.find(p => p.id === selectedId)
   const patientNotes = selectedId != null ? (notes[selectedId] || []) : []
-
-  // Show-more paging: the selected patient is always kept inside the visible slice.
-  const selIdx = filteredPatients.findIndex(p => p.id === selectedId)
-  const shown = Math.min(filteredPatients.length, Math.max(visible, selIdx + 1))
-  const allShown = shown >= filteredPatients.length
-  const pagedPatients = filteredPatients.slice(0, shown)
-  const togglePaging = () => {
-    if (!allShown) { setVisible(shown + PAGE_SIZE); return }
-    setVisible(PAGE_SIZE)
-    listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
 
   const sheetQ = sheetSearch.trim().toLowerCase()
   const sheetPatients = patients.filter(p => !sheetQ || p.name.toLowerCase().includes(sheetQ) || p.diagnosis.toLowerCase().includes(sheetQ))
@@ -731,30 +775,44 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
           <input
             className="tnp2-search"
             placeholder="Search patient or diagnosis…"
+            aria-label="Search patients"
             value={search}
             onChange={e => changeSearch(e.target.value)}
           />
         </div>
       </div>
+      <div className="pl-bar">
+        {size === 'mobile' ? (
+          <button type="button" className="pl-trigger" onClick={() => setFiltersOpen(true)}><SlidersHorizontal size={15} aria-hidden="true" />Filters{filtersActive ? <span className="pl-badge">{(sort !== DEFAULT_SORT ? 1 : 0) + (booking.from || booking.to || booking.kind ? 1 : 0)}</span> : null}</button>
+        ) : (<>
+          <BookingDateMenu value={booking} onApply={applyBooking} onClear={clearBooking} />
+          <SortMenu value={sort} onPick={(v) => setParams({ sort: v })} />
+        </>)}
+        {filtersActive && size !== 'mobile' && <button type="button" className="pl-link" onClick={() => setParams({ sort: '', preset: '', bFrom: '', bTo: '', bType: '' })}>Clear filters</button>}
+      </div>
+      {size === 'mobile' && filtersActive && (
+        <div className="pl-active" aria-label="Active filters">
+          {(booking.from || booking.to || booking.kind) && <button type="button" className="pl-chip on" onClick={clearBooking}>{bookingLabel(booking)} <span aria-hidden="true">×</span><span className="sr-only">Remove booking filter</span></button>}
+          {sort !== DEFAULT_SORT && <button type="button" className="pl-chip on" onClick={() => setParams({ sort: '' })}>{SORT_OPTIONS.find((o) => o.value === sort)?.full} <span aria-hidden="true">×</span><span className="sr-only">Reset sort</span></button>}
+        </div>
+      )}
       </>)}
 
       {/* Two-pane split (one pane at a time on phones) */}
       <div className={`tnp2-split${mobileDetail ? ' tnp2-split-detail' : ''}`}>
         {showList && (
         <div className="tnp2-list-pane" ref={listRef}>
-          {filteredPatients.length === 0 ? (
-            <p className="tnp2-list-empty">No patients match.</p>
+          {!clientTab && listLoading && !data ? <ListSkeleton rows={limit} /> : !clientTab && listError && !data ? <ListError message={listError} onRetry={retry} /> : (
+          <div className={listLoading && !clientTab ? 'pl-fading' : undefined} aria-busy={listLoading && !clientTab}>
+          {!clientTab && listError && <ListError message={listError} onRetry={retry} />}
+          {pagedPatients.length === 0 ? (
+            <div className="pl-state"><p>{qUrl || filtersActive || tab !== 'all' ? 'No patients match these filters.' : 'No patients yet.'}</p>{(qUrl || filtersActive || tab !== 'all') && <button type="button" className="pl-btn ghost" onClick={() => { setSearch(''); setSp((prev) => { const n = new URLSearchParams(); for (const k of ['patient', 'patientId', 'draft']) if (prev.get(k)) n.set(k, prev.get(k)); return n }, { replace: true, state: loc.state }); autoPick.current = true }}>Clear filters</button>}</div>
           ) : pagedPatients.map(p => {
             const pNotes = notes[p.id] || []
             const status = statusFor(p)
             const pal = paletteFor(p.id)
-            return (
-              <button
-                key={p.id}
-                type="button"
-                className={`tnp2-list-row${selectedId === p.id ? ' active' : ''}`}
-                onClick={() => openPatient(p.id)}
-              >
+            const row = (
+              <>
                 <span className="tnp2-avatar" style={{ background: pal.bg, color: pal.fg }}>
                   {initialsFor(p.name)}
                 </span>
@@ -764,19 +822,31 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
                     {p.cover ? <span className={`cv-pill ${p.cover.status === 'pending' ? 'amber' : p.cover.status === 'accepted' || p.cover.status === 'completed' ? 'green' : 'grey'}`}>{p.cover.status === 'pending' ? 'New request' : p.cover.status === 'accepted' ? 'Accepted' : p.cover.status === 'completed' ? 'Signed' : 'Declined'}</span> : <><span className={statusPillClass(status)}>{status}</span>{isOut(p) && <span className="cv-pill">Shared</span>}</>}
                   </div>
                   <span className="tnp2-list-row-sub">{p.cover ? `From ${p.cover.owner.name} · today` : isOut(p) ? `${p.diagnosis} · with ${p.out.cover.name}` : `${p.diagnosis} · ${pNotes.length} note${pNotes.length === 1 ? '' : 's'}`}</span>
+                  {p.booking && <BookingPills item={p.booking} />}
                 </div>
                 <span className="tnp2-chevron" aria-hidden="true"><ChevronRightIcon /></span>
-              </button>
+              </>
+            )
+            return isMobile && !p.cover ? (
+              <div key={p.id} className={`pl-card${selectedId === p.id ? ' active' : ''}`}>
+                <button type="button" className="tnp2-list-row pl-card-main" onClick={() => openPatient(p.id)}>{row}</button>
+                <div className="pl-card-actions">
+                  <button type="button" className="pl-btn ghost" onClick={() => openPatient(p.id)}>Open notes</button>
+                  <button type="button" className="pl-btn" onClick={() => { if (isMobile) savedScroll.current = scrollTopOf(getScroller(rootRef.current)); onSelect(p.id, { startNew: true }) }}>New note</button>
+                </div>
+              </div>
+            ) : (
+              <button
+                key={p.id}
+                type="button"
+                className={`tnp2-list-row${selectedId === p.id ? ' active' : ''}`}
+                onClick={() => openPatient(p.id)}
+              >{row}</button>
             )
           })}
-          {filteredPatients.length > PAGE_SIZE && (
-            <div className="tnp2-pager">
-              <button type="button" className="tnp2-pager-btn" onClick={togglePaging}>
-                {allShown ? 'Show less ▴' : 'See more ▾'}
-              </button>
-              <span className="tnp2-pager-count">Showing {shown} of {filteredPatients.length} patients</span>
-            </div>
+          </div>
           )}
+          {(!clientTab && data) || clientTab ? <Pagination page={clientTab ? 1 : (data?.page ?? 1)} pages={pages} total={total} onPage={goPage} /> : null}
         </div>
         )}
 
@@ -813,6 +883,7 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
                   <button type="button" className="cv-share-btn" onClick={() => coverUi.onShare(selectedPatient)}><Share2 size={16} aria-hidden="true" /> Share…</button>
                 </div>
               )}
+              {!selectedPatient.cover && <BookingTiles item={selBooking} />}
               {!selectedPatient.cover && <div className="tnp2-m-label">Session notes</div>}
               {detailBody}
             </>
@@ -836,11 +907,13 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
                   </div>
                 )}
               </div>
+              {!selectedPatient.cover && <BookingTiles item={selBooking} />}
               {detailBody}
             </>
           )}
         </div>
       </div>
+      {filtersOpen && <FiltersSheet sort={sort} booking={booking} onClose={() => setFiltersOpen(false)} onApply={({ sort: so, booking: bk }) => { setParams({ sort: so, preset: bk.preset, bFrom: bk.from, bTo: bk.to, bType: bk.kind }); setFiltersOpen(false) }} />}
 
       {sheetOpen && (
         <div className="tnp2-sheet-backdrop" onClick={closeSheet}>
@@ -1012,7 +1085,8 @@ export default function TherapistNotesProgressPage({ user, onLogout, betaTier })
   const selectedPatient = patients.find(p => p.id === selectedId)
 
   // Back/forward (phone back gesture) changes the URL: drop any open note.
-  useEffect(() => { setView('overview'); setViewingId(null); setEditing(null) }, [urlPatient])
+  const pendingNew = useRef(false) // "New note" on a phone card: select the patient, then open the notebook
+  useEffect(() => { setView(pendingNew.current ? 'new' : 'overview'); pendingNew.current = false; setViewingId(null); setEditing(null) }, [urlPatient])
 
   // On phones the notebook renders below the patient list, so bring it into view.
   const detailRef = useRef(null)
@@ -1021,12 +1095,14 @@ export default function TherapistNotesProgressPage({ user, onLogout, betaTier })
     if (typeof window !== 'undefined' && window.innerWidth <= 768) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [view, viewingId])
 
-  const selectPatient = (id, { replace = false } = {}) => {
+  const selectPatient = (id, { replace = false, startNew: wantNew = false } = {}) => {
+    if (wantNew && id !== urlPatient) pendingNew.current = true
     const next = new URLSearchParams(searchParams)
     next.set('patient', id)
     next.delete('patientId')
     setSearchParams(next, { replace: replace || !isMobile, state: replace ? location.state : { fromList: true } })
-    setView('overview'); setViewingId(null); setEditing(null)
+    if (wantNew && id === urlPatient) setView('new'); else if (!wantNew) setView('overview')
+    setViewingId(null); setEditing(null)
   }
   const backToList = () => {
     if (location.state?.fromList) { navigate(-1); return }
@@ -1234,6 +1310,7 @@ export default function TherapistNotesProgressPage({ user, onLogout, betaTier })
               onUnshare={doUnshare}
               isMobile={isMobile}
               coverUi={coverUi}
+              refreshKey={reloadKey}
             />
           </div>
         )}

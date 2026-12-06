@@ -1,0 +1,74 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap');
+
+/* Sign note: one minimal centered card on every screen size (never a bottom sheet). Prefix sn-. */
+.sn-overlay { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; background: rgba(14, 36, 30, .55); }
+.sn-card {
+  position: relative; width: 100%; max-width: 460px; margin: 16px; padding: 24px; border-radius: 22px; background: #fff; color: #1B3A30;
+  max-height: calc(100dvh - 32px); overflow-y: auto; box-shadow: 0 24px 60px rgba(14, 36, 30, .3); font-family: Inter, system-ui, sans-serif; outline: none; box-sizing: border-box;
+}
+.sn-card *, .sn-card *::before { box-sizing: border-box; }
+.sn-x { position: absolute; right: 16px; top: 16px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: #5F7A70; cursor: pointer; }
+.sn-x:hover:not(:disabled) { background: #EEF4F1; }
+.sn-step { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #5F7A70; }
+.sn-title { margin: 0; padding-right: 44px; font: 700 22px/1.25 Poppins, Inter, sans-serif; color: #234B3F; }
+.sn-title.center, .sn-sub.center { text-align: center; padding-right: 0; }
+.sn-sub { margin: 4px 0 14px; font-size: 14.5px; color: #5F7A70; }
+.sn-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 16px; }
+.sn-bar i { height: 4px; border-radius: 2px; background: #E1EEE8; } .sn-bar i.on { background: #234B3F; }
+
+.sn-pad { position: relative; height: clamp(110px, 21dvh, 150px); border: 1.5px dashed #BFD3CA; border-radius: 14px; background: #F8FCFA; overflow: hidden; }
+.sn-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; display: block; }
+.sn-baseline { position: absolute; left: 16px; right: 16px; bottom: 30px; border-bottom: 1px solid #C9D9D2; pointer-events: none; }
+.sn-hint { position: absolute; left: 16px; bottom: 9px; font-size: 13px; color: #8DA39A; pointer-events: none; }
+@media (max-width: 639px) { .sn-pad { height: clamp(100px, 18dvh, 130px); } }
+.sn-links { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 14px; }
+.sn-link { border: 0; background: none; padding: 6px 2px; min-height: 32px; font: 700 14px Inter, system-ui, sans-serif; color: #234B3F; text-decoration: underline; cursor: pointer; }
+.sn-link:disabled { opacity: .4; cursor: default; }
+.sn-warn { margin: -6px 0 12px; font-size: 13px; color: #8A6410; }
+.sn-typed { display: flex; flex-direction: column; gap: 6px; }
+.sn-typed label, .sn-label { font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #5F7A70; }
+.sn-typed input { min-height: 48px; padding: 0 14px; border: 1.5px solid #DDE7E2; border-radius: 12px; font: 600 16px Inter, system-ui, sans-serif; color: #234B3F; }
+.sn-typed-preview { min-height: 74px; display: grid; place-items: center; border: 1.5px dashed #BFD3CA; border-radius: 14px; background: #F8FCFA; font: italic 34px "Segoe Script", "Brush Script MT", "Snell Roundhand", cursive; color: #1a1a2e; overflow: hidden; padding: 0 12px; }
+
+.sn-added { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; font-size: 14.5px; font-weight: 600; color: #1E8A5A; }
+.sn-added span { display: inline-flex; align-items: center; gap: 8px; }
+.sn-label { display: block; margin-bottom: 6px; }
+.sn-field { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 6px 0 14px; border: 1.5px solid #DDE7E2; border-radius: 14px; background: #fff; color: #5F7A70; }
+.sn-field:focus-within { border-color: #234B3F; box-shadow: 0 0 0 3px rgba(35, 75, 63, .12); }
+.sn-field input { flex: 1 1 auto; min-width: 0; height: 48px; border: 0; outline: 0; background: none; font: 600 16px Inter, system-ui, sans-serif; color: #234B3F; }
+.sn-eye { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; border-radius: 10px; color: #5F7A70; cursor: pointer; }
+.sn-help { margin: 8px 0 0; font-size: 13.5px; color: #5F7A70; }
+.sn-error { min-height: 20px; margin: 8px 0 0; font-size: 13.5px; font-weight: 600; color: #A4500F; }
+.sn-error:not(:empty) { padding: 8px 12px; border-radius: 10px; background: #FFF4E6; }
+
+.sn-actions { display: flex; gap: 12px; margin-top: 16px; }
+.sn-btn { flex: 1 1 0; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 1px solid #234B3F; border-radius: 14px; background: #234B3F; color: #fff; font: 700 15px Inter, system-ui, sans-serif; cursor: pointer; }
+.sn-btn.ghost { background: #fff; color: #234B3F; border-color: #DDE7E2; }
+.sn-btn.primary { flex: 1.5 1 0; }
+.sn-btn:disabled { opacity: .5; cursor: not-allowed; }
+.sn-card button:focus-visible, .sn-card input:focus-visible { outline: 2px solid #234B3F; outline-offset: 2px; }
+.sn-spin { width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, .4); border-top-color: #fff; border-radius: 50%; animation: sn-rot .7s linear infinite; }
+@keyframes sn-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sn-spin { animation: none; } }
+.sn-confirm { margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: #FFF4E6; color: #8A4A0F; font-size: 14px; } .sn-confirm p { margin: 0 0 10px; } .sn-confirm div { display: flex; gap: 10px; } .sn-confirm .sn-btn { min-height: 44px; }
+
+.sn-card.sn-done { max-width: 420px; text-align: center; }
+.sn-done-icon { width: 64px; height: 64px; margin: 4px auto 14px; display: grid; place-items: center; border-radius: 50%; background: #DFF3E8; color: #1E8A5A; }
+.sn-done .sn-sub { margin-bottom: 8px; line-height: 1.55; }
+
+/* Note page: status chip next to the title, sticky footer on phones */
+.tnp-status-chip { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; padding: 3px 11px; border-radius: 999px; font: 700 12.5px Inter, system-ui, sans-serif; font-style: normal; vertical-align: middle; }
+.tnp-status-chip.draft { background: #FFF1DD; color: #A4500F; }
+.tnp-status-chip.signed { background: #DFF3E8; color: #17744A; }
+.tnp-autosave { flex: 1 1 220px; margin: 0; font-size: 12.5px; line-height: 1.4; color: #6b7c75; }
+.tnp-primary-btn:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 639px) {
+  .tnp-form-footer.tnp-sticky { position: sticky; bottom: 0; z-index: 5; margin: 16px -4px 0; padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); background: #FDFCF8; border-top: 1px solid #eadfcb; flex-wrap: nowrap !important; }
+  .tnp-form-footer.tnp-sticky .tnp-autosave, .tnp-form-footer.tnp-sticky .tnp-cancel { display: none; }
+  .tnp-form-footer.tnp-sticky .tnp-ghost-btn, .tnp-form-footer.tnp-sticky .tnp-primary-btn { flex: 1 1 0; min-height: 48px; justify-content: center; }
+}
+
+/* Signed note: signature block */
+.tnp-signed-block { margin-top: 24px; padding-top: 18px; border-top: 1.5px dashed #e4d4fc; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.tnp-signed-block img { max-width: 220px; height: 64px; object-fit: contain; display: block; }
+.tnp-signed-block b { display: block; font-size: 14px; color: #234B3F; } .tnp-signed-block small { font-size: 12.5px; color: #5F7A70; }

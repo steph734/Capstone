@@ -8,14 +8,14 @@ import BranchSwitcher from './BranchSwitcher'
 import '../PageWithSidebar.css'
 import '../admin/AdminPages.css'
 
-export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, children, menuItems, betaTier, beta, headerActions, bare }) {
+export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, children, menuItems, betaTier, beta, headerActions, bare, className = '' }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   // Default to the owner nav so a page that forgets to pass menuItems doesn't
   // fall back to the patient menu inside PatientSidebar.
   const resolvedMenuItems = menuItems ?? getOwnerMenuItems(betaTier)
 
   return (
-    <div className="page-with-sidebar admin-page-shell">
+    <div className={`page-with-sidebar admin-page-shell ${className}`.trim()}>
       <PatientSidebar
         user={user}
         onLogout={onLogout}
@@ -42,9 +42,11 @@ export default function OwnerPageShell({ user, onLogout, title, subtitle, icon, 
             <p>{subtitle}</p>
           </div>
           <div className="admin-header-right">
-            <SyncStatus />
-            {user?.role === 'Owner' && <BranchSwitcher />}
-            {user?.role === 'Manager' && <BranchSwitcher locked />}
+            <span className="admin-header-extras">
+              <SyncStatus />
+              {user?.role === 'Owner' && <BranchSwitcher />}
+              {user?.role === 'Manager' && <BranchSwitcher locked />}
+            </span>
             {headerActions}
             <NotificationBell email={user?.email} />
             <div className="admin-header-badge">

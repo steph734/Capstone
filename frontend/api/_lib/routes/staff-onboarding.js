@@ -191,6 +191,12 @@ export const ownerUploadOnBehalf = route(async (req, res, db) => {
   const t = await ownerTarget(req, res, db)
   if (!t) return
   const { ctx, employee } = t
+  // Documents belong to the staff member. The Owner can read them and ask for a new upload, never write them.
+  // Only a Super Admin (support cases) may upload on someone's behalf, and that is audited below.
+  if (ctx.user.role !== 'Super Admin') {
+    await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'denied', staffId: employee._id, description: `Blocked: ${ctx.user.role} tried to upload a ${DOC_LABELS[type]} for ${fullName(employee)}.` }).catch(() => {})
+    throw httpError(403, 'Only the staff member can upload their documents.', 'FORBIDDEN')
+  }
   if (employee.onboarding_status === STATUS.ACTIVE) throw httpError(409, 'This staff member is already active.')
   const file = await readFile(req, res)
   const mime = validateUpload(file)

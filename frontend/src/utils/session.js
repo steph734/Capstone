@@ -20,13 +20,14 @@ export function setSessionToken(token) {
 // fetch() that sends the bearer token and turns API errors into Error
 // objects carrying { status, code, fields } so callers can react (lock
 // screen on SESSION_LOCKED, per-field messages, etc.).
-export async function authFetch(path, { method = 'GET', body, query, headers = {} } = {}) {
+export async function authFetch(path, { method = 'GET', body, query, headers = {}, signal } = {}) {
   const url = query ? `${path}?${new URLSearchParams(query)}` : path
   const token = getSessionToken()
   const res = await fetch(url, {
     method,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   })
   const data = await res.json().catch(() => ({}))
   // Idle logout: something the user did (a save, an upload, a send) counts as activity; background reads do not.

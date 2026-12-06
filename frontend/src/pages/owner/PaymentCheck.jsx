@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronRight, Info, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, Info, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import ReceiptThumb from '../../components/requests/ReceiptThumb'
 import useDialogA11y from '../../components/payments/useDialogA11y'
 import { flowApi } from '../../utils/bookingFlowApi'
@@ -15,60 +15,60 @@ const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2
 const Face = ({ name }) => <span className="pcq-face" aria-hidden="true">{initials(name)}</span>
 
 const OUTCOME = {
-  sent: ['Sent to therapist', 'ok'],
+  sent: ['Sent to therapist', 'blue'],
   confirmed: ['Confirmed', 'ok'],
   declined: ['Therapist declined', 'warn'],
   sent_back: ['Sent back to guardian', 'warn'],
+  needs: ['Needs check', 'warn'],
+}
+const Chip = ({ kind }) => { const [label, tone] = OUTCOME[kind] || OUTCOME.sent; return <span className={`pcq-chip ${tone}`}>{label}</span> }
+const byPaid = (a, b) => new Date(a.proof.paidAt || 0) - new Date(b.proof.paidAt || 0)
+
+// One row of the panel: a payment that needs a check (Review button) or one that was already reviewed (status chip).
+// The pieces are grid areas, so the same markup is a row on wide screens and a small card on phones.
+function PanelRow({ r, reviewed, onReview, onOpen }) {
+  const proof = reviewed ? { methodLabel: r.methodLabel, paidAt: r.paidAt, amountCentavos: r.amountCentavos } : r.proof
+  return (
+    <li className={reviewed ? 'rev' : 'need'}>
+      <span className="pcq-a-face"><Face name={r.patientName} /></span>
+      <span className="pcq-who pcq-a-who"><strong>{r.patientName}</strong><em>{day(r.date)} &middot; {fmt12(r.start)}</em></span>
+      <span className="pcq-line2">
+        <span className="pcq-service pcq-a-svc">{r.service}</span>
+        <span className="pcq-meta pcq-a-meta">{proof.methodLabel} &middot; {proof.paidAt ? clock(proof.paidAt) : 'reviewed'}</span>
+      </span>
+      <b className="pcq-money pcq-a-amt">{proof.amountCentavos != null ? pesoFromCentavos(proof.amountCentavos) : ''}</b>
+      <span className="pcq-a-act">
+        {reviewed
+          ? <button type="button" className="pcq-chipbtn" onClick={() => onOpen(r.id)} aria-label={`View ${r.patientName}'s payment`}><Chip kind={r.outcome} /></button>
+          : <button type="button" className="pcq-btn primary" onClick={() => onReview(r.id)}><span>Review</span><span className="pcq-btn-long"> payment</span> <ChevronRight size={16} aria-hidden="true" /></button>}
+      </span>
+    </li>
+  )
 }
 
-// The "Payments to verify" panel above the appointments table. It stays on the page after a payment is reviewed:
-// the ones still waiting come first, then the recently reviewed ones with what happened to them.
-export function PaymentQueuePanel({ items, reviewed = [], onReview }) {
-  if (!items.length && !reviewed.length) return null
+// The "Payments to verify" panel above the appointments table: at most two rows (the oldest payment that needs a check, then
+// the next most recent one). Everything else is behind "See all".
+export function PaymentQueuePanel({ items, reviewed = [], onReview, onSeeAll }) {
+  const total = items.length + reviewed.length
+  if (!total) return null
+  const needs = [...items].sort(byPaid)
+  const rows = []
+  if (needs[0]) rows.push({ r: needs[0], reviewed: false })
+  const second = needs.length > 1 ? { r: needs[needs.length - 1], reviewed: false } : reviewed[0] ? { r: reviewed[0], reviewed: true } : null
+  if (second) rows.push(second)
+  else if (!needs[0] && reviewed[0]) rows.push({ r: reviewed[0], reviewed: true })
+  if (!needs[0] && reviewed[1] && rows.length < 2) rows.push({ r: reviewed[1], reviewed: true })
   return (
     <section className="pcq-panel" aria-label="Payments to verify">
       <header>
-        <ShieldCheck size={20} aria-hidden="true" />
+        <span className="pcq-tile"><ShieldCheck size={20} aria-hidden="true" /></span>
         <h2>Payments to verify</h2>
-        {items.length
-          ? <span className="pcq-count">{items.length} {items.length === 1 ? 'needs' : 'need'} your check</span>
-          : <span className="pcq-count done">All checked</span>}
-        <p>After you confirm a payment, the therapist is asked to accept the booking.</p>
+        {items.length > 0 && <span className="pcq-count"><span className="pcq-long">{items.length} {items.length === 1 ? 'needs' : 'need'} your check</span><span className="pcq-short">{items.length} to check</span></span>}
+        <button type="button" className="pcq-seeall" onClick={() => onSeeAll(null)}>See all<span className="pcq-total"> ({total})</span> <ChevronRight size={16} aria-hidden="true" /></button>
       </header>
       <ul>
-        {items.map((r) => (
-          <li key={r.id}>
-            <Face name={r.patientName} />
-            <span className="pcq-who"><strong>{r.patientName}</strong><em>{day(r.date)} · {fmt12(r.start)}</em></span>
-            <span className="pcq-service">{r.service}</span>
-            <span className="pcq-who"><strong>{r.proof.methodLabel}</strong><em>Paid {clock(r.proof.paidAt)}</em></span>
-            <b className="pcq-money">{pesoFromCentavos(r.proof.amountCentavos)}</b>
-            <span className="pcq-flag">● Check payment</span>
-            <button type="button" className="pcq-btn primary" onClick={() => onReview(r.id)}>Review payment <ChevronRight size={16} aria-hidden="true" /></button>
-          </li>
-        ))}
+        {rows.map(({ r, reviewed: rev }) => <PanelRow key={r.id} r={r} reviewed={rev} onReview={onReview} onOpen={onSeeAll} />)}
       </ul>
-      {reviewed.length > 0 && (
-        <>
-          <h3 className="pcq-sub">Recently reviewed</h3>
-          <ul aria-label="Recently reviewed payments">
-            {reviewed.map((r) => {
-              const [label, tone] = OUTCOME[r.outcome] || OUTCOME.sent
-              return (
-                <li key={r.id} className="pcq-done">
-                  <Face name={r.patientName} />
-                  <span className="pcq-who"><strong>{r.patientName}</strong><em>{day(r.date)} · {fmt12(r.start)}</em></span>
-                  <span className="pcq-service">{r.service}</span>
-                  <span className="pcq-who"><strong>{r.methodLabel}</strong><em>{r.paidAt ? `Paid ${clock(r.paidAt)}` : 'Reviewed'}</em></span>
-                  <b className="pcq-money">{r.amountCentavos != null ? pesoFromCentavos(r.amountCentavos) : ''}</b>
-                  <span className={`pcq-flag ${tone}`}>{tone === 'ok' ? '✓ ' : '● '}{label}</span>
-                  <span className="pcq-when">{r.decidedAt ? stamp(r.decidedAt) : ''}</span>
-                </li>
-              )
-            })}
-          </ul>
-        </>
-      )}
     </section>
   )
 }
@@ -84,7 +84,7 @@ function Dialog({ labelId, onClose, locked, size = '', children }) {
 }
 
 // "Payment is not correct": reason chips and the message the guardian will read.
-function RejectForm({ item, draft, onBack, onNext }) {
+function RejectForm({ item, draft, onBack, onNext, busy, error }) {
   const fee = pesoFromCentavos(item.feeCentavos)
   const [reason, setReason] = useState(() => draft?.reason || (item.proof.amountCentavos < item.feeCentavos ? 'amount_less' : 'receipt_unclear'))
   const [message, setMessage] = useState(() => draft?.message ?? OWNER_REJECT_REASONS.find((r) => r.code === reason).message(fee))
@@ -104,148 +104,167 @@ function RejectForm({ item, draft, onBack, onNext }) {
       <textarea id="pcq-msg" rows={4} maxLength={REJECT_MESSAGE_MAX} value={message} onChange={(e) => setMessage(e.target.value)} />
       <p className="pcq-note"><RefreshCw size={15} aria-hidden="true" /> <span>The guardian is notified and can upload a new receipt. The time slot is held for <b>{REJECT_HOLD_HOURS} hours</b>. The therapist is not asked to respond while payment is being fixed.</span></p>
       {!valid.ok && <p className="pcq-error" role="alert">{valid.error}</p>}
+      {error && <p className="pcq-error" role="alert">{error}</p>}
       <div className="pcq-actions end">
-        <button type="button" className="pcq-btn" onClick={onBack}>Back</button>
-        <button type="button" className="pcq-btn soft" onClick={() => onNext({ reason, message })} disabled={!valid.ok}>Send back to guardian</button>
+        <button type="button" className="pcq-btn" onClick={onBack} disabled={busy}>Back</button>
+        <button type="button" className="pcq-btn soft" onClick={() => onNext({ reason, message })} disabled={!valid.ok || busy}>{busy ? 'Saving…' : 'Send rejection'}</button>
       </div>
     </div>
   )
 }
 
-const Summary = ({ rows }) => <dl className="pcq-summary">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-const summaryOf = (item) => [['Patient', item.patientName], ['Session', `${day(item.date)} · ${fmt12(item.start)}`], ['Amount', pesoFromCentavos(item.proof.amountCentavos)], ['Method', item.proof.methodLabel], ['Reference', item.proof.referenceNo || 'Not given']]
 
-// "Are you sure?" before anything is saved.
-function Confirm({ title, text, rows, children, confirmLabel, tone, busy, error, onConfirm, onCancel }) {
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 760px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 760px)')
+    if (!mq) return undefined
+    const on = () => setNarrow(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
+
+function ListItem({ r, kind, on, onPick, onKey }) {
+  const money = kind === 'needs' ? r.proof.amountCentavos : r.amountCentavos
   return (
-    <Dialog labelId="pcq-confirm" onClose={onCancel} locked={busy}>
-      <div className="pcq-reject">
-        <div className="pcq-reject-head">
-          <span className={`pcq-ico ${tone === 'primary' ? 'green' : ''}`}>{tone === 'primary' ? <ShieldCheck size={22} aria-hidden="true" /> : <Info size={22} aria-hidden="true" />}</span>
-          <div><h2 id="pcq-confirm">{title}</h2><p>{text}</p></div>
-        </div>
-        <Summary rows={rows} />
-        {children}
-        {error && <p className="pcq-error" role="alert">{error}</p>}
-        <div className="pcq-actions end">
-          <button type="button" className="pcq-btn" onClick={onCancel} disabled={busy} data-autofocus>Cancel</button>
-          <button type="button" className={`pcq-btn ${tone}`} onClick={onConfirm} disabled={busy}>{busy ? 'Saving…' : confirmLabel}</button>
-        </div>
-      </div>
-    </Dialog>
+    <li>
+      <button type="button" data-pay-id={r.id} className={on ? 'on' : ''} aria-current={on} onClick={() => onPick(r.id)} onKeyDown={onKey}>
+        <Face name={r.patientName} />
+        <span className="pcq-who"><strong>{r.patientName}</strong><em>{day(r.date)} · {fmt12(r.start)}</em></span>
+        <span className="pcq-right"><b className="pcq-money">{money != null ? pesoFromCentavos(money) : ''}</b><Chip kind={kind === 'needs' ? 'needs' : r.outcome} /></span>
+      </button>
+    </li>
   )
 }
 
-function Success({ kind, item, left, onDone }) {
-  const sent = kind === 'send'
-  return (
-    <Dialog labelId="pcq-success" onClose={onDone}>
-      <div className="pcq-success" role="status">
-        <span className={sent ? 'ok' : 'warn'}>{sent ? <Check size={34} strokeWidth={3} aria-hidden="true" /> : <RefreshCw size={30} aria-hidden="true" />}</span>
-        <h2 id="pcq-success">{sent ? 'Sent to the therapist' : 'Sent back to the guardian'}</h2>
-        <p>{sent
-          ? `The payment is confirmed. ${item.therapistName || 'The therapist'} was asked to accept ${item.patientName}'s appointment.`
-          : `${item.patientName}'s guardian was notified and can upload a new receipt. The time slot is held for ${REJECT_HOLD_HOURS} hours.`}</p>
-        <button type="button" className="pcq-btn primary" onClick={onDone} data-autofocus>{left > 0 ? `Next payment (${left} left)` : 'Done'}</button>
-      </div>
-    </Dialog>
-  )
-}
-
-// "Verify payment": every pending payment on the left, the selected one on the right.
-//   Send to therapist        -> confirm -> success
-//   Payment is not correct   -> reason + message -> confirm -> success
-export function VerifyPaymentModal({ items, initialId, onClose, onDone }) {
-  const [selected, setSelected] = useState(initialId)
-  const [step, setStep] = useState(null) // null | { name: 'confirmSend' | 'reject' | 'confirmReject' | 'success', item, draft?, kind?, left? }
+// "Payments to verify": everything in one window. Needs-check payments first, then the recently reviewed ones (read only).
+//   Confirm payment  -> the therapist is asked to accept the booking
+//   Reject           -> pick a reason (required), then "Send rejection"
+// Both update the list at once and select the next payment that needs a check.
+export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, onDone }) {
+  const narrow = useNarrow()
+  const [selected, setSelected] = useState(initialId || null)
+  const [mobileDetail, setMobileDetail] = useState(Boolean(initialId))
+  const [rejecting, setRejecting] = useState(null) // { item, draft? }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const item = items.find((r) => r.id === selected) || items[0]
+  const [note, setNote] = useState('')
+  const listRef = useRef(null)
 
-  const go = (next) => { setError(''); setStep(next) }
+  const needsItem = items.find((r) => r.id === selected) || null
+  const doneItem = !needsItem ? reviewed.find((r) => r.id === selected) || null : null
+  const shown = needsItem || doneItem || (selected === null && !narrow ? items[0] || null : null)
+  const shownKind = shown && shown === needsItem ? 'needs' : shown && (shown === doneItem) ? 'done' : shown ? 'needs' : null
+  const pick = (id) => { setSelected(id); setError(''); setNote(''); setMobileDetail(true) }
+
+  const onKey = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const btns = [...(listRef.current?.querySelectorAll('button[data-pay-id]') || [])]
+    const i = btns.indexOf(document.activeElement)
+    const next = btns[Math.max(0, Math.min(btns.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]
+    if (!next) return
+    e.preventDefault(); next.focus(); setSelected(next.dataset.payId); setError(''); setNote('')
+  }
+
   const act = async (kind, target, fn) => {
     setBusy(true); setError('')
     try {
       await fn()
-      setStep({ name: 'success', kind, item: target, left: items.filter((r) => r.id !== target.id).length })
+      const next = items.find((r) => r.id !== target.id) || null
+      setSelected(next ? next.id : null); setRejecting(null); setMobileDetail(Boolean(next) && narrow)
+      setNote(kind === 'send' ? `Sent to ${target.therapistName || 'the therapist'}. They were asked to accept the booking.` : 'Sent back to the guardian.')
+      await onDone(target.id)
     } catch (e) {
       setError(e.message || 'That did not work. Please try again.')
-      if (e.code === 'ALREADY_DECIDED') onDone(null, items.length)
+      if (e.code === 'ALREADY_DECIDED') onDone(null)
     } finally { setBusy(false) }
   }
-  // The finished payment leaves the list only after the Owner has read the result.
-  const finish = () => {
-    const { item: done, left } = step
-    const i = items.findIndex((r) => r.id === done.id)
-    const rest = items.filter((r) => r.id !== done.id)
-    setStep(null); setSelected(rest[Math.min(Math.max(i, 0), rest.length - 1)]?.id)
-    onDone(done.id, left)
-  }
 
-  if (step?.name === 'success') return <Success key="success" kind={step.kind} item={step.item} left={step.left} onDone={finish} />
-  if (step?.name === 'confirmSend') {
-    const target = step.item
+  const failed = needsItem ? needsItem.checks.filter((c) => !c.ok) : []
+  const allChecked = items.length === 0
+
+  if (rejecting) {
     return (
-      <Confirm key="confirmSend" title="Send to therapist?" tone="primary" confirmLabel="Yes, send to therapist" busy={busy} error={error}
-        text={`This confirms the payment is correct. ${target.therapistName || 'The therapist'} will be asked to accept the booking.`}
-        rows={summaryOf(target)} onCancel={() => go(null)} onConfirm={() => act('send', target, () => flowApi.verify(target.id))} />
-    )
-  }
-  if (step?.name === 'reject') {
-    return (
-      <Dialog key="reject" labelId="pcq-title" onClose={() => go(null)}>
-        <RejectForm item={step.item} draft={step.draft} onBack={() => go(null)} onNext={(draft) => go({ name: 'confirmReject', item: step.item, draft })} />
+      <Dialog key="reject" labelId="pcq-title" onClose={() => setRejecting(null)}>
+        <RejectForm item={rejecting.item} draft={rejecting.draft} error={error} busy={busy} onBack={() => setRejecting(null)}
+          onNext={(draft) => act('reject', rejecting.item, () => flowApi.reject(rejecting.item.id, draft.reason, draft.message))} />
       </Dialog>
     )
   }
-  if (step?.name === 'confirmReject') {
-    const { item: target, draft } = step
-    return (
-      <Confirm key="confirmReject" title="Send back to the guardian?" tone="soft" confirmLabel="Yes, send back" busy={busy} error={error}
-        text={`The guardian is asked for a new receipt. The slot is held for ${REJECT_HOLD_HOURS} hours.`}
-        rows={[...summaryOf(target).slice(0, 3), ['Reason', OWNER_REJECT_REASONS.find((r) => r.code === draft.reason)?.label]]}
-        onCancel={() => go({ name: 'reject', item: target, draft })}
-        onConfirm={() => act('reject', target, () => flowApi.reject(target.id, draft.reason, draft.message))}>
-        {draft.message && <div><span className="pcq-label">Message to the guardian</span><p className="pcq-quote">{draft.message}</p></div>}
-      </Confirm>
-    )
-  }
 
-  if (!item) return null
-  return (
-    <Dialog key="review" labelId="pcq-title" onClose={onClose} size="wide">
-      <header className="pcq-head"><h2 id="pcq-title">Verify payment</h2><button type="button" className="pcq-x" onClick={onClose} aria-label="Close"><X size={18} aria-hidden="true" /></button></header>
-      <div className="pcq-body">
-        <ul className="pcq-list" aria-label="Pending payments">
-          {items.map((r) => (
-            <li key={r.id}>
-              <button type="button" className={r.id === item.id ? 'on' : ''} aria-current={r.id === item.id} onClick={() => { setSelected(r.id); setError('') }}>
-                <Face name={r.patientName} />
-                <span className="pcq-who"><strong>{r.patientName}</strong><em>{day(r.date)} · {fmt12(r.start)}</em></span>
-                <b className="pcq-money">{pesoFromCentavos(r.proof.amountCentavos)}</b>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="pcq-detail">
+  const detail = !shown ? (
+    allChecked ? (
+      <div className="pcq-allgood" role="status">
+        <img src="/pao/svg/pao-great.svg" alt="" width="96" height="96" />
+        <h3>All payments are checked</h3>
+        <p>{note || 'Nothing is waiting for you. New payments will show up here.'}</p>
+      </div>
+    ) : <p className="pcq-pick">Pick a payment from the list.</p>
+  ) : shownKind === 'needs' ? (
+    <>
+      <div className="pcq-detail-scroll">
+        {note && <p className="pcq-ok" role="status">{note}</p>}
+        <div className="pcq-person"><Face name={shown.patientName} /><div><h3>{shown.patientName}</h3><p>Booked {day(shown.requestedAt)}, {new Date(shown.requestedAt).getFullYear()}</p></div></div>
+        <dl className="pcq-facts four">
+          {[['Service', shown.service], ['Date', day(shown.date)], ['Time', `${fmt12(shown.start)} to ${fmt12(shown.end)}`], ['Therapist', shown.therapistName || '—']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+        <div className="pcq-proof">
           <dl className="pcq-facts">
-            {[['Patient', item.patientName], ['Guardian', item.guardianName || '—'], ['Service', item.service], ['Therapist', item.therapistName || '—'], ['Branch', item.branch], ['Date', day(item.date)], ['Time', `${fmt12(item.start)} – ${fmt12(item.end)}`], ['Requested', stamp(item.requestedAt)]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            {[['Method', shown.proof.methodLabel], ['Amount paid', pesoFromCentavos(shown.proof.amountCentavos)], ['Reference no.', shown.proof.referenceNo || 'Not given'], ['Paid at', stamp(shown.proof.paidAt)]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          <div className="pcq-proof">
-            <ReceiptThumb key={item.proof.attemptId} url={item.proof.receiptUrl} title={`${item.patientName} receipt`} />
-            <dl className="pcq-facts">
-              {[['Method', item.proof.methodLabel], ['Reference', item.proof.referenceNo || 'Not given'], ['Amount sent', pesoFromCentavos(item.proof.amountCentavos)], ['Paid', stamp(item.proof.paidAt)]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-            </dl>
-          </div>
-          <h3 className="pcq-label">Owner checklist</h3>
-          <ul className="pcq-checks">
-            {item.checks.map((c) => <li key={c.id} className={c.ok ? 'ok' : 'warn'}>{c.ok ? <Check size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}<span>{c.label}<span className="pcq-sr">{c.ok ? ' (passed)' : ' (please check)'}</span></span></li>)}
-          </ul>
-          <div className="pcq-actions">
-            <button type="button" className="pcq-btn soft" onClick={() => go({ name: 'reject', item })}>Payment is not correct</button>
-            <button type="button" className="pcq-btn primary" onClick={() => go({ name: 'confirmSend', item })}>Send to therapist</button>
-          </div>
+          <div className="pcq-receipt"><ReceiptThumb key={shown.proof.attemptId} url={shown.proof.receiptUrl} title={`${shown.patientName} receipt`} /></div>
         </div>
+        <ul className="pcq-checks">
+          {shown.checks.map((c) => <li key={c.id} className={c.ok ? 'ok' : 'warn'}>{c.ok ? <Check size={14} aria-hidden="true" /> : <Info size={14} aria-hidden="true" />}<span>{c.ok ? (c.id === 'amount' ? 'Amount matches' : c.id === 'reference' ? 'Reference not used before' : 'Paid before the session') : c.label}<span className="pcq-sr">{c.ok ? ' (passed)' : ' (please check)'}</span></span></li>)}
+        </ul>
+        {error && <p className="pcq-error" role="alert">{error}</p>}
+      </div>
+      <div className="pcq-foot">
+        <button type="button" className="pcq-btn soft" onClick={() => setRejecting({ item: shown })} disabled={busy}>Reject</button>
+        <p>After you confirm, the therapist is asked to accept the booking.</p>
+        <button type="button" className="pcq-btn primary" disabled={busy || failed.length > 0} title={failed.length ? failed[0].label : undefined}
+          onClick={() => act('send', shown, () => flowApi.verify(shown.id))}>{busy ? 'Saving…' : <><Check size={18} aria-hidden="true" /> Confirm payment</>}</button>
+      </div>
+    </>
+  ) : (
+    <div className="pcq-detail-scroll">
+      <div className="pcq-person"><Face name={shown.patientName} /><div><h3>{shown.patientName}</h3><p>Booked {day(shown.requestedAt)}</p></div><Chip kind={shown.outcome} /></div>
+      <dl className="pcq-facts four">
+        {[['Service', shown.service], ['Date', day(shown.date)], ['Time', `${fmt12(shown.start)} to ${fmt12(shown.end)}`], ['Therapist', shown.therapistName || '—']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+      <div className="pcq-proof">
+        <dl className="pcq-facts">
+          {[['Method', shown.methodLabel], ['Amount paid', shown.amountCentavos != null ? pesoFromCentavos(shown.amountCentavos) : '—'], ['Reference no.', shown.referenceNo || 'Not given'], ['Paid at', shown.paidAt ? stamp(shown.paidAt) : '—']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+        {shown.receiptUrl && <div className="pcq-receipt"><ReceiptThumb key={shown.attemptId} url={shown.receiptUrl} title={`${shown.patientName} receipt`} /></div>}
+      </div>
+      <p className="pcq-reviewed">{shown.outcome === 'sent_back' ? 'Sent back' : 'Confirmed'}{shown.reviewedBy ? ` by ${shown.reviewedBy}` : ''}{shown.decidedAt ? ` on ${stamp(shown.decidedAt)}` : ''}.</p>
+      {shown.rejectedReason && <p className="pcq-note"><Info size={15} aria-hidden="true" /> <span><b>Reason:</b> {shown.rejectedReason}</span></p>}
+    </div>
+  )
+
+  const showList = !narrow || !mobileDetail
+  const showDetail = !narrow || mobileDetail
+  return (
+    <Dialog key="review" labelId="pcq-title" onClose={onClose} size="xwide">
+      <header className="pcq-head">
+        {narrow && mobileDetail && <button type="button" className="pcq-x back" onClick={() => setMobileDetail(false)} aria-label="Back to the list"><ArrowLeft size={18} aria-hidden="true" /></button>}
+        <h2 id="pcq-title">Payments to verify</h2>
+        {items.length > 0 && <span className="pcq-count soft">{items.length} {items.length === 1 ? 'needs' : 'need'} your check</span>}
+        <button type="button" className="pcq-x" onClick={onClose} aria-label="Close"><X size={18} aria-hidden="true" /></button>
+      </header>
+      <div className="pcq-body">
+        {showList && (
+          <div className="pcq-list" ref={listRef} aria-label="Payments">
+            {items.length > 0 && <h3 className="pcq-cap">Needs your check</h3>}
+            <ul>{[...items].sort(byPaid).map((r) => <ListItem key={r.id} r={r} kind="needs" on={shown?.id === r.id && shownKind === 'needs'} onPick={pick} onKey={onKey} />)}</ul>
+            {reviewed.length > 0 && <h3 className="pcq-cap">Recently reviewed</h3>}
+            <ul>{reviewed.map((r) => <ListItem key={r.id} r={r} kind="done" on={shown?.id === r.id && shownKind === 'done'} onPick={pick} onKey={onKey} />)}</ul>
+          </div>
+        )}
+        {showDetail && <div className="pcq-detail">{detail}</div>}
       </div>
     </Dialog>
   )

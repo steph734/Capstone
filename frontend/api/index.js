@@ -86,6 +86,7 @@ import ownerBillingBranches from './_lib/routes/owner-billing-branches.js'
 import expensesRemind from './_lib/routes/expenses-remind.js'
 import therapistAvailability from './_lib/routes/therapist-availability.js'
 import notesTherapistList from './_lib/routes/notes-therapist-list.js'
+import therapistPatientsNotes from './_lib/routes/therapist-patients-notes.js'
 import notesPatientList from './_lib/routes/notes-patient-list.js'
 import notesCreate from './_lib/routes/notes-create.js'
 import notesItem from './_lib/routes/notes-item.js'
@@ -151,6 +152,7 @@ import employeesApprove from './_lib/routes/employees-approve.js'
 import employeesDocumentFile from './_lib/routes/employees-document-file.js'
 import employeesPhoto from './_lib/routes/employees-photo.js'
 import employeesItem from './_lib/routes/employees-item.js'
+import * as staffDirectory from './_lib/routes/staff-directory.js'
 import paymentMethodsRoute from './_lib/routes/payment-methods.js'
 import * as staffOnboarding from './_lib/routes/staff-onboarding.js'
 import branchesList from './_lib/routes/branches-list.js'
@@ -415,6 +417,7 @@ app.all('/api/home-practice-plans/:id', homePractice.homePlansItem)
 app.all('/api/patients/:id/home-practice', homePractice.patientHomePractice)
 app.all('/api/patients/:id/home-practice/remind', homePractice.homePracticeRemind)
 app.all('/api/home-practice/me', homePractice.homePracticeMe)
+app.all('/api/therapist/patients-notes', therapistPatientsNotes)
 app.all('/api/therapist/patients/:id/home-practice-stats', homeSets.homeSetStats)
 app.all('/api/therapist/patients/:id/home-sets', homeSets.homeSetsOfPatient)
 app.all('/api/therapist/home-sets', homeSets.homeSetsOverview)
@@ -485,6 +488,15 @@ app.all('/api/me/documents/:type', staffOnboarding.meDocumentUpload)
 app.all('/api/staff-invite/accept', staffOnboarding.inviteAccept)
 app.all('/api/staff-invite/request-new', staffOnboarding.inviteRequestNew)
 app.all('/api/staff-files/:token', staffOnboarding.staffFile)
+// Owner > Staff page. Literal paths first so "applications" is not read as an :id.
+app.all('/api/staff/applications/:id/approve', staffDirectory.applicationApprove)
+app.all('/api/staff/applications/:id/request-upload', staffDirectory.applicationRequestUpload)
+app.all('/api/staff/applications/:id/remind', staffDirectory.applicationRemind)
+app.all('/api/staff/applications', staffDirectory.applicationList)
+app.all('/api/staff/:id/documents', staffDirectory.staffDocuments)
+app.all('/api/staff/:id/archive', staffDirectory.staffArchive)
+app.all('/api/staff/:id', staffDirectory.staffItem)
+app.all('/api/staff', staffDirectory.staffList)
 app.all('/api/branches', branchesList)
 app.all('/api/admin/dashboard', adminDashboard)
 app.all('/api/owner/patients', ownerPatients)

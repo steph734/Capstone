@@ -102,3 +102,31 @@ export function sendAccountReadyEmail({ email, name, link, oneTimeLink }) {
   ].join(''))
   return sendEmail({ to: email, toName: name || undefined, subject: `Your ${BRAND} account is ready`, html, plain: `Your ${BRAND} account is active. Sign in: ${oneTimeLink || link}` })
 }
+
+// To the applicant: a gentle reminder to upload the documents that are still missing (sent at most once a day).
+export function sendDocumentsReminderEmail({ email, name, missing, signInUrl }) {
+  const first = String(name || '').split(' ')[0]
+  const list = (missing || []).map((m) => `<li style="margin:2px 0;">${esc(m)}</li>`).join('')
+  const html = shell('A quick reminder', [
+    p(`Hi ${esc(first) || 'there'},`),
+    p('The clinic is waiting for your documents before they can finish setting up your account.'),
+    list ? `<ul style="margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.6;">${list}</ul>` : '',
+    button(signInUrl, 'Sign in and upload'),
+  ].join(''))
+  const plain = [`Hi ${first || 'there'},`, '', 'The clinic is waiting for your documents.', ...(missing || []).map((m) => `- ${m}`), '', `Sign in: ${signInUrl}`].join('\n')
+  return sendEmail({ to: email, toName: name || undefined, subject: 'Reminder: please upload your documents', html, plain })
+}
+
+// To the staff member: the owner changed the email on their account.
+export function sendEmailChangedEmail({ email, name, newEmail, oldEmail, toNew }) {
+  const first = String(name || '').split(' ')[0]
+  const html = shell('Your email address was updated', [
+    p(`Hi ${esc(first) || 'there'},`),
+    p(toNew
+      ? `The clinic owner set <strong>${esc(newEmail)}</strong> as the email for your ${BRAND} account. Use it the next time you sign in.`
+      : `The clinic owner changed the email on your ${BRAND} account from <strong>${esc(oldEmail)}</strong> to <strong>${esc(newEmail)}</strong>.`),
+    p('If this is not right, tell the clinic owner right away.'),
+  ].join(''))
+  const plain = `Hi ${first || 'there'},\n\nThe email on your ${BRAND} account is now ${newEmail}. If this is not right, tell the clinic owner.`
+  return sendEmail({ to: email, toName: name || undefined, subject: `Your ${BRAND} email was updated`, html, plain })
+}

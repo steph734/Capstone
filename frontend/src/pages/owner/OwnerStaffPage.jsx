@@ -8,6 +8,8 @@ import { logActivity } from '../../utils/auditLog'
 import { authFetch, getSessionToken } from '../../utils/session'
 import { saveLocal } from '../../offline/repo'
 import { apiGet, apiPost, apiPostForm, apiPatch, apiDelete, API_BASE, openSignedFile } from '../../utils/api'
+import StaffDirectory from './staff/StaffDirectory'
+import { UserRound } from 'lucide-react'
 import StaffDocumentsStep, { ONBOARDING_CHIPS, documentsPhase, documentsHint } from './StaffDocumentsStep'
 import { generateUniqueId } from '../../utils/idGenerator'
 import ScanIdModal from '../../components/ScanIdModal'
@@ -2202,6 +2204,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
   const [showScan, setShowScan] = useState(false)
   const [attendanceResult, setAttendanceResult] = useState(null)
   const [showIdCards, setShowIdCards] = useState(false)
+  const [dirKey, setDirKey] = useState(0) // bumped when the Employee list should reload (Add staff closed, onboarding finished)
 
   // Real hires created through the wizard live in MongoDB. A hire shows up in
   // "For Review" as soon as they're invited (the Documents column reflects
@@ -2487,6 +2490,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
       ...prev.filter((s) => s.mongoEmployeeId !== id),
     ])
     logStaff('✅', `Reviewed documents and added ${form.name} as ${form.specialty || 'staff'} (${branchLabel(form.branch)})`, id)
+    setDirKey((k) => k + 1)
   }
 
   // Reload one hire's chip after the modal closes (documents may have arrived meanwhile).
@@ -2579,9 +2583,10 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
     <OwnerPageShell
       user={user}
       onLogout={onLogout}
+      className="sd-shell"
       title="Staff"
-      subtitle="Manage therapist assignments, specialties, and attendance across branches."
-      icon="👥"
+      subtitle="Manage therapist assignments, specialties and attendance"
+      icon={<UserRound size={20} aria-hidden="true" />}
       menuItems={getOwnerMenuItems(betaTier)}
     >
       {/* Tabs */}
@@ -2608,8 +2613,9 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
       </div>
 
       {/* KPI Cards */}
+      {activeTab === 'attendance' && (
       <div className="os-kpi-grid">
-        {(activeTab === 'list' ? LIST_KPIS : ATTENDANCE_KPIS).map((k) => (
+        {ATTENDANCE_KPIS.map((k) => (
           <div key={k.label} className={`os-kpi-card ${k.cls}`}>
             <div className="os-kpi-icon">{k.icon}</div>
             <div className="os-kpi-main">
@@ -2620,15 +2626,9 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
           </div>
         ))}
       </div>
-
-      {activeTab === 'list' && (statusFilter === 'All' || statusFilter === 'For Review') && (
-        <ApplicantsPanel
-          applicants={applicants}
-          onApprove={handleApproveApplicant}
-          onReject={handleRejectApplicant}
-          onResume={(a) => setResumeTarget(a)}
-        />
       )}
+
+      {activeTab === 'list' && <StaffDirectory onAddStaff={() => setShowAdd(true)} refreshKey={dirKey} />}
 
       {activeTab === 'attendance' && (
         <LeaveRequestsPanel
@@ -2638,7 +2638,8 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         />
       )}
 
-      {/* Toolbar */}
+      {/* Toolbar (attendance tab) */}
+      {activeTab === 'attendance' && (
       <div className="os-toolbar">
         <div className="os-search-wrap">
           <svg className="os-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -2658,21 +2659,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
             {BRANCHES.map((b) => <option key={b} value={b}>{b} Branch</option>)}
           </select>
         </div>
-        {activeTab === 'list' ? (
-          <div className="os-filter-tabs">
-            {[
-              { key: 'All', label: 'All' },
-              { key: 'Active', label: `Active (${activeDutyStaff.length})` },
-              { key: 'For Review', label: `For Review (${applicants.length})` },
-              { key: 'Terminated', label: `Terminated (${terminatedStaff.length})` },
-              { key: 'Archived', label: `Archived (${archivedStaff.length})` },
-            ].map((t) => (
-              <button key={t.key} className={`os-filter-tab ${statusFilter === t.key ? 'active' : ''}`} onClick={() => setStatusFilter(t.key)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        ) : (
+        {(
           <div className="os-filter-tabs">
             {[
               { key: 'All', label: 'All' },
@@ -2687,112 +2674,10 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
           </div>
         )}
       </div>
+      )}
 
-      {/* Staff / Attendance Table */}
-      {activeTab === 'list' ? (
-        statusFilter === 'For Review' ? null : (
-        <div className="admin-table-card os-staff-table-card">
-          <div className="os-table-card-head">
-            <h3>Employees</h3>
-            <button className="os-add-btn os-cta-btn" onClick={() => setShowAdd(true)}>
-              Add Staff
-            </button>
-          </div>
-          <div className="admin-table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Employee ID</th>
-                  <th>Full Name</th>
-                  <th>Status</th>
-                  <th>Caseload</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.length === 0 ? (
-                  <tr><td colSpan={5}><p className="os-empty">No staff match your search.</p></td></tr>
-                ) : pageRows.map((s) => {
-                  return (
-                    <tr key={s.id}>
-                      <td data-label="Employee ID">{maskEmployeeId(s.employeeId)}</td>
-                      <td data-label="Full Name">
-                        <div className="os-table-person">
-                          <div className="os-avatar-wrap">
-                            <img src={s.avatar} alt={s.name} className="os-avatar" />
-                            <span className={`os-status-dot ${s.accountStatus === 'pending' ? 'os-dot-yellow' : s.status === 'On Duty' ? 'os-dot-green' : 'os-dot-yellow'}`} />
-                          </div>
-                          <div className="os-table-name">{s.name}{s.archived && <span className="os-archived-pill">Archived</span>}</div>
-                        </div>
-                      </td>
-                      <td data-label="Status">
-                        {s.archived ? (
-                          <span className="os-pill os-pill-grey">Archived</span>
-                        ) : s.accountStatus === 'pending' ? (
-                          <span className="os-pill os-pill-yellow">Pending Setup</span>
-                        ) : (
-                          <span className={`os-pill os-pill-${statusPillTone(s.status)}`}>{s.status}</span>
-                        )}
-                      </td>
-                      <td data-label="Caseload">{s.caseload} patients</td>
-                      <td data-label="Actions">
-                        <div className="os-table-actions">
-                          <button className="os-icon-btn os-icon-view" onClick={() => setViewing(s)} title="View" aria-label={`View ${s.name}`}>
-                            <EyeIcon />
-                          </button>
-                          {s.status === 'Terminated' ? (
-                            <button className="os-icon-btn os-icon-archive" onClick={() => setConfirmAction({ type: 'permDelete', member: s })} title="Delete permanently" aria-label={`Permanently delete ${s.name}`}>
-                              <TrashIcon />
-                            </button>
-                          ) : s.archived ? (
-                            <>
-                              <button className="os-icon-btn os-icon-archive" onClick={() => setConfirmAction({ type: 'softDelete', member: s })} title="Delete" aria-label={`Delete ${s.name}`}>
-                                <TrashIcon />
-                              </button>
-                              <button className="os-icon-btn os-icon-restore" onClick={() => toggleArchive(s.id)} title="Restore" aria-label={`Restore ${s.name}`}>
-                                <RestoreIcon />
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button className="os-icon-btn os-icon-edit" onClick={() => setEditing(s)} title="Edit" aria-label={`Edit ${s.name}`}>
-                                <PencilIcon />
-                              </button>
-                              <button className="os-icon-btn os-icon-archive" onClick={() => setConfirmAction({ type: 'archive', member: s })} title="Archive" aria-label={`Archive ${s.name}`}>
-                                <ArchiveIcon />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="os-pagination">
-            <button
-              className="os-page-arrow"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage <= 1}
-              aria-label="Previous page"
-            >←</button>
-            <span className="os-page-current">{currentPage}</span>
-            <button
-              className="os-page-arrow"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage >= totalPages}
-              aria-label="Next page"
-            >→</button>
-            <select className="os-page-size" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-              {[10, 20, 50].map((n) => <option key={n} value={n}>{n} / page</option>)}
-            </select>
-          </div>
-        </div>
-        )
-      ) : (
+      {/* Attendance table (the Employee list lives in staff/StaffDirectory.jsx) */}
+      {activeTab === 'attendance' && (
         <div className="admin-table-card os-staff-table-card">
           <div className="admin-table-scroll">
             <table className="admin-table">
@@ -2876,7 +2761,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         <AddStaffModal
           key={resumeTarget?.mongoEmployeeId || 'new'}
           resume={resumeTarget}
-          onClose={() => { setShowAdd(false); setResumeTarget(null); refreshApplicants() }}
+          onClose={() => { setShowAdd(false); setResumeTarget(null); refreshApplicants(); setDirKey((k) => k + 1) }}
           onAdd={handleAdd}
           onFinished={handleOnboardingFinished}
           onSuccess={(info) => setAddSuccess(info)}

@@ -73,25 +73,34 @@ export async function ownerQueue(db, now = new Date(), staff = null) {
 // Payments the Owner already decided on, newest first. They stay on the list so the Owner can see what happened to them:
 // "Sent to therapist" (then Confirmed / Declined once the therapist answers) or "Sent back to guardian".
 // A payment the guardian re-sent is pending again, so it is shown in the main list instead, not here.
-export async function ownerReviewed(db, staff = null, limit = 10) {
+export async function ownerReviewed(db, staff = null, limit = 30) {
   const rows = await db.collection('appointments').find({
     'payment.status': { $in: ['verified', 'rejected'] }, payment_state: { $ne: 'pending_verification' }, is_archived: { $ne: true },
     ...(staff ? { employee_id: { $in: staff } } : {}),
-  }).sort({ updated_at: -1 }).limit(40).toArray()
-  const out = rows.map((a) => {
+  }).sort({ updated_at: -1 }).limit(Math.max(limit, 40)).toArray()
+  const reviewerIds = rows.map((a) => a.payment?.verifiedBy).filter(Boolean)
+  const reviewers = reviewerIds.length ? await db.collection('users').find({ _id: { $in: reviewerIds } }, { projection: { name: 1, email: 1 } }).toArray() : []
+  const reviewerName = new Map(reviewers.map((u) => [String(u._id), u.name || u.email]))
+  const out = []
+  for (const a of rows) {
     const sentBack = a.payment?.status === 'rejected'
     const stage = stageOf(a)
+    const attempt = await latestAttempt(db, a._id).catch(() => null)
     const decidedAt = (sentBack ? a.payment?.rejectedAt : a.payment?.verifiedAt) || a.updated_at || null
     const outcome = sentBack ? 'sent_back'
       : stage === 'confirmed' || stage === 'completed' ? 'confirmed'
         : stage === 'declined' || stage === 'cancelled' ? 'declined'
           : 'sent'
-    return {
-      id: String(a._id), patientName: a.patient_name || 'Patient', service: a.session_type ? `${a.session_type} Therapy` : a.therapist_role || 'Therapy session',
-      date: a.session_date, start: a.start_time, outcome, decidedAt,
+    out.push({
+      id: String(a._id), patientName: a.patient_name || 'Patient', avatar: a.patient_photo_url || null, service: a.session_type ? `${a.session_type} Therapy` : a.therapist_role || 'Therapy session',
+      therapistName: a.therapist_name || '', date: a.session_date, start: a.start_time, end: a.end_time, requestedAt: a.created_at, outcome, decidedAt,
+      reviewedBy: sentBack ? (attempt?.rejected_by || null) : (reviewerName.get(String(a.payment?.verifiedBy)) || null),
+      rejectedReason: sentBack ? (a.payment?.rejectedMessage || attempt?.rejected_reason || null) : null,
       method: a.payment?.method || null, methodLabel: METHOD[a.payment?.method] || 'QR', amountCentavos: a.payment?.amountCentavos ?? null, paidAt: a.payment?.paidAt || null,
-    }
-  })
+      referenceNo: attempt?.reference_display || a.payment?.referenceNo || null,
+      receiptUrl: attempt?.receipt_id ? `/api/payments/${attempt._id}/receipt` : null, attemptId: attempt ? String(attempt._id) : null,
+    })
+  }
   return out.sort((x, y) => new Date(y.decidedAt || 0) - new Date(x.decidedAt || 0)).slice(0, limit)
 }
 
@@ -106,6 +115,13 @@ export async function ownerVerify(db, user, appointmentId, now = new Date()) {
 
   const attempt = await latestAttempt(db, a._id)
   if (!attempt || !['pending_verification', 'succeeded'].includes(attempt.status)) throw new ReviewError(409, 'PROOF_NOT_SUBMITTED', 'There is no payment proof to check.')
+  // Never trust the Owner's screen: the amount and the reference are checked again here.
+  const paid = centavos(attempt)
+  if (paid < ONLINE_AMOUNT_CENTAVOS) throw new ReviewError(409, 'AMOUNT_MISMATCH', `The amount sent is below the fee (${pesoFromCentavos(ONLINE_AMOUNT_CENTAVOS)}). Send the payment back to the guardian.`)
+  const refCheck = validateReference(attempt.reference_digits || attempt.provider_ref, attempt.method)
+  if (refCheck.digits && await db.collection('payment_attempts').findOne({ reference_digits: refCheck.digits, method: attempt.method, _id: { $ne: attempt._id }, status: { $in: ['pending_verification', 'succeeded'] } }, { projection: { _id: 1 } })) {
+    throw new ReviewError(409, 'REFERENCE_REUSED', 'This reference number was already used by another booking. Send the payment back to the guardian.')
+  }
   if (attempt.status === 'pending_verification') {
     // Records the payment and releases the card/QR hold. It does NOT confirm the appointment: the therapist still accepts.
     const out = await reviewQr(db, attempt._id, true, { by: user.email, notify: false })

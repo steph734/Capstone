@@ -16,7 +16,9 @@ describe('steps', () => {
   it('counts only a real booking', () => {
     expect(countsAsBooked(booked, now)).toBe(true)
     expect(countsAsBooked({ status: 'Confirmed' }, now)).toBe(true)
-    expect(countsAsBooked({ status: 'Pending', payment_state: 'awaiting_payment', payment: { status: 'rejected' } }, now)).toBe(false)
+    // Any booking that is not cancelled or expired counts, whatever stage its payment is in (the Upcoming card shows the same ones).
+    expect(countsAsBooked({ status: 'Pending', payment_state: 'awaiting_payment', payment: { status: 'rejected' } }, now)).toBe(true) // payment not accepted
+    expect(countsAsBooked({ status: 'Pending', payment_state: 'awaiting_payment' }, now)).toBe(true) // waiting for payment
     expect(countsAsBooked({ status: 'Cancelled', decision: 'declined' }, now)).toBe(false)
     expect(countsAsBooked({ ...booked, hold_expires_at: new Date('2026-11-28T00:00:00Z') }, now)).toBe(false)
   })

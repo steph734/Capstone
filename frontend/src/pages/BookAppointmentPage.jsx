@@ -128,7 +128,8 @@ export default function BookAppointmentPage({ user }) {
   const birthdateRef = useRef(null)
 
   useEffect(() => {
-    if (!therapistObj || !pickedTime) navigate('/appointments', { replace: true })
+    // Keep ?service=... so the Appointments page opens with that service already selected.
+    if (!therapistObj || !pickedTime) navigate(`/appointments${location.search || ''}`, { replace: true })
   }, []) // eslint-disable-line
 
   /* ── Step 1: Personal Details ── */

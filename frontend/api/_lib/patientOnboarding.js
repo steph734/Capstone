@@ -1,25 +1,20 @@
 // The "Getting started" checklist for a new patient. Every step is read from existing data; the only thing stored is
 // users.onboarding_completed_at, which also makes the +50 XP award happen exactly once.
 import { accountRecords, activeRecord } from './patientRecord.js'
-import { stageOf } from './bookingFlowRules.js'
+import { hasBooked, isLiveBooking } from './patientBookings.js'
 import { clinicHasFeature } from './entitlements.js'
 import { applyXp } from './paoProgression.js'
 import { PaoProfile } from './models/paoProfile.js'
 
 export const ONBOARDING_XP = 50
-const BOOKED = ['awaiting_payment_check', 'awaiting_therapist', 'confirmed', 'completed']
 const filled = (v) => Boolean(String(v || '').trim())
 
-// Does this appointment count as "booked"? Declined, rejected, unpaid and run-out holds do not.
-export function countsAsBooked(a, now = new Date()) {
-  const stage = stageOf(a)
-  if (!BOOKED.includes(stage)) return false
-  return !(stage === 'awaiting_payment_check' && a.hold_expires_at && new Date(a.hold_expires_at) <= now)
-}
+// Does this appointment count as "booked"? The same rule as the Upcoming appointment card and the sidebar badge (patientBookings.js).
+export const countsAsBooked = (a, now = new Date()) => isLiveBooking(a, now)
 
 export function stepsFrom({ user, appointments, finishedGames, gamesEnabled = true }, now = new Date()) {
   return [
-    { key: 'book', label: 'Book your first session', done: appointments.some((a) => countsAsBooked(a, now)) },
+    { key: 'book', label: 'Book your first session', done: hasBooked(appointments, now) },
     // A clinic whose plan has no games cannot ask for one, so the step is left out.
     ...(gamesEnabled ? [{ key: 'game', label: 'Play your first game', done: finishedGames > 0 }] : []),
     { key: 'profile', label: 'Complete your profile', done: filled(user.phone) && filled(user.about) },
@@ -30,7 +25,7 @@ export async function onboardingFor(db, user, { now = new Date(), records = null
   const rows = records || await accountRecords(db, user)
   const ids = rows.map((r) => r._id)
   const [appointments, finishedGames, gamesEnabled] = await Promise.all([
-    db.collection('appointments').find({ $or: [{ patient_id: { $in: ids } }, { booked_by: user._id }], is_archived: { $ne: true } }, { projection: { status: 1, payment_state: 1, payment: 1, review_state: 1, therapistResponse: 1, decision: 1, hold_expires_at: 1 } }).toArray(),
+    db.collection('appointments').find({ $or: [{ patient_id: { $in: ids } }, { booked_by: user._id }], is_archived: { $ne: true } }, { projection: { status: 1, payment_state: 1, payment: 1, review_state: 1, therapistResponse: 1, decision: 1, hold_expires_at: 1, session_date: 1, start_time: 1, is_archived: 1 } }).toArray(),
     ids.length ? db.collection('game_sessions').countDocuments({ patient_id: { $in: ids }, status: 'completed' }) : 0,
     clinicHasFeature(db, 'gamified_exercises').catch(() => true),
   ])

@@ -7,27 +7,24 @@ import { Chip, Dialog } from '../../components/profile/shared'
 export const PAO = '/pao/png/pao-idle.png'
 
 const STEPS = {
-  book: { icon: Calendar, text: 'Choose a day and time with your therapist. The clinic checks your payment, then your therapist confirms.', button: 'Book a session', to: '/appointments' },
+  book: { icon: Calendar, text: 'Choose a service, day and time. Pay by GCash or Maya QR.', button: 'Book a session', to: '/appointments' },
   game: { icon: Gamepad2, text: 'Earn XP and start your streak. It takes about 5 minutes.', button: 'Play a game', to: '/patient/gamified-activities' },
-  profile: { icon: User, text: 'Add a phone number and a short note about yourself so your therapist knows you better.', button: 'Open profile', to: '/patient/profile' },
+  profile: { icon: User, text: 'Add a phone number and a short note about yourself.', button: 'Open profile', to: '/patient/profile' },
 }
 
 export default function GettingStarted({ steps }) {
   const navigate = useNavigate()
-  const next = steps.find((s) => !s.done)?.key // only the next unfinished step gets the main button
   return (
     <section className="pf-card ph-start" aria-label="Getting started">
       <h2>Getting started</h2>
-      <p className="pf-hint">Finish these to unlock your full home page</p>
       <ol>
         {steps.map((s, i) => {
-          const { icon: Icon, text, button, to } = STEPS[s.key]
+          const { text, button, to } = STEPS[s.key]
           return (
-            <li key={s.key} className={`ph-step${s.done ? ' done' : s.key === next ? ' next' : ''}`}>
+            <li key={s.key} className={`ph-step${s.done ? ' done' : ' next'}`}>
               <span className="ph-num" aria-hidden="true">{s.done ? <Check size={18} /> : i + 1}</span>
-              <span className="pf-ico"><Icon size={19} aria-hidden="true" /></span>
               <div><strong>{s.label}</strong><p>{text}</p></div>
-              {s.done ? <Chip tone="ok" icon={Check}>Done</Chip> : <button type="button" className={`pf-btn${s.key === next ? ' primary' : ''}`} data-writes={s.key === 'profile' ? undefined : ''} onClick={() => navigate(to)}>{button}</button>}
+              {s.done ? <Chip tone="ok" icon={Check}>Done</Chip> : <button type="button" className="pf-btn primary" data-writes={s.key === 'profile' ? undefined : ''} onClick={() => navigate(to)}>{button}</button>}
             </li>
           )
         })}

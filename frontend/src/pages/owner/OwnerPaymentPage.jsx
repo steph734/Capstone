@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getOwnerMenuItems } from './ownerSidebarConfig'
 import PatientSidebar from '../../components/PatientSidebar'
-import SubscriptionCheckoutModal from '../../components/SubscriptionCheckoutModal'
+import PlatformPaymentModal from '../../components/PlatformPaymentModal'
 import { authFetch } from '../../utils/session'
 import { invalidateEntitlements } from '../../hooks/useEntitlements'
 import './OwnerPaymentPage.css'
@@ -77,7 +77,6 @@ export default function OwnerPaymentPage({ user, onLogout, selectedTier, onBack,
     businessTax: false,
     taxId: ''
   })
-  const [paymentStatus, setPaymentStatus] = useState(null) // null | 'success'
   const [emailStatus, setEmailStatus] = useState('idle') // idle | verifying | verified
   // Receipt-email outcome, surfaced on the success screen so a mail failure
   // isn't silent: null | { status: 'sending' | 'sent' | 'error', to, error }
@@ -173,39 +172,8 @@ export default function OwnerPaymentPage({ user, onLogout, selectedTier, onBack,
     })
   }
 
-  const billingEmail = paymentData.email || currentUser.email
-  const billingName = paymentData.fullName || currentUser.name
-
-  const handleSubscribeSuccess = async ({ subscriptionId } = {}) => {
-    setPaymentStatus('success')
-    // The server re-reads the subscription from Stripe and records it as the CLINIC's plan, so the Owner, therapists and
-    // patients all see it. Retry briefly in case Stripe is still settling the payment.
-    for (let i = 0; i < 4; i += 1) {
-      try { await authFetch('/api/owner/subscription/confirm', { method: 'POST', body: { subscription_id: subscriptionId } }); break } catch { await new Promise((r) => setTimeout(r, 1500)) }
-    }
-    invalidateEntitlements()
-  }
-
-  // Card paid: record the plan for the clinic, then email the receipt (a mail failure never undoes the payment).
-  const handleCardPaid = async ({ subscriptionId, paymentIntent }) => {
-    await handleSubscribeSuccess({ subscriptionId })
-    setReceiptResult({ status: 'sending', to: billingEmail })
-    fetch('/api/send-receipt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: billingEmail, name: billingName, paymentIntentId: paymentIntent.id, tierId: tier.id }),
-    })
-      .then(async (r) => {
-        const body = await r.json().catch(() => ({}))
-        setReceiptResult(r.ok ? { status: 'sent', to: billingEmail } : { status: 'error', to: billingEmail, error: body.error || `HTTP ${r.status}` })
-      })
-      .catch((e) => setReceiptResult({ status: 'error', to: billingEmail, error: e.message }))
-  }
-
-  const closeCheckout = (paid) => {
-    setCheckoutOpen(false)
-    if (paid) handleGoBack()
-  }
+  // After a payment is sent the page shows "Payment under review" (see showStatus), so the Owner stays here.
+  const closeCheckout = () => setCheckoutOpen(false)
 
   const handleGoBack = () => {
     if (onBack) {
@@ -245,10 +213,10 @@ export default function OwnerPaymentPage({ user, onLogout, selectedTier, onBack,
           {showStatus && (
             <section className="qr-status" role="status" aria-live="polite">
               <div className={`qr-status-icon ${isPending ? 'wait' : 'ok'}`}>{isPending ? <InfoIcon /> : <CheckIcon />}</div>
-              <h2>{isPending ? 'Waiting for verification' : 'Payment approved'}</h2>
+              <h2>{isPending ? 'Payment under review' : 'Payment approved'}</h2>
               <p>
                 {isPending
-                  ? 'We received your payment details. Your plan starts as soon as the payment is approved.'
+                  ? 'We received your payment details. Your current plan stays until TherapyPro confirms the payment.'
                   : `Your ${qrPayment.planName} plan is now active.`}
               </p>
               <dl>
@@ -419,12 +387,12 @@ export default function OwnerPaymentPage({ user, onLogout, selectedTier, onBack,
                       onChange={(e) => handleInputChange('businessTax', e.target.checked)}
                     />
                     <label htmlFor="businessTax">
-                      You agree that the payment of this charge does not constitute receipt of funds, and that the amount will be charged in full by a credit card company.
+                      I understand that my plan starts only after TherapyPro checks my GCash or Maya payment and confirms it.
                     </label>
                   </div>
 
                   {qrPayment?.status === 'rejected' && (
-                    <p className="field-description" role="alert" style={{ color: '#b91c1c' }}>
+                    <p className="field-description" role="alert" style={{ color: '#B4570E' }}>
                       Your last QR payment was not accepted{qrPayment.reason ? `: ${qrPayment.reason}` : '.'} Check your receipt and try again.
                     </p>
                   )}
@@ -434,7 +402,7 @@ export default function OwnerPaymentPage({ user, onLogout, selectedTier, onBack,
                     style={{ width: '100%' }}
                     onClick={() => setCheckoutOpen(true)}
                   >
-                    {`Continue to payment — ₱${price}.00/${isMonthly ? 'month' : 'year'}`}
+                    {`Pay ₱${price}.00 with GCash or Maya`}
                   </button>
               </div>
             </div>
@@ -457,11 +425,10 @@ export default function OwnerPaymentPage({ user, onLogout, selectedTier, onBack,
                 </div>
               </div>
 
-              <div className="renewal-info">
+              <div className="renewal-info soft">
                 <InfoIcon />
                 <span>
-                  Card payments are auto-renewed by Stripe every {isMonthly ? 'month' : 'year'}. GCash / Maya QR
-                  pays for one {isMonthly ? 'month' : 'year'}. ₱{price}.00, no additional tax is added.
+                  No auto-renew. Pay by GCash or Maya QR each {isMonthly ? 'month' : 'year'}. We remind you 5 days before your plan ends. ₱{price}.00, no additional tax is added.
                 </span>
               </div>
             </div>
@@ -471,57 +438,14 @@ export default function OwnerPaymentPage({ user, onLogout, selectedTier, onBack,
       </div>
 
       {checkoutOpen && (
-        <SubscriptionCheckoutModal
-          planName={tier.name.split(': ')[1] || tier.name}
+        <PlatformPaymentModal
           planId={tier.id}
           period={billingPeriod}
-          amount={price}
-          billing={{ name: billingName, email: billingEmail, phone: paymentData.phone }}
-          onCardPaid={handleCardPaid}
           onQrSent={setQrPayment}
           onClose={closeCheckout}
         />
       )}
 
-      {paymentStatus === 'success' && !checkoutOpen && (
-        <div
-          className="payment-success-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="payment-success-title"
-        >
-          <div className="payment-success-modal">
-            <div className="payment-success-icon">
-              <CheckIcon />
-            </div>
-            <h2 id="payment-success-title" className="payment-success-title">
-              Payment successful
-            </h2>
-            <p className="payment-success-text">
-              Your {tier.name.split(': ')[1]} plan (₱{price}.00/{isMonthly ? 'month' : 'year'}) is
-              now active and recorded with Stripe.
-            </p>
-            {receiptResult && (
-              <p
-                className="payment-success-text"
-                style={{
-                  fontSize: '13px',
-                  marginTop: '-8px',
-                  color: receiptResult.status === 'error' ? '#dc2626' : '#6b7c75',
-                }}
-              >
-                {receiptResult.status === 'sending' && `Sending your receipt to ${receiptResult.to}…`}
-                {receiptResult.status === 'sent' && `📧 Receipt sent to ${receiptResult.to}`}
-                {receiptResult.status === 'error' &&
-                  `⚠️ Receipt email failed: ${receiptResult.error}`}
-              </p>
-            )}
-            <button type="button" className="submit-button" onClick={handleGoBack}>
-              Back to subscription tiers
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

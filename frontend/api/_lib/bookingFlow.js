@@ -11,6 +11,7 @@ import { ReviewError, latestAttempt, acceptAppointment, declineAppointment, reco
 import { stageOf, validateOwnerReject, OWNER_REJECT_REASONS, REJECT_HOLD_HOURS, GUARDIAN_LABELS, pesoFromCentavos } from './bookingFlowRules.js'
 import { clinicForEmployee } from './clinicAddress.js'
 import { accountRecords } from './patientRecord.js'
+import { liveBookings } from './patientBookings.js'
 
 const isId = (s) => /^[a-f0-9]{24}$/i.test(String(s || ''))
 const METHOD = { gcash: 'GCash QR', paymaya: 'Maya QR', card: 'Card' }
@@ -221,12 +222,8 @@ export async function badgeCount(db, role, employee, staff = null, user = null, 
   if (role === 'Patient' && user) {
     const ids = (await accountRecords(db, user)).map((r) => r._id)
     const today = new Date(Date.UTC(...manilaYmd(now)))
-    const rows = await col.find({ $or: [{ patient_id: { $in: ids } }, { booked_by: user._id }], is_archived: { $ne: true }, session_date: { $gte: today } }, { projection: { status: 1, payment_state: 1, payment: 1, review_state: 1, decision: 1, therapistResponse: 1, hold_expires_at: 1 } }).limit(50).toArray()
-    return rows.filter((a) => {
-      const st = stageOf(a)
-      if (!['awaiting_payment_check', 'awaiting_therapist', 'payment_rejected', 'confirmed'].includes(st)) return false
-      return st === 'confirmed' || !a.hold_expires_at || new Date(a.hold_expires_at) > now
-    }).length
+    const rows = await col.find({ $or: [{ patient_id: { $in: ids } }, { booked_by: user._id }], is_archived: { $ne: true }, session_date: { $gte: today } }, { projection: { status: 1, payment_state: 1, payment: 1, review_state: 1, decision: 1, therapistResponse: 1, hold_expires_at: 1, session_date: 1, start_time: 1, is_archived: 1 } }).limit(50).toArray()
+    return liveBookings(rows, now).length // the same rule as the Home page's Upcoming card and Getting started (patientBookings.js)
   }
   return 0
 }

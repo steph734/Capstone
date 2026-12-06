@@ -64,7 +64,7 @@ export default function ClinicCard({ clinic: c }) {
       </div>
       {(c.hours || c.phone) && (
         <div className="ph-clinic-meta">
-          {c.hours && <span><Clock size={14} aria-hidden="true" /> {c.hours}</span>}
+          {c.hours && <span className={/^open/i.test(c.hours) ? 'ph-open' : 'ph-closed'}><Clock size={14} aria-hidden="true" /> {c.hours}</span>}
           {c.phone && <a href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}><Phone size={14} aria-hidden="true" /> {c.phone}</a>}
         </div>
       )}

@@ -522,6 +522,7 @@ app.all('/api/me/profile', meProfile) // the signed-in person's own profile (nam
 app.post('/api/owner/subscription/confirm', meSub.confirmRoute)
 app.post('/api/owner/subscription/trial', meSub.trialRoute)
 app.post('/api/owner/subscription/cancel', meSub.cancelRoute)
+app.get('/api/owner/subscription/payment-methods', subQr.ownerMethodsRoute) // TherapyPro's QR codes + the plan price
 app.get('/api/owner/subscription/qr', subQr.ownerGetRoute) // paying the plan by GCash / Maya QR
 app.post('/api/owner/subscription/qr', subQr.ownerSubmitRoute)
 app.get('/api/admin/subscription-payments', subQr.adminListRoute)

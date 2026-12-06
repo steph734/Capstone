@@ -54,7 +54,7 @@ describe('weekly hours', () => {
 describe('patient home', () => {
   const now = new Date('2026-11-29T05:00:00Z') // 1 PM in Manila
   const appt = (date, start, extra = {}) => ({ _id: new ObjectId(), session_date: new Date(`${date}T00:00:00Z`), start_time: start, status: 'Confirmed', ...extra })
-  it('never shows a past, declined, cancelled or expired appointment', () => {
+  it('never shows a past, cancelled or expired appointment (an unpaid hold still counts)', () => {
     const rows = [
       appt('2026-06-29', '10:00'), appt('2026-11-29', '12:00'),
       appt('2026-12-05', '10:00', { status: 'Cancelled' }),
@@ -63,7 +63,7 @@ describe('patient home', () => {
       appt('2026-12-02', '10:00'), appt('2026-11-29', '14:00', { status: 'Pending', payment_state: 'paid' }),
     ]
     const list = upcomingOf(rows, now)
-    expect(list.map((x) => x.stage)).toEqual(['awaiting_therapist', 'confirmed'])
+    expect(list.map((x) => x.stage)).toEqual(['awaiting_therapist', 'confirmed', 'awaiting_payment'])
     expect(daysBetween('2026-11-29', '2026-12-02')).toBe(3)
   })
   it('greets and counts the streak on the Manila day', () => {
@@ -75,7 +75,7 @@ describe('patient home', () => {
   it('shows clinic hours only when they exist', () => {
     expect(clinicHoursToday(null, now)).toBe(null)
     expect(clinicHoursToday({ sun: { open: false } }, now)).toBe('Closed today')
-    expect(clinicHoursToday({ sun: { open: true, from: '08:00', to: '18:00' } }, now)).toBe('Open today until 6:00 PM')
+    expect(clinicHoursToday({ sun: { open: true, from: '08:00', to: '18:00' } }, now)).toBe('Open now, until 6:00 PM')
   })
   it('writes the calendar file in UTC', () => {
     const ics = icsFor({ date: '2026-12-02', start: '10:00', end: '11:00', service: 'Occupational Therapy', therapist: 'Edward Briones', branch: 'Davao, Main' }, { id: 'a1', now })

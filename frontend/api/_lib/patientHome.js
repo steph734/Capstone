@@ -4,14 +4,16 @@ import { accountRecords, activeRecord } from './patientRecord.js'
 import { onboardingFor } from './patientOnboarding.js'
 import { assignedTherapist, therapyKey, startsAt } from './profileClinical.js'
 import { manilaDay } from './ownerDashboard.js'
+import { liveBookings } from './patientBookings.js'
 import { stageOf } from './bookingFlowRules.js'
+import { listClinicServices } from './clinicServices.js'
 import { decryptField } from './soapCrypto.js'
 import { activeHomePlan, homeSecondsToday, homeWindow, weekProgress, weekStart } from './homePractice.js'
 import { audit, viewedRecently } from './noteAccess.js'
 import { clinicOf } from './clinicAddress.js'
+import { CLINIC_ID } from './entitlements.js'
 
 const DAY_MS = 86400000
-const SHOWN = ['awaiting_payment_check', 'awaiting_therapist', 'payment_rejected', 'confirmed']
 export const THERAPY_NAMES = { occupational: 'Occupational Therapy', speech: 'Speech Therapy', physical: 'Physical Therapy', cognitive: 'Cognitive Therapy', behavioral: 'Behavioral Therapy' }
 export const xpForNext = (level) => 100 + (Math.max(1, level) - 1) * 50 // the same rule as My Progress
 const dateKey = (d) => new Date(d).toISOString().slice(0, 10)
@@ -54,13 +56,9 @@ export function streakOf(dates, now = new Date()) {
   return n
 }
 
-// Upcoming appointments that may be shown: in the future, not declined / cancelled, and not an expired or never-paid hold.
-export function upcomingOf(rows, now = new Date()) {
-  return rows.map((a) => ({ a, stage: stageOf(a), at: startsAt(a) }))
-    .filter(({ a, stage, at }) => SHOWN.includes(stage) && !a.is_archived && at > now
-      && !(['awaiting_payment_check', 'payment_rejected'].includes(stage) && a.hold_expires_at && new Date(a.hold_expires_at) <= now))
-    .sort((x, y) => x.at - y.at)
-}
+// Upcoming appointments that may be shown. This is the SAME rule as Getting started step 1 and the sidebar badge
+// (patientBookings.js): any booking that is not cancelled, declined or expired, whatever stage its payment is in.
+export const upcomingOf = (rows, now = new Date()) => liveBookings(rows, now)
 
 async function appointmentCard(db, list, now) {
   if (!list.length) return null
@@ -79,6 +77,7 @@ async function appointmentCard(db, list, now) {
   return {
     id: String(a._id), stage, service: THERAPY_NAMES[key] || 'Therapy session',
     therapist: [e?.first_name, e?.last_name].filter(Boolean).join(' ') || a.therapist_name || null, therapistId: e ? String(e._id) : null,
+    therapistRole: e?.position || e?.specialty || a.therapist_role || null,
     branch: branch?.branch_name || null, clinic: clinicOf(branch), mode: a.session_mode || null, date, start: a.start_time || '', end: a.end_time || '',
     inDays: daysBetween(manilaDay(now), date),
     holdUntil: stage === 'awaiting_payment_check' || stage === 'payment_rejected' ? a.payment?.slotHoldUntil || a.hold_expires_at || null : null,
@@ -118,8 +117,8 @@ export function clinicHoursToday(hours, now = new Date()) {
   const time = local.toISOString().slice(11, 16)
   const t = (hm) => { const [h, m] = String(hm).split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}` }
   if (!day.open) return 'Closed today'
-  if (time < day.from) return `Opens today at ${t(day.from)}`
-  return time < day.to ? `Open today until ${t(day.to)}` : `Closed now, open today until ${t(day.to)}`
+  if (time < day.from) return `Closed now, opens at ${t(day.from)}`
+  return time < day.to ? `Open now, until ${t(day.to)}` : 'Closed now'
 }
 
 export async function buildPatientHome(db, user, { now = new Date(), ip = null } = {}) {
@@ -127,18 +126,24 @@ export async function buildPatientHome(db, user, { now = new Date(), ip = null }
   const patient = await activeRecord(db, user, records)
   const onboarding = await onboardingFor(db, user, { now, records })
   const unread = await db.collection('notifications').countDocuments({ recipient_email: String(user.email || '').toLowerCase(), read: false })
-  const base = { greeting: greetingFor(now), firstName: firstName(user.full_name), date: manilaDay(now), unread, onboarding }
+  const [clinicDoc, services] = await Promise.all([
+    db.collection('clinic_settings').findOne({ _id: CLINIC_ID }, { projection: { clinic_name: 1 } }),
+    listClinicServices(db).catch((e) => { console.error('clinic services:', e.message); return [] }),
+  ])
+  // ONE list of bookings feeds the Upcoming card, Getting started step 1 and the sidebar badge (patientBookings.js).
+  const ids = records.map((r) => r._id)
+  const bookingRows = await db.collection('appointments').find({ $or: [{ patient_id: { $in: ids } }, { booked_by: user._id }], is_archived: { $ne: true }, session_date: { $gte: new Date(now.getTime() - 2 * DAY_MS) } }).toArray()
+  const upcoming = upcomingOf(bookingRows, now)
+  const appointment = await appointmentCard(db, upcoming, now)
+  const base = { greeting: greetingFor(now), firstName: firstName(user.full_name), date: manilaDay(now), unread, onboarding, services }
   // A brand new patient has no record yet: Level 1 with 0 XP, and every box is empty.
-  if (!patient) return { ...base, hasRecord: false, branch: null, level: { level: 1, xp: 0, max: xpForNext(1), toNext: xpForNext(1) }, stats: null, appointment: null, notes: [], practice: null, therapyPlan: [], therapistName: null, homeTherapy: [] }
+  if (!patient) return { ...base, hasRecord: false, clinicName: clinicDoc?.clinic_name || null, branch: null, level: { level: 1, xp: 0, max: xpForNext(1), toNext: xpForNext(1) }, stats: null, appointment, notes: [], practice: null, therapyPlan: [], therapistName: null, homeTherapy: [] }
 
-  const [therapist, pao, plays, appts] = await Promise.all([
+  const [therapist, pao, plays] = await Promise.all([
     assignedTherapist(db, patient),
     db.collection('pao_profiles').findOne({ patient_id: patient._id }, { projection: { level: 1, xp: 1 } }),
     db.collection('game_sessions').find({ patient_id: patient._id, status: 'completed', completed_at: { $gte: new Date(now.getTime() - 400 * DAY_MS) } }, { projection: { completed_at: 1 } }).toArray(),
-    db.collection('appointments').find({ patient_id: patient._id, status: { $in: ['Pending', 'Confirmed'] }, is_archived: { $ne: true }, session_date: { $gte: new Date(now.getTime() - 2 * DAY_MS) } }).toArray(),
   ])
-  const upcoming = upcomingOf(appts, now)
-  const appointment = await appointmentCard(db, upcoming, now)
 
   // Home practice the therapist set: the only goal and homework progress the app stores.
   const plan = await activeHomePlan(patient._id)
@@ -172,6 +177,7 @@ export async function buildPatientHome(db, user, { now = new Date(), ip = null }
     level: { level, xp, max, toNext: Math.max(0, max - xp) },
     stats: { weekly, gamesThisWeek: plays.filter((p) => p.completed_at >= monday).length, streak: streakOf(plays.map((p) => p.completed_at), now), playedToday: plays.some((p) => manilaDay(p.completed_at) === manilaDay(now)) },
     appointment,
+    clinicName: b?.branch_name || clinicDoc?.clinic_name || null,
     weekSessions: upcoming.filter((u) => u.stage === 'confirmed' && daysBetween(manilaDay(now), dateKey(u.a.session_date)) < 7).length,
     nextConfirmed: upcoming.find((u) => u.stage === 'confirmed') ? dateKey(upcoming.find((u) => u.stage === 'confirmed').a.session_date) : null,
     notes: await therapistNotes(db, user, patient, plan, weekly, ip),

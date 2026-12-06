@@ -2,6 +2,7 @@
 // the Owner sends a reference number + receipt, and the Super Admin approves or rejects it. Approving activates the plan.
 //
 //   GET  /api/owner/subscription/qr                          Owner: the latest QR payment (to show "waiting" / "rejected")
+//   GET  /api/owner/subscription/payment-methods?plan=&period=  Owner: TherapyPro's GCash / Maya QR codes + the price (read from the plan here)
 //   POST /api/owner/subscription/qr                          Owner: multipart { plan, period, method, reference, receipt }
 //   GET  /api/admin/subscription-payments                    Super Admin: payments waiting for review
 //   GET  /api/admin/subscription-payments/:id/receipt        Super Admin: the receipt image
@@ -19,6 +20,7 @@ import { getEntitlements, writeRecord, CLINIC_ID } from '../entitlements.js'
 import { MAX_RECEIPT_BYTES, validateReference } from '../paymentProofRules.js'
 import { prepareReceipt } from '../receiptFile.js'
 import { syncQrPayment } from '../subscriptionLedger.js'
+import { enabledPlatformMethods } from '../platformPaymentMethods.js'
 
 const COLLECTION = 'subscription_qr_payments'
 const METHODS = ['gcash', 'paymaya']
@@ -48,6 +50,17 @@ function route(label, role, fn) {
   }
 }
 
+// The plan an Owner may pay for, and its price. The price is read from the plan in the database, never from the browser.
+async function resolvePlan(ctx, slug, period) {
+  const { plans } = await loadPlansAndFeatures(ctx.db)
+  const plan = plans.find((p) => serializePlan(p, {}).slug === slug)
+  const info = plan && serializePlan(plan, {})
+  const email = String(ctx.user.email || '').toLowerCase()
+  const visible = info && (info.status === 'live' || (info.status === 'beta' && (plan.beta_testers || []).some((e) => String(e).toLowerCase() === email)))
+  const amount = Number(period === 'yearly' ? info?.priceYearly : info?.priceMonthly)
+  return visible && amount > 0 ? { plan, amount } : null
+}
+
 const view = (p) => p && ({
   id: String(p._id), plan: p.plan_key.toLowerCase(), planName: p.plan_name, period: p.billing_period, method: p.method,
   amount: p.amount, referenceDisplay: p.reference_display, status: p.status, reason: p.rejected_reason || null,
@@ -59,6 +72,18 @@ export const ownerGetRoute = route('subscription qr latest', 'Owner', async (ctx
   return res.json({ payment: view(last) || null })
 })
 
+// Opens the payment window: which QR codes to show (TherapyPro's, never the clinic's) and the amount to send.
+export const ownerMethodsRoute = route('subscription payment methods', 'Owner', async (ctx, req, res) => {
+  const slug = String(req.query?.plan || '').toLowerCase()
+  const period = String(req.query?.period || 'monthly')
+  if (!PERIODS.includes(period)) return fail(res, 422, 'INVALID_PERIOD', 'Choose monthly or yearly billing.')
+  const found = await resolvePlan(ctx, slug, period)
+  if (!found) return fail(res, 422, 'INVALID_PLAN', 'That plan is not available for payment.')
+  const methods = await enabledPlatformMethods(ctx.db)
+  if (!methods.length) return fail(res, 503, 'NO_PAYMENT_METHOD', 'Payment is not available right now. Please contact support.')
+  return res.json({ methods, plan: { slug, name: planName(found.plan) }, period, amount: found.amount, windowSeconds: 15 * 60 })
+})
+
 export const ownerSubmitRoute = route('subscription qr submit', 'Owner', async (ctx, req, res) => {
   if (await tooManyRequests(res, `sub-qr:${ctx.user._id}`, { max: 8, windowMs: 15 * 60 * 1000, userId: ctx.user._id })) return
   await runUpload(req, res)
@@ -67,13 +92,9 @@ export const ownerSubmitRoute = route('subscription qr submit', 'Owner', async (
   const method = String(req.body?.method || '')
   if (!METHODS.includes(method)) return fail(res, 422, 'INVALID_METHOD', 'Choose GCash or Maya.')
   if (!PERIODS.includes(period)) return fail(res, 422, 'INVALID_PERIOD', 'Choose monthly or yearly billing.')
-  const { plans } = await loadPlansAndFeatures(ctx.db)
-  const plan = plans.find((p) => serializePlan(p, {}).slug === slug)
-  const info = plan && serializePlan(plan, {})
-  const email = String(ctx.user.email || '').toLowerCase()
-  const visible = info && (info.status === 'live' || (info.status === 'beta' && (plan.beta_testers || []).some((e) => String(e).toLowerCase() === email)))
-  const amount = Number(period === 'yearly' ? info?.priceYearly : info?.priceMonthly)
-  if (!visible || !(amount > 0)) return fail(res, 422, 'INVALID_PLAN', 'That plan is not available for payment.')
+  const found = await resolvePlan(ctx, slug, period)
+  if (!found) return fail(res, 422, 'INVALID_PLAN', 'That plan is not available for payment.')
+  const { plan, amount } = found
 
   const ref = validateReference(req.body?.reference, method)
   if (!ref.ok) return fail(res, 400, ref.code, ref.error)

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import PatientSidebar from '../components/PatientSidebar'
 import { buildAvailability, fetchBookedDates } from '../utils/appointmentBookings'
 import { AVAILABILITY_SLOTS } from '../components/AvailabilityModal'
-import { SESSION_MODES } from '../data/sessionModes'
+import { SESSION_MODES, modeForServiceSlug } from '../data/sessionModes'
 import { manilaDateKey } from '../utils/manilaTime'
 import './AppointmentsPage.css'
 
@@ -96,7 +96,8 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
 
   /* ── Therapist / session mode / time slot picked for the selected date ── */
   const [selectedTherapist, setSelectedTherapist] = useState(null)
-  const [sessionMode, setSessionMode]             = useState(SESSION_MODES[0].id)
+  // Patient Home's "Our services" cards open /appointments/book?service=<slug>, which lands here with that service selected.
+  const [sessionMode, setSessionMode]             = useState(() => modeForServiceSlug(new URLSearchParams(window.location.search).get('service')) || SESSION_MODES[0].id)
   const [pickedTime, setPickedTime]               = useState(null)
 
   /* Days booked in MongoDB for the month in view, for the chosen therapist (or anyone when none is chosen yet). Re-fetched when
@@ -365,7 +366,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
               </div>
 
               <div className="appt-field">
-                <label htmlFor="session-mode-select">Session Mode</label>
+                <label htmlFor="session-mode-select">Service</label>
                 <select
                   id="session-mode-select"
                   value={sessionMode}

@@ -259,6 +259,10 @@
   stroke: #f4c430;
 }
 
+/* Soft orange note (never red): the plan is not auto-renewed */
+.renewal-info.soft { background: #FFF8EE; border: 1px solid #F2C38E; color: #B4570E; }
+.renewal-info.soft svg { stroke: #E0701A; }
+
 /* Payment Form */
 .payment-form {
   background: #fff;

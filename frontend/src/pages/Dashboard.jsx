@@ -1,9 +1,10 @@
 // Patient Home (/dashboard). Everything comes from GET /api/patient/home for the signed-in patient.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Accessibility, Bell, Brain, Calendar, Check, Clock, FileText, Gamepad2, Hand, Info, MapPin, Mic, NotebookPen, Play, Upload as UploadIcon } from 'lucide-react'
+import { Bell, Calendar, Check, Clock, FileText, Gamepad2, Info, MapPin, NotebookPen, Play, Upload as UploadIcon } from 'lucide-react'
 import GettingStarted, { Cheer, HomeTherapy, PAO } from './patient/GettingStarted'
 import ClinicCard from './patient/ClinicCard'
+import OurServices from './patient/OurServices'
 import PatientSidebar from '../components/PatientSidebar'
 import SyncStatus from '../offline/SyncStatus'
 import useClinicPlan from '../hooks/useClinicPlan'
@@ -30,29 +31,48 @@ const surname = (name) => String(name || 'your therapist')
 // "Dr. Briones" from "Edward Briones": how the patient-facing cards name the therapist.
 export const drName = (name) => { const last = String(name || '').trim().split(/\s+/).pop(); return last ? `Dr. ${last}` : '' }
 
+// Soft orange for every waiting state, green once confirmed. Never red.
 const STATES = {
-  awaiting_payment_check: { chip: 'Payment being checked', tone: 'warn', icon: Clock },
-  awaiting_therapist: { chip: 'Waiting for therapist', tone: 'info', icon: Clock },
-  payment_rejected: { chip: 'Payment needs a new receipt', tone: 'warn', icon: Info },
+  awaiting_payment: { chip: 'Waiting for payment', tone: 'warn', icon: Clock },
+  awaiting_payment_check: { chip: 'Payment under review', tone: 'warn', icon: Clock },
+  awaiting_therapist: { chip: 'Waiting for therapist', tone: 'warn', icon: Clock },
+  payment_rejected: { chip: 'Payment not accepted', tone: 'warn', icon: Info },
   confirmed: { chip: 'Confirmed', tone: 'ok', icon: Check },
 }
 function message(a) {
+  if (a.stage === 'awaiting_payment') return { tone: 'warn', icon: Clock, text: `Send your GCash or Maya payment to keep your slot.${a.holdUntil ? ` It is held until ${stamp(a.holdUntil)}.` : ''}` }
   if (a.stage === 'awaiting_payment_check') return { tone: 'warn', icon: Clock, text: `The clinic is checking your receipt.${a.holdUntil ? ` Your slot is held until ${stamp(a.holdUntil)}.` : ''}` }
-  if (a.stage === 'awaiting_therapist') return { tone: 'info', icon: Check, text: `${a.verified ? 'Payment verified. ' : ''}${surname(a.therapist)} will confirm your session soon.` }
+  if (a.stage === 'awaiting_therapist') return { tone: 'warn', icon: Check, text: `${a.verified ? 'Payment verified. ' : ''}${surname(a.therapist)} will confirm your session soon.` }
   if (a.stage === 'payment_rejected') return { tone: 'warn', icon: Info, text: `${a.reason || 'The clinic could not accept your receipt. Upload a new one to keep your slot.'}${a.holdUntil ? ` Held until ${stamp(a.holdUntil)}.` : ''}` }
   return { tone: 'ok', icon: Check, text: a.verified ? `Payment verified by the clinic.${a.receipt ? ` Receipt ${a.receipt}.` : ''}` : 'Your therapist confirmed this session. Payment is due at the clinic.' }
 }
 
-export function AppointmentCard({ a, firstVisit, onDetails, onCancel, onUpload, onCalendar, onHowBooking }) {
+// Where the booking is on its way: Booked, Payment check, Therapist confirms, Session day.
+// Done parts are dark green, the part it is at now is soft orange, the next parts are grey.
+const TIMELINE = ['Booked', 'Payment check', 'Therapist confirms', 'Session day']
+const AT = { awaiting_payment: 1, awaiting_payment_check: 1, payment_rejected: 1, awaiting_therapist: 2, confirmed: 3 }
+function Timeline({ stage }) {
+  const now = AT[stage] ?? 1
+  return (
+    <ol className="ph-timeline" aria-label="Booking progress">
+      {TIMELINE.map((label, i) => {
+        const cls = i < now ? 'done' : i === now ? 'now' : ''
+        return <li key={label} className={cls} aria-current={i === now ? 'step' : undefined}><i aria-hidden="true" /><span>{label}{i < now && <span className="sr-only"> (done)</span>}</span></li>
+      })}
+    </ol>
+  )
+}
+
+export function AppointmentCard({ a, onDetails, onUpload, onHowBooking }) {
   const navigate = useNavigate()
   if (!a) {
     return (
       <section className="pf-card ph-appt" aria-label="Upcoming appointment">
         <h2>Upcoming appointment</h2>
         <div className="ph-none">
-          <img src={PAO} alt="" width="120" height="152" />
+          <img src={PAO} alt="" width="90" height="114" />
           <h3>No session booked yet</h3>
-          <p>{firstVisit ? 'Pick a day and time.' : 'Pick a day and time with your therapist.'} Your slot is held for 24 hours while the clinic checks your payment.</p>
+          <p>Pick a service, day and time. Your slot is held while we check your GCash or Maya payment.</p>
           <div className="ph-none-actions">
             <button type="button" className="pf-btn primary" data-writes onClick={() => navigate('/appointments')}><Calendar size={16} aria-hidden="true" /> Book a session</button>
             {onHowBooking && <button type="button" className="pf-btn" onClick={onHowBooking}>How booking works</button>}
@@ -61,29 +81,28 @@ export function AppointmentCard({ a, firstVisit, onDetails, onCancel, onUpload, 
       </section>
     )
   }
-  const state = STATES[a.stage]
-  const msg = message(a)
+  const state = STATES[a.stage] || STATES.awaiting_payment_check
   const toTherapist = () => navigate(a.therapistId ? `/messages?with=${a.therapistId}` : '/messages')
+  const [y, m, d] = a.date.split('-').map(Number)
+  const tile = new Date(Date.UTC(y, m - 1, d))
+  const when = `${formatClock(a.start)}${a.end ? ` to ${formatClock(a.end)}` : ''}${a.mode ? `, ${String(a.mode).toLowerCase()} session` : ''}`
   return (
     <section className="pf-card ph-appt" aria-label="Upcoming appointment">
       <h2>Upcoming appointment</h2>
-      <div className="ph-title">
-        <span className="pf-ico"><Calendar size={20} aria-hidden="true" /></span>
-        <div><h3>{a.service}</h3><p>{[a.therapist && `with ${a.therapist}`, a.branch].filter(Boolean).join(' · ')}</p></div>
+      <div className="ph-booked">
+        <div className="ph-date" aria-hidden="true"><small>{tile.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short' }).toUpperCase()}</small><b>{d}</b><small>{tile.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })}</small></div>
+        <div className="ph-booked-info">
+          <h3>{a.service}</h3>
+          <p>{a.therapist ? `with ${[a.therapist, a.therapistRole].filter(Boolean).join(', ')}` : 'Therapist to be assigned'}</p>
+          <p>{dayOf(a.date, { weekday: 'long', month: 'short', day: 'numeric' })} · {when}</p>
+        </div>
         <Chip tone={state.tone} icon={state.icon}>{state.chip}</Chip>
       </div>
-      <div className="ph-when">
-        <span><Calendar size={17} aria-hidden="true" /> {dayOf(a.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
-        <span><Clock size={17} aria-hidden="true" /> {formatClock(a.start)}{a.end ? ` - ${formatClock(a.end)}` : ''}</span>
-        {a.stage === 'confirmed' && <Chip tone="warn">{inDaysText(a.inDays)}</Chip>}
-      </div>
-      <p className={`ph-msg ${msg.tone}`}><msg.icon size={16} aria-hidden="true" /> <span>{msg.text}</span></p>
+      <Timeline stage={a.stage} />
       <div className="ph-actions">
-        {a.stage === 'payment_rejected' && <button type="button" className="pf-btn primary" onClick={onUpload}><UploadIcon size={16} aria-hidden="true" /> Upload new receipt</button>}
-        <button type="button" className={`pf-btn${a.stage === 'payment_rejected' ? '' : ' primary'}`} onClick={onDetails}>View details</button>
-        {a.stage === 'awaiting_payment_check' && <button type="button" className="pf-btn" data-writes onClick={onCancel}>Cancel request</button>}
-        {a.stage === 'awaiting_therapist' && <button type="button" className="pf-btn" onClick={toTherapist}>Message therapist</button>}
-        {a.stage === 'confirmed' && <><button type="button" className="pf-btn" onClick={toTherapist} title="Message your therapist to move this session">Reschedule</button><button type="button" className="pf-btn" onClick={onCalendar}>Add to calendar</button></>}
+        {a.stage === 'payment_rejected' && <button type="button" className="pf-btn primary" onClick={onUpload}><UploadIcon size={16} aria-hidden="true" /> Try again</button>}
+        <button type="button" className="pf-btn" onClick={onDetails}>View details</button>
+        {a.stage !== 'payment_rejected' && <button type="button" className="pf-btn" onClick={toTherapist} title="Message your therapist to move this session">Reschedule</button>}
       </div>
       {a.more > 0 && <Link className="ph-more" to="/appointments">+{a.more} more</Link>}
     </section>
@@ -145,13 +164,6 @@ function Bellbox({ email, count, onRead }) {
   )
 }
 
-const TYPES = [
-  ['occupational', 'Occupational Therapy', 'Improve daily skills', Hand],
-  ['speech', 'Speech Therapy', 'Support speech and language', Mic],
-  ['physical', 'Physical Therapy', 'Improve movement and strength', Accessibility],
-  ['cognitive', 'Cognitive Therapy', 'Enhance thinking and learning', Brain],
-]
-
 // data-writes marks buttons that change data: switched off (with a tooltip) in a Super Admin read-only view.
 // Builds its content during its OWN render, so SectionBoundary around it catches a crash in that content.
 const RenderNow = ({ render }) => render()
@@ -179,6 +191,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
       const home = await Promise.race([authFetch('/api/patient/home', fresh ? { query: { fresh: '1' } } : {}), timeout])
       if (!home || typeof home !== 'object' || !home.firstName) throw new Error('We could not load your home page.')
       setData(home)
+      window.dispatchEvent(new Event('tp:booking-flow')) // the sidebar's Appointments badge re-reads with the same rule
     } catch (e) {
       console.warn('patient home:', e.status || '', e.message)
       setError(e.status === 503 ? 'TherapyPro is being updated. Your home page comes back when the update is done.' : (e.message || 'We could not load your home page.'))
@@ -227,7 +240,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
         <div className="page-header admin-page-header">
           <div>
             <h1>{data ? `${data.greeting}, ${data.firstName}` : 'Home'}</h1>
-            <p>{data ? [dayOf(data.date, { weekday: 'long', month: 'short', day: 'numeric' }), data.branch?.name].filter(Boolean).join(' · ') : ' '}</p>
+            <p>{data ? [dayOf(data.date, { weekday: 'long', month: 'short', day: 'numeric' }), data.clinicName || data.branch?.name].filter(Boolean).join(' · ') : ' '}</p>
           </div>
           <div className="pf-chips-row"><SyncStatus />{data && <Bellbox email={user?.email} count={data.unread} onRead={() => setData((d) => ({ ...d, unread: 0 }))} />}<span className="pf-role">Patient</span></div>
         </div>
@@ -240,32 +253,34 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                 <section className="pf-card ph-welcome" aria-label="Welcome">
                   <div>
                     <h2>{firstVisit ? 'Welcome to TherapyPro' : 'Welcome back'}, {d.firstName}</h2>
-                    <p>{firstVisit ? `Let us get you started. ${d.onboarding.steps.length === 3 ? 'Three' : 'Two'} small steps and you are ready for your first session.` : welcomeLine(d, games)}</p>
+                    <p>{firstVisit ? `${d.onboarding.steps.length === 3 ? 'Three' : 'Two'} small steps and you are ready for your first session.` : welcomeLine(d, games)}</p>
                     {firstVisit && (
                       <div className="ph-bar ph-progress"><span role="progressbar" aria-valuemin={0} aria-valuemax={d.onboarding.steps.length} aria-valuenow={d.onboarding.done} aria-label="Getting started progress"><i style={{ width: `${(d.onboarding.done / d.onboarding.steps.length) * 100}%` }} /></span>{d.onboarding.done} of {d.onboarding.steps.length} steps</div>
                     )}
                     {!firstVisit && games && d.stats && (
                       <div className="ph-rings">
                         {d.stats.weekly && <Ring label="Weekly goals" value={`${d.stats.weekly.percent}% met`} percent={d.stats.weekly.percent} color="#234b3f" />}
-                        <Ring label="Games this week" value={`${d.stats.gamesThisWeek} played`} percent={(d.stats.gamesThisWeek / 7) * 100} color="#6d4bea" />
-                        <Ring label="Current streak" value={`${d.stats.streak} ${d.stats.streak === 1 ? 'day' : 'days'}`} percent={(d.stats.streak / 7) * 100} color="#e8892b" />
+                        <Ring label="Games this week" value={`${d.stats.gamesThisWeek} played`} percent={(d.stats.gamesThisWeek / 7) * 100} color="#234b3f" />
+                        <Ring label="Current streak" value={`${d.stats.streak} ${d.stats.streak === 1 ? 'day' : 'days'}`} percent={(d.stats.streak / 7) * 100} color="#E0701A" />
                       </div>
                     )}
                   </div>
-                  <img className="ph-pao" src={PAO} alt="Pao the panda" width="188" height="238" />
-                  {games && d.level && (
+                  <img className="ph-pao" src={PAO} alt="Pao the panda" width="124" height="157" />
+                  {!firstVisit && games && d.level && (
                     <div className="ph-level">
-                      <Donut percent={(d.level.xp / d.level.max) * 100} color="#e8892b" size={110} stroke={9}><b>{d.level.level}</b><small>Level</small></Donut>
+                      <Donut percent={(d.level.xp / d.level.max) * 100} color="#E0701A" size={84} stroke={8}><b>{d.level.level}</b><small>Level</small></Donut>
                       <p>{d.level.xp} / {d.level.max} XP · {d.level.toNext} to level {d.level.level + 1}</p>
-                      <button type="button" className="pf-btn play" data-writes onClick={() => navigate('/patient/gamified-activities')}><Play size={15} aria-hidden="true" /> Play a game</button>
+                      <button type="button" className="pf-btn primary" data-writes onClick={() => navigate('/patient/gamified-activities')}><Play size={15} aria-hidden="true" /> Play a game</button>
                     </div>
                   )}
                 </section>
 
                 {firstVisit && <GettingStarted steps={d.onboarding.steps} />}
 
+                <OurServices services={d.services} clinicName={d.clinicName || d.branch?.name} yourPlan={d.therapyPlan || []} />
+
                 <div className="ph-cols">
-                  <AppointmentCard firstVisit={firstVisit} a={d.appointment} onHowBooking={() => setDialog('how')} onDetails={() => setDialog('details')} onCancel={() => setDialog('cancel')} onUpload={() => setDialog('upload')} onCalendar={calendar} />
+                  <AppointmentCard a={d.appointment} onHowBooking={() => setDialog('how')} onDetails={() => setDialog('details')} onUpload={() => setDialog('upload')} />
                   <ClinicCard clinic={d.branch} />
                   <div className="ph-right">
                     <section className="pf-card" aria-label="Notes from your therapist">
@@ -283,7 +298,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                         </article>
                       ))}
                     </section>
-                    {firstVisit && <HomeTherapy items={d.homeTherapy} therapist={drName(d.therapistName)} canPlay={games} onRetry={() => load(true)} />}
+                    <HomeTherapy items={d.homeTherapy} therapist={drName(d.therapistName)} canPlay={games} onRetry={() => load(true)} />
                     {!firstVisit && games && d.practice && (
                       <section className="pf-card" aria-label="Today's practice">
                         <div className="ph-head"><h2>Today&apos;s practice</h2><Chip tone="xp">+{d.practice.xp} XP</Chip></div>
@@ -297,19 +312,6 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                   </div>
                 </div>
 
-                {!firstVisit && <div className="ph-types-wrap">
-                  <h2 className="ph-section">Therapy types</h2>
-                  <div className="ph-types" style={{ marginTop: 12 }}>
-                    {TYPES.map(([key, title, text, Icon]) => (
-                      <div key={key} className={`ph-type ${key}`}>
-                        <span className="pf-ico"><Icon size={19} aria-hidden="true" /></span>
-                        {d.therapyPlan.includes(key) && <Chip>Your plan</Chip>}
-                        <h3>{title}</h3><p>{text}</p>
-                        {!d.therapyPlan.includes(key) && <small>Ask your therapist</small>}
-                      </div>
-                    ))}
-                  </div>
-                </div>}
               </div>
               )} />
               </SectionBoundary>
@@ -320,7 +322,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
 
       {cheer && <Cheer xp={cheer} onClose={() => setCheer(null)} />}
       {dialog === 'details' && a && (
-        <Dialog title="Appointment details" onClose={() => setDialog(null)} footer={<><Link className="pf-btn" to="/appointments">Open Appointments</Link><button type="button" className="pf-btn primary" onClick={() => setDialog(null)}>Close</button></>}>
+        <Dialog title="Appointment details" onClose={() => setDialog(null)} footer={<><Link className="pf-btn" to="/appointments">Open Appointments</Link>{(a.stage === 'awaiting_payment' || a.stage === 'awaiting_payment_check') && <button type="button" className="pf-btn" data-writes onClick={() => setDialog('cancel')}>Cancel request</button>}{a.stage === 'confirmed' && <button type="button" className="pf-btn" onClick={calendar}>Add to calendar</button>}<button type="button" className="pf-btn primary" onClick={() => setDialog(null)}>Close</button></>}>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             <Row icon={Calendar} label="When" note={a.mode}>{`${dayOf(a.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ${formatClock(a.start)}`}</Row>
             <Row icon={Info} label="Session" note={a.therapist ? `with ${a.therapist}` : undefined}>{a.service}</Row>

@@ -5,6 +5,7 @@ import { prepareForUpload } from '../utils/receiptImage'
 import { formatReference, validateReference } from '../../api/_lib/paymentProofRules'
 import PaymentProofStep from './payments/PaymentProofStep'
 import useDialogA11y from './payments/useDialogA11y'
+import { StepHeader, PaySummary, MethodTiles, QrCard, HoldLine, ClockIcon, XIcon } from './payments/PayParts'
 import './CheckoutModal.css'
 
 // The Owner pays the clinic's TherapyPro plan by GCash or Maya QR (no cards, no Stripe). Same two-column window as the
@@ -15,66 +16,15 @@ import './CheckoutModal.css'
 // The QR codes are TherapyPro's, read from the server (GET /api/owner/subscription/payment-methods), never the clinic's
 // and never written into this file. The amount also comes from the server: the plan price is read from the database.
 // Nothing here activates a plan: a person at TherapyPro checks the receipt first (see api/_lib/routes/subscription-qr.js).
-const STEP_LABELS = ['Scan and pay', 'Confirm payment']
-const METHOD_STYLE = { gcash: { dot: '#1D6BE8' }, maya: { dot: '#12A66A' } }
-const peso = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
-
-const svg = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' }
-const CheckIcon = ({ size = 13, w = 3.4 }) => (<svg width={size} height={size} viewBox="0 0 24 24" strokeWidth={w} {...svg} aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>)
-const XIcon = () => (<svg width="20" height="20" viewBox="0 0 24 24" strokeWidth="2.4" {...svg} aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>)
-const ClockIcon = ({ size = 18 }) => (<svg width={size} height={size} viewBox="0 0 24 24" strokeWidth="2" {...svg} aria-hidden="true"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>)
-
 const btnBase = 'inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-[14px] px-6 py-2.5 text-[15px] font-bold transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#234B3F]/40 disabled:cursor-not-allowed disabled:opacity-40'
 const btnOutline = `${btnBase} border border-solid border-[#D5E2DC] bg-white text-[#234B3F] hover:bg-[#F4F8F6]`
 const btnPrimary = `${btnBase} bg-[#234B3F] text-white hover:bg-[#1A3A30]`
-
-function StepHeader({ current }) {
-  return (
-    <ol className="ck-steps" aria-label="Payment steps">
-      {STEP_LABELS.map((l, i) => {
-        const done = i < current
-        const active = i === current
-        return (
-          <li key={l} className="ck-step" aria-current={active ? 'step' : undefined}>
-            <span className={`ck-step-num ${done || active ? 'on' : ''}`}>{done ? <CheckIcon /> : i + 1}</span>
-            <span className={`ck-step-label ${active ? 'active' : ''}`}>{l}{done && <span className="sr-only"> (done)</span>}</span>
-            {i < STEP_LABELS.length - 1 && <span className="ck-step-line" aria-hidden="true" />}
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
-function Summary({ amount, planName, period }) {
-  const long = period === 'yearly'
-  return (
-    <aside className="ck-left" aria-label="Payment summary">
-      <div>
-        <div className="ck-eyebrow">Amount to pay</div>
-        <div className="ck-amount">{amount == null ? '—' : peso(amount)}</div>
-      </div>
-      <div>
-        <div className="ck-eyebrow">For</div>
-        <div className="ck-for-text">{planName ? `TherapyPro ${planName} plan` : 'TherapyPro plan'}</div>
-      </div>
-      <div className="ck-when">
-        <div>{long ? 'Yearly, 12 months' : 'Monthly, 1 month'}</div>
-        <div>Starts on payment</div>
-        <div>Renews by your choice</div>
-      </div>
-      <div className="ck-total"><span>Total</span><strong>{amount == null ? '—' : peso(amount)}</strong></div>
-    </aside>
-  )
-}
 
 export default function PlatformPaymentModal({ planId, period, onClose, onSent }) {
   const [info, setInfo] = useState(null) // { methods, plan, amount, windowSeconds }
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState('scan') // scan | confirm | sent
   const [tab, setTab] = useState('gcash')
-  const [qrBroken, setQrBroken] = useState(false)
   const [deadline, setDeadline] = useState(null)
   const [now, setNow] = useState(Date.now())
   const [reference, setReference] = useState('')
@@ -84,9 +34,10 @@ export default function PlatformPaymentModal({ planId, period, onClose, onSent }
   const controls = useRef(null)
 
   const load = useCallback(async () => {
-    setInfo(null); setLoadError(''); setStep('scan'); setError(''); setQrBroken(false)
+    setInfo(null); setLoadError(''); setStep('scan'); setError('')
     try {
       const data = await authFetch('/api/owner/subscription/payment-methods', { query: { plan: planId, period } })
+      if (!data.methods?.length) throw new Error('Online payment is not available.')
       setInfo(data)
       setTab((t) => (data.methods.some((m) => m.type === t) ? t : data.methods[0].type))
       setDeadline(Date.now() + (data.windowSeconds || 900) * 1000)
@@ -168,7 +119,7 @@ export default function PlatformPaymentModal({ planId, period, onClose, onSent }
     body = (
       <div className="flex flex-col">
         <StepHeader current={1} />
-        <PaymentProofStep method={apiMethod} reference={reference} onReference={(v) => { setReference(v); setError('') }} file={receipt} onFile={(f) => { setReceipt(f); setError('') }} controls={controls} error={error} verifier="TherapyPro" />
+        <PaymentProofStep method={apiMethod} reference={reference} onReference={(v) => { setReference(v); setError('') }} file={receipt} onFile={(f) => { setReceipt(f); setError('') }} controls={controls} error={error} verifier="TherapyPro" amount={info.amount} note="A person checks this. Your plan starts only after they verify the payment." />
         {proofOk && <p className="ck-manual">Reference {formatReference(reference, apiMethod)} will be checked before your plan starts.</p>}
         <div className="ck-footer">
           <button type="button" className={btnOutline} onClick={() => setStep('scan')} disabled={busy}>Back</button>
@@ -180,37 +131,13 @@ export default function PlatformPaymentModal({ planId, period, onClose, onSent }
     body = (
       <div className="flex flex-col">
         <StepHeader current={0} />
-        <h2 tabIndex={-1} className="sr-only">Scan and pay with GCash or Maya</h2>
-        <div className="ck-tabs" role="tablist" aria-label="Payment method">
-          {info.methods.map((m) => (
-            <button key={m.type} type="button" role="tab" aria-selected={tab === m.type} className={`ck-tab ${tab === m.type ? 'active' : ''}`}
-              onClick={() => { setTab(m.type); setQrBroken(false); setReference('') }}>
-              <span className="ck-dot" style={{ background: METHOD_STYLE[m.type]?.dot }} aria-hidden="true" />{m.label}
-            </button>
-          ))}
-        </div>
-        <div className="ck-qrcard" role="tabpanel" aria-label={`${methodLabel} QR code`}>
-          <div className="ck-qr" style={{ borderColor: METHOD_STYLE[tab]?.dot || '#D5E2DC' }}>
-            {!qrBroken ? <img src={current.qrUrl} alt={`${methodLabel} QR code for TherapyPro`} onError={() => setQrBroken(true)} /> : <span className="ck-qr-empty">The QR code could not be loaded.</span>}
-          </div>
-          <div className="ck-qr-info">
-            <div className="ck-eyebrow">Send exactly</div>
-            <div className="ck-send">{peso(info.amount)}</div>
-            {current.accountName && (<><div className="ck-account-label">Account name</div><div className="ck-account">{current.accountName}</div></>)}
-            <ol className="ck-howto" style={{ '--ck-accent': METHOD_STYLE[tab]?.dot }}>
-              <li>Open {methodLabel} and tap Scan QR.</li>
-              <li>Scan this code and send the exact amount.</li>
-              <li>Take a screenshot of the receipt.</li>
-            </ol>
-          </div>
-        </div>
-        <div className="ck-timer" role="timer" aria-live="off">
-          <ClockIcon size={17} />
-          <span>Your payment request is open for <b>{mmss(remaining ?? 0)}</b>. Pay before it ends.</span>
-        </div>
+        <h2 tabIndex={-1} className="ck-title">Choose how to pay</h2>
+        <MethodTiles methods={info.methods} value={tab} onChange={(t) => { setTab(t); setReference('') }} />
+        <QrCard key={tab} method={tab} label={methodLabel} qrUrl={current.qrUrl} accountName={current.accountName} amount={info.amount} alt={`${methodLabel} QR code for TherapyPro`} />
+        <HoldLine text="Payment request open for" ms={remaining ?? 0} />
         <div className="ck-footer">
           <button type="button" className={btnOutline} onClick={() => onClose(false)}>Back</button>
-          <button type="button" className={`${btnPrimary} flex-1`} onClick={() => { setError(''); setStep('confirm') }}>I have paid</button>
+          <button type="button" className={`${btnPrimary} flex-1`} onClick={() => { setError(''); setStep('confirm') }}>Continue</button>
         </div>
       </div>
     )
@@ -220,7 +147,11 @@ export default function PlatformPaymentModal({ planId, period, onClose, onSent }
     <div className="ck-backdrop" onMouseDown={close}>
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Plan payment" aria-busy={busy} className="ck-dialog" onMouseDown={(e) => e.stopPropagation()}>
         {!busy && <button type="button" onClick={close} aria-label="Close" className="ck-close"><XIcon /></button>}
-        <Summary amount={info?.amount} planName={info?.plan?.name} period={period} />
+        <PaySummary
+          amount={info?.amount} forLabel={info?.plan?.name ? `TherapyPro ${info.plan.name} plan` : 'TherapyPro plan'}
+          detail={period === 'yearly' ? 'Yearly, 12 months' : 'Monthly, 1 month'}
+          itemLabel={info?.plan?.name ? `${info.plan.name} plan (${period === 'yearly' ? 'Yearly' : 'Monthly'})` : 'Plan'}
+        />
         <div className="ck-right">{body}</div>
       </div>
     </div>,

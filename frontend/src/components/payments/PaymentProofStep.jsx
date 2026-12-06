@@ -8,7 +8,7 @@ import { checkReceiptFile } from '../../utils/receiptImage'
 //
 // Controlled by the checkout modal: { reference, file } live there so they survive the confirmation modal, a failed submit,
 // and going back. `controls` hands the modal two functions to move focus to a field ("Edit" / "Change" on the confirm modal).
-export default function PaymentProofStep({ method, reference, onReference, file, onFile, holdBanner, rejectedReason, error, controls, verifier = 'the clinic' }) {
+export default function PaymentProofStep({ method, reference, onReference, file, onFile, holdBanner, rejectedReason, error, controls, verifier = 'the clinic', amount, note }) {
   const rule = REFERENCE_RULES[method] || REFERENCE_RULES.gcash
   const [touched, setTouched] = useState(false)
   const [fileError, setFileError] = useState('')
@@ -54,11 +54,8 @@ export default function PaymentProofStep({ method, reference, onReference, file,
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 tabIndex={-1} data-step-heading className="text-2xl font-bold text-slate-800 outline-none">Add your payment proof</h2>
-        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">Required</span>
-      </div>
-      <p className="mt-1 text-sm text-slate-500">Enter the reference number and upload your receipt so {verifier} can verify the payment.</p>
+      <h2 tabIndex={-1} data-step-heading className="ck-title">Confirm your payment</h2>
+      <p className="ck-lead" style={{ marginBottom: 0 }}>{note || `Enter the reference number and upload your receipt so ${verifier} can verify the payment.`}</p>
 
       {rejectedReason !== undefined && rejectedReason !== null && (
         <p role="alert" className="mt-3 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-800">
@@ -68,6 +65,10 @@ export default function PaymentProofStep({ method, reference, onReference, file,
       )}
 
       {holdBanner}
+
+      {amount != null && (
+        <div className="ck-readonly"><span>Amount sent</span><strong>{'₱' + Number(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+      )}
 
       <label htmlFor={refId} className="mt-4 text-sm font-bold text-slate-800">{rule.label} reference number <span className="text-red-600" aria-hidden="true">*</span></label>
       <div className={`relative mt-1.5 flex items-center rounded-xl border-2 border-solid bg-white px-3 transition-colors ${showError ? 'border-red-400' : check.ok ? 'border-pm-green' : 'border-slate-200 focus-within:border-slate-400'}`}>

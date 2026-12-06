@@ -19,6 +19,7 @@ import { buildSteps } from './payments/sendingSteps'
 import { HANDOVER_MS } from './payments/sendingConfig'
 import PaymentRecordedModal, { hoursLeft } from './payments/PaymentRecordedModal'
 import useDialogA11y from './payments/useDialogA11y'
+import { StepHeader, PaySummary, MethodTiles, QrCard, HoldLine } from './payments/PayParts'
 import './CheckoutModal.css'
 
 // The online payment modal: GCash and Maya QR only (no cards, no Stripe). Two columns: the amount and what it is for on
@@ -35,13 +36,9 @@ import './CheckoutModal.css'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const peso = (centavos) => '₱' + (Number(centavos || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// Tab colours only mark GCash (blue) and Maya (green); no logos are used.
-const METHOD_STYLE = { gcash: { dot: '#1D6BE8' }, maya: { dot: '#12A66A' } }
-const STEP_LABELS = ['Scan and pay', 'Confirm payment']
 
 const clinicTime = (d) => (d ? new Date(d).toLocaleString('en-US', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const slotDateLabel = (d) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) : '')
-const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
 
 // Milliseconds left until `until` (null when there is no hold yet). Ticks every second.
 function useRemaining(until) {
@@ -58,52 +55,9 @@ function useRemaining(until) {
 /* ─────────────────────────  icons  ───────────────────────── */
 
 const svg = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' }
-const CheckIcon = ({ size = 26, w = 3 }) => (<svg width={size} height={size} viewBox="0 0 24 24" strokeWidth={w} {...svg} aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>)
 const XIcon = ({ size = 20, w = 2.4 }) => (<svg width={size} height={size} viewBox="0 0 24 24" strokeWidth={w} {...svg} aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>)
 const ClockIcon = ({ size = 18 }) => (<svg width={size} height={size} viewBox="0 0 24 24" strokeWidth="2" {...svg} aria-hidden="true"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>)
 const ArrowRightIcon = () => (<svg width="15" height="15" viewBox="0 0 24 24" strokeWidth="2.5" {...svg} aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>)
-
-/* ─────────────────────────  left panel (never changes)  ───────────────────────── */
-
-function OrderSummary({ total, forLabel, dateLabel, timeLabel, modeLabel }) {
-  return (
-    <aside className="ck-left" aria-label="Payment summary">
-      <div>
-        <div className="ck-eyebrow">Amount to pay</div>
-        <div className="ck-amount">{peso(total)}</div>
-      </div>
-      <div className="ck-for">
-        <div className="ck-eyebrow">For</div>
-        <div className="ck-for-text">{forLabel}</div>
-      </div>
-      <div className="ck-when">
-        {dateLabel && <div>{dateLabel}</div>}
-        {timeLabel && <div>{timeLabel}</div>}
-        {modeLabel && <div>{modeLabel}</div>}
-      </div>
-      <div className="ck-total"><span>Total</span><strong>{peso(total)}</strong></div>
-    </aside>
-  )
-}
-
-// "1 Scan and pay —— 2 Confirm payment". Finished steps show a check; the current one is bold with aria-current.
-function StepHeader({ labels, current }) {
-  return (
-    <ol className="ck-steps" aria-label="Payment steps">
-      {labels.map((l, i) => {
-        const done = i < current
-        const active = i === current
-        return (
-          <li key={l} className="ck-step" aria-current={active ? 'step' : undefined}>
-            <span className={`ck-step-num ${done || active ? 'on' : ''}`}>{done ? <CheckIcon size={13} w={3.4} /> : i + 1}</span>
-            <span className={`ck-step-label ${active ? 'active' : ''}`}>{l}{done && <span className="sr-only"> (done)</span>}</span>
-            {i < labels.length - 1 && <span className="ck-step-line" aria-hidden="true" />}
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
 
 function DetailList({ rows }) {
   return (
@@ -136,7 +90,6 @@ function CheckoutBody({
   const [result, setResult] = useState(null) // the server's view of the latest attempt
   const [failure, setFailure] = useState(null) // { code, message }
   const [attemptAt, setAttemptAt] = useState(null)
-  const [qrBroken, setQrBroken] = useState(false)
 
   // QR proof (step 2)
   const [reference, setReference] = useState('')
@@ -457,12 +410,13 @@ function CheckoutBody({
     )
     return (
       <div className="flex flex-col">
-        <StepHeader labels={STEP_LABELS} current={1} />
+        <StepHeader current={1} />
         <PaymentProofStep
           method={qrMethod} reference={reference} onReference={(v) => { setReference(v); setProofError({ message: '', retry: false }) }}
           file={receipt} onFile={(f) => { setReceipt(f); setProofError({ message: '', retry: false }) }}
           holdBanner={banner} rejectedReason={rejected} controls={proofControls}
           error={proofError.message}
+          amount={amountPesos} note="A person checks this. Your booking is confirmed only after they verify the payment."
         />
         {proofError.retry && (
           <div className="mt-2 flex flex-wrap gap-2">
@@ -474,7 +428,7 @@ function CheckoutBody({
           <button type="button" className={btnOutline} onClick={() => setPhase('select_method')}>Back</button>
           <div className="flex items-center gap-3">
             <span className={`text-xs font-bold ${done === 2 ? 'text-[#1E8A5A]' : 'text-[#E0701A]'}`} aria-hidden="true">{done} of 2 required done</span>
-            <button type="button" data-proof-continue className={btnPrimary} onClick={() => setShowConfirm(true)} disabled={!proofOk}>Continue<ArrowRightIcon /></button>
+            <button type="button" data-proof-continue className={btnPrimary} onClick={() => setShowConfirm(true)} disabled={!proofOk}>Submit for verification<ArrowRightIcon /></button>
           </div>
         </div>
         {notice && createPortal(<div role="status" aria-live="polite" className="fixed bottom-6 left-1/2 z-[1300] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-xl">{notice}</div>, document.body)}
@@ -501,7 +455,7 @@ function CheckoutBody({
   if (none) {
     return (
       <div className="ck-state">
-        <StepHeader labels={STEP_LABELS} current={0} />
+        <StepHeader current={0} />
         <span className="ck-state-icon warn"><ClockIcon size={30} /></span>
         {heading('Online payment is not available')}
         <p className="ck-lead">{methodsError || 'Online payment is not available. Pay at the clinic.'}</p>
@@ -512,61 +466,27 @@ function CheckoutBody({
 
   return (
     <div className="flex flex-col">
-      <StepHeader labels={STEP_LABELS} current={0} />
-      <h2 ref={headingRef} tabIndex={-1} className="sr-only" data-step-heading>Scan and pay with GCash or Maya</h2>
+      <StepHeader current={0} />
+      <h2 ref={headingRef} tabIndex={-1} className="ck-title" data-step-heading>Choose how to pay</h2>
 
-      <div className="ck-tabs" role="tablist" aria-label="Payment method">
-        {(methods || [{ type: 'gcash', label: 'GCash' }, { type: 'maya', label: 'Maya' }]).map((m) => (
-          <button
-            key={m.type} type="button" role="tab" aria-selected={tab === m.type} disabled={loading}
-            className={`ck-tab ${tab === m.type ? 'active' : ''}`}
-            onClick={() => { setTab(m.type); setSelectError(''); setQrBroken(false) }}
-          >
-            <span className="ck-dot" style={{ background: METHOD_STYLE[m.type]?.dot }} aria-hidden="true" />{m.label}
-          </button>
-        ))}
-      </div>
+      <MethodTiles
+        methods={methods || [{ type: 'gcash', label: 'GCash' }, { type: 'maya', label: 'Maya' }]} value={tab} disabled={loading}
+        onChange={(t) => { setTab(t); setSelectError('') }}
+      />
 
-      <div className="ck-qrcard" role="tabpanel" aria-label={`${methodLabel} QR code`}>
-        <div className="ck-qr" style={{ borderColor: METHOD_STYLE[tab]?.dot || '#D5E2DC' }}>
-          {qrReady && !qrBroken
-            ? <img src={current.qrUrl} alt={`${current.label} QR code`} onError={() => setQrBroken(true)} />
-            : <span className="ck-qr-empty">{qrBroken ? 'The QR code could not be loaded.' : 'Loading…'}</span>}
-        </div>
-        <div className="ck-qr-info">
-          <div className="ck-eyebrow">Send exactly</div>
-          <div className="ck-send">{peso(total)}</div>
-          {current?.accountName && (
-            <>
-              <div className="ck-account-label">Account name</div>
-              <div className="ck-account">{current.accountName}</div>
-            </>
-          )}
-          <ol className="ck-howto" style={{ '--ck-accent': METHOD_STYLE[tab]?.dot }}>
-            <li>Open {methodLabel} and tap Scan QR.</li>
-            <li>Scan this code and send the exact amount.</li>
-            <li>Take a screenshot of the receipt.</li>
-          </ol>
-        </div>
-      </div>
+      <QrCard
+        key={tab} method={tab} label={methodLabel} qrUrl={qrReady ? current.qrUrl : ''} accountName={current?.accountName} amount={amountPesos}
+        alt={`${methodLabel} QR code`}
+      />
 
-      <div className="ck-timer" role="timer" aria-live="off">
-        <ClockIcon size={17} />
-        <span>
-          {remaining === null
-            ? 'Holding your slot…'
-            : <>Your slot is held for <b>{mmss(remaining)}</b>. Pay before the timer ends.</>}
-        </span>
-      </div>
-
-      <p className="ck-manual">This is checked by a person at the clinic. Your booking is confirmed only after they verify the payment.</p>
+      <HoldLine text="Slot held for" ms={remaining} />
 
       {selectError && <p role="alert" className="ck-error">{selectError}</p>}
 
       <div className="ck-footer">
         <button type="button" className={btnOutline} onClick={onClose} disabled={busy}>Back</button>
         <button type="button" className={`${btnPrimary} flex-1`} onClick={iHavePaid} disabled={busy || !qrReady || !booking}>
-          {busy ? 'Saving…' : 'I have paid'}
+          {busy ? 'Saving…' : 'Continue'}
         </button>
       </div>
     </div>
@@ -580,7 +500,7 @@ function LeaveDialog({ until, onStay, onLeave }) {
   return createPortal(
     <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 p-4" onMouseDown={onStay}>
       <div ref={ref} role="alertdialog" aria-modal="true" aria-labelledby="lp-title" aria-describedby="lp-desc" tabIndex={-1} onMouseDown={(e) => e.stopPropagation()} className="ck-leave w-full max-w-[400px] rounded-2xl bg-white p-6 text-slate-800 shadow-2xl outline-none [color-scheme:light]">
-        <h2 id="lp-title" className="m-0 text-xl font-extrabold">Leave payment?</h2>
+        <h2 id="lp-title" className="m-0 text-xl font-extrabold" style={{ color: '#000' }}>Leave payment?</h2>
         <p id="lp-desc" className="mt-2 text-sm text-slate-600">{until ? `Your time slot stays reserved until ${clinicTime(until)}.` : 'Your time slot stays reserved for now.'} You can come back and finish your payment before then.</p>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" data-autofocus onClick={onStay} className={btnPrimary}>Stay</button>
@@ -712,7 +632,10 @@ export default function CheckoutModal({
         {!blocking && (
           <button type="button" onClick={handleClose} aria-label="Close" className="ck-close"><XIcon size={20} /></button>
         )}
-        <OrderSummary total={labels.total} forLabel={panel.forLabel} dateLabel={panel.dateLabel} timeLabel={panel.timeLabel} modeLabel={panel.modeLabel} />
+        <PaySummary
+          amount={labels.total / 100} forLabel={panel.forLabel} itemLabel="Therapy session"
+          detail={[panel.dateLabel, panel.timeLabel, String(panel.modeLabel || '').replace(/ session$/i, '').toLowerCase()].filter(Boolean).join(', ')}
+        />
         <div className={`ck-right ${blocking ? 'pointer-events-none' : ''}`}>
           <CheckoutBody key={instance} {...bodyProps} />
         </div>

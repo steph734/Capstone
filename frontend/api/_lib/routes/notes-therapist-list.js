@@ -34,7 +34,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       notes: mains.map((n) => {
         const s = shareBy.get(String(n._id))
-        return noteMeta(n, { signedByName: n.signed_by_name || null, coveredBy: n.on_behalf_of && n.signed_by_name && String(n.on_behalf_of) === String(employee._id) ? n.signed_by_name : null, addendaCount: addenda.get(String(n._id)) || 0, shared: !!s, sharedSections: s ? s.sections : [], sharedAt: s ? s.shared_at : null })
+        return noteMeta(n, { signedByName: n.signed_by_name || null, coveredBy: n.on_behalf_of && n.signed_by_name && String(n.on_behalf_of) === String(employee._id) ? n.signed_by_name : null, addendaCount: addenda.get(String(n._id)) || 0, shared: !!s, sharedSections: s ? s.sections : [], sharedAt: s ? s.shared_at : null, emailMode: s ? (s.email_mode || 'none') : 'none', emailStatus: s ? (s.email_status || null) : null, emailSentAt: s ? (s.email_sent_at || null) : null, linkExpiresAt: s ? (s.link_expires_at || null) : null })
       }),
     })
   } catch (err) {

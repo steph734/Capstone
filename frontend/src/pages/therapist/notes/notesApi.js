@@ -20,7 +20,10 @@ export async function updateDraft(id, body) { return authFetch(`/api/notes/${id}
 export async function signDraft(id, body) { return authFetch(`/api/notes/${id}/sign`, { method: 'POST', body: await withPassword(body) }) }
 export async function addAddendum(id, body) { return authFetch(`/api/notes/${id}/addendum`, { method: 'POST', body: await withPassword(body) }) }
 export const voidNote = (id, reason) => authFetch(`/api/notes/${id}/void`, { method: 'POST', body: { reason } })
-export const shareNote = (id, sections, summary, domain) => authFetch(`/api/notes/${id}/share`, { method: 'POST', body: { sections, summary, domain } })
+export const shareNote = (id, body) => authFetch(`/api/notes/${id}/share`, { method: 'POST', body })
+export const shareInfo = (id) => authFetch(`/api/notes/${id}/share-info`)
+export const resendShare = (id) => authFetch(`/api/notes/${id}/resend`, { method: 'POST', body: {} })
+export const shareAddendum = (id, addendumId) => authFetch(`/api/notes/${id}/share-addendum`, { method: 'POST', body: { addendumId } })
 export const unshareNote = (id) => authFetch(`/api/notes/${id}/unshare`, { method: 'POST', body: {} })
 export const logExport = (id, event) => authFetch(`/api/notes/${id}/audit`, { method: 'POST', body: { event } })
 export async function reauth(password) { return authFetch('/api/auth/reauth', { method: 'POST', body: { password: await sha256Hex(password) } }) }

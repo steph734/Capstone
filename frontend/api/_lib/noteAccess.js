@@ -35,7 +35,7 @@ const AUDIT_WORDS = {
   create: 'created a session note', view: 'viewed a session note', edit: 'saved a draft of a session note',
   sign: 'signed a session note', sign_failed: 'entered a wrong password while signing a note',
   sign_locked: 'was locked out of signing for 15 minutes after 5 wrong passwords', addendum: 'added an addendum to a signed note',
-  share: 'shared a note with the guardian', unshare: 'stopped sharing a note', void: 'voided a note',
+  share: 'shared a note with the guardian', unshare: 'stopped sharing a note', share_email_sent: 'emailed the guardian about a shared note', share_email_failed: 'tried to email the guardian about a shared note, but it did not send', share_email_resend: 'resent the shared-note email', share_addendum: 'shared an addendum with the guardian', guardian_view: 'opened a shared note', share_link_denied: 'used an expired or revoked note link', note_sharing_setting: 'changed the clinic setting for clinical content in email', void: 'voided a note',
   export: 'exported a note as PDF', print: 'printed a note', voice_log_exported: 'downloaded a voice log',
   soap_voice_used: 'used voice dictation in a note', denied: 'was denied access to session notes',
 }
@@ -114,3 +114,16 @@ export function noteMeta(n, extra = {}) {
 }
 
 export const SECTION_LABEL = { subjective: 'Subjective', objective: 'Objective', assessment: 'Assessment', plan: 'Plan' }
+
+// What a guardian may receive for ONE shared note. Only the sections the therapist ticked are copied into `sections`;
+// anything else (and the share's own secrets, like the link hash) is never part of the result.
+export function guardianNoteView(note, fields, share, addenda = []) {
+  const sections = {}
+  for (const k of share.sections || []) if (SOAP_FIELDS.includes(k)) sections[k] = fields[k]
+  return {
+    id: String(note._id), date: note.session_date, therapistName: note.employee_name, patientName: note.patient_name,
+    domain: share.domain || null, summary: share.summary || '', sections, sharedAt: share.shared_at,
+    signature: { image: readSignature(note), signedBy: note.signed_by_name || note.employee_name || null, signedAt: note.signed_at || null },
+    addenda: addenda.map((a) => { const d = decryptAddendum(a); return { id: d.id, reason: d.reason, text: d.text, signedAt: d.signedAt, signedBy: d.signedByName, signatureImage: readSignature(a) } }),
+  }
+}

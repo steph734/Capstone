@@ -571,14 +571,21 @@
   .oa-pg { width: 36px; height: 36px; }
 }
 
-/* Tablet: Therapist and Branch move under the patient name */
-@media (min-width: 640px) and (max-width: 1023px) {
+/* Tablet: Therapist and Branch move under the patient name.
+   Up to 1279px (not just 1023px): from 1024px the sidebar is open, so an iPad Pro / landscape iPad only has ~750px for the
+   table, and the full 7-column layout squeezed the Patient column to nothing (names broke into single letters). */
+@media (min-width: 640px) and (max-width: 1279px) {
   .oa-appts-table { table-layout: fixed; width: 100%; min-width: 0; }
   .oa-appts-table colgroup col:nth-child(2), .oa-appts-table colgroup col:nth-child(4),
   .oa-appts-table th:nth-child(2), .oa-appts-table td:nth-child(2), .oa-appts-table th:nth-child(4), .oa-appts-table td:nth-child(4) { display: none; }
   .oa-appts-table colgroup col:nth-child(3) { width: 170px !important; }
   .oa-appts-table colgroup col:nth-child(5) { width: 130px !important; }
   .oa-appts-table colgroup col:nth-child(6) { width: 156px !important; }
+  .oa-appts-table colgroup col:nth-child(7) { width: 84px !important; }
+  .oa-appts-table .oa-th-action, .oa-appts-table td.oa-cell-actions { width: 84px; }
+  .oa-appts-table .oa-th-action { white-space: nowrap; padding-left: 8px; padding-right: 16px; letter-spacing: 0.04em; }
+  .oa-appts-table td.oa-cell-patient, .oa-appts-table th:first-child { min-width: 200px; }
+  .oa-table-name { overflow-wrap: break-word; }
   .oa-appts-table td[colspan] { display: table-cell; }
   .oa-sub-booked { display: none; }
   .oa-sub-people { display: block; }

@@ -304,3 +304,16 @@
   .sd-view-head, .sd-edit-head { padding: 18px 18px 12px; } .sd-tabs { margin: 0 18px; } .sd-view-body, .sd-edit-body { padding-left: 18px; padding-right: 18px; }
   .sd-confirm { padding: 22px 18px calc(18px + env(safe-area-inset-bottom)); }
 }
+
+/* KPI strip: all text black (also beats the global .sd-stat rules in SuperAdminDashboard.css and the per-tile colours above). */
+.sd-root .sd-stats .sd-stat .sd-stat-num,
+.sd-root .sd-stats .sd-stat .sd-stat-lbl,
+.sd-root .sd-stats .sd-stat.sel .sd-stat-num,
+.sd-root .sd-stats .sd-stat.sel .sd-stat-lbl { color: #000; opacity: 1; }
+/* ...and undo the size/margin the same global rule gives every span inside .sd-stat. */
+.sd-root .sd-stats .sd-stat .sd-stat-num { font: 700 28px/1.1 Poppins, Inter, sans-serif; margin-top: 0; }
+.sd-root .sd-stats .sd-stat .sd-stat-lbl { font-size: 13px; font-weight: 500; margin-top: 0; }
+@media (max-width: 640px) {
+  .sd-root .sd-stats .sd-stat .sd-stat-num { font-size: 23px; }
+  .sd-root .sd-stats .sd-stat .sd-stat-lbl { font-size: 12px; }
+}

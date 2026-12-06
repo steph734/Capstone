@@ -8,6 +8,9 @@
 //   POST   /api/notes/:id/void            void instead of deleting (reason)
 //   POST   /api/notes/:id/share           share chosen sections with the guardian
 //   POST   /api/notes/:id/unshare
+//   POST   /api/notes/:id/resend          send the shared-note email again (new link, old one stops working)
+//   GET    /api/notes/:id/share-info      guardian email on file, clinic email setting, current share (author only)
+//   POST   /api/notes/:id/share-addendum  let the guardian see one addendum (needs an active share)
 //   POST   /api/notes/:id/audit           record an export / print
 //   GET    /api/notes/:id/history         audit trail + versions
 //
@@ -22,19 +25,24 @@ import { requireSession } from '../session.js'
 import { checkSigningPassword } from '../passwordCheck.js'
 import { tooManyRequests } from '../rateLimit.js'
 import { SOAP_FIELDS, encryptField, decryptField, contentHash, addendumHash, validateSoap, validateReason, cleanText } from '../soapCrypto.js'
-import { employeeFor, isAssigned, guardianPatientIds, audit, decryptSoap, integrityOf, decryptAddendum, sealSignature, readSignature, SECTION_LABEL } from '../noteAccess.js'
+import { employeeFor, isAssigned, guardianPatientIds, audit, decryptSoap, integrityOf, decryptAddendum, sealSignature, readSignature, SECTION_LABEL, guardianNoteView } from '../noteAccess.js'
 import { activeCoverShare, finishCoverSign, markCoverWriting } from '../coverShares.js'
-import { sendNoteSharedEmail } from '../noteEmailShared.js'
+import { sendShareEmail, newLinkToken, hashToken, linkExpiry } from '../noteEmailShared.js'
+import { appBase } from '../staffOnboarding.js'
 import { homeNoteSignBlock } from '../homeSetDrafts.js'
 import { SIGNATURE_RE } from './notes-create.js'
 
 const fail = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra })
+const now0 = () => new Date()
+const CLINIC = 'clinic'
+const allowClinicalEmail = async (db) => (await db.collection('clinic_settings').findOne({ _id: CLINIC }, { projection: { allow_clinical_email: 1 } }))?.allow_clinical_email === true
+const EMAIL_MODES = ['none', 'link', 'text']
 
 export default async function handler(req, res) {
   const id = req.params?.id
   const action = req.params?.action || ''
   if (!ObjectId.isValid(id)) return fail(res, 400, 'Invalid note id.')
-  const known = { '': ['GET', 'PATCH'], sign: ['POST'], addendum: ['POST'], void: ['POST'], share: ['POST'], unshare: ['POST'], audit: ['POST'], history: ['GET'] }
+  const known = { '': ['GET', 'PATCH'], sign: ['POST'], addendum: ['POST'], void: ['POST'], share: ['POST'], unshare: ['POST'], resend: ['POST'], 'share-info': ['GET'], 'share-addendum': ['POST'], audit: ['POST'], history: ['GET'] }
   if (!known[action]) return fail(res, 404, 'Not found.')
   if (!known[action].includes(req.method)) { res.setHeader('Allow', known[action].join(', ')); return fail(res, 405, 'Method not allowed') }
 
@@ -112,8 +120,15 @@ export default async function handler(req, res) {
       await audit(db, { user, action: 'view', patientId: note.patient_id, noteId: _id, ip, meta: reason ? { reason } : integrity === 'mismatch' ? { integrity } : null })
 
       if (role === 'Patient') {
-        const shown = Object.fromEntries(share.sections.map((s) => [s, fields[s]]))
-        return res.status(200).json({ note: { id, date: note.session_date, therapistName: note.employee_name, domain: share.domain || null, summary: share.summary || '', sections: shown, sharedAt: share.shared_at } })
+        // Opened from the email button: the link must still be valid (7 days, not replaced by a resend). The guardian can always read it from Notes.
+        const t = String(req.query.t || '')
+        if (t && !(share.link_token_hash && share.link_token_hash === hashToken(t) && share.link_expires_at && new Date(share.link_expires_at) > now0())) {
+          await audit(db, { user, action: 'share_link_denied', patientId: note.patient_id, noteId: _id, ip })
+          return fail(res, 410, 'This link has expired. Open Notes in TherapyPro to read the note.', { code: 'LINK_EXPIRED' })
+        }
+        const ids = Array.isArray(share.addendum_ids) ? share.addendum_ids : []
+        const shared = ids.length ? await db.collection('therapy_notes').find({ _id: { $in: ids }, addendum_to: _id, status: 'signed', voided: { $ne: true } }).sort({ signed_at: 1 }).toArray() : []
+        return res.status(200).json({ note: guardianNoteView(note, fields, share, shared) })
       }
 
       const addenda = await db.collection('therapy_notes').find({ addendum_to: _id }).sort({ signed_at: 1 }).toArray()
@@ -126,9 +141,10 @@ export default async function handler(req, res) {
           coveredFor: note.on_behalf_of ? await db.collection('employees').findOne({ _id: note.on_behalf_of }, { projection: { first_name: 1, last_name: 1 } }).then((e) => [e?.first_name, e?.last_name].filter(Boolean).join(' ') || null) : null,
           signatureImage: role === 'Therapist' ? readSignature(note) : null,
           voided: !!note.voided, voidReason: note.voided ? decryptField(note.void_reason, id, 'void_reason') : null, voidedAt: note.voided_at || null,
-          share: share ? { sections: share.sections, summary: share.summary || '', domain: share.domain || null, sharedAt: share.shared_at } : null,
+          share: share ? { sections: share.sections, summary: share.summary || '', domain: share.domain || null, sharedAt: share.shared_at, emailMode: share.email_mode || 'none', emailStatus: share.email_status || null, addendumIds: (share.addendum_ids || []).map(String) } : null,
           addenda: addenda.map(decryptAddendum),
           canEdit: role === 'Therapist' && Boolean(isAuthor) && note.status === 'draft',
+          canManage: role === 'Therapist' && Boolean(isAuthor),
         },
       })
     }
@@ -243,28 +259,85 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true })
     }
 
+    // Sharing is the author's decision (signing and sharing are separate steps: a note must be signed and locked first).
+    if (['share', 'unshare', 'resend', 'share-info', 'share-addendum'].includes(action)) {
+      const denied = needAuthor(); if (denied) return
+    }
+
+    if (action === 'share-info') {
+      const patient = await db.collection('patients').findOne({ _id: patientId }, { projection: { email: 1, guardian_first_name: 1, guardian_last_name: 1 } })
+      const share = await db.collection('note_shares').findOne({ note_id: _id, revoked_at: null })
+      return res.status(200).json({
+        guardianEmail: patient?.email || null,
+        guardianName: [patient?.guardian_first_name, patient?.guardian_last_name].filter(Boolean).join(' ') || null,
+        allowClinicalEmail: await allowClinicalEmail(db),
+        share: share ? { sections: share.sections, emailMode: share.email_mode || 'none', emailStatus: share.email_status || null, sharedAt: share.shared_at } : null,
+      })
+    }
+
+    // Builds and sends the email for an active share. The address always comes from the patient record, never from the request.
+    const emailFor = async (share, mode) => {
+      const patient = await db.collection('patients').findOne({ _id: patientId }, { projection: { email: 1, guardian_first_name: 1, guardian_last_name: 1 } })
+      if (!patient?.email) return { ok: false, error: 'No guardian email on file.' }
+      const fields = mode === 'text' ? Object.fromEntries(share.sections.map((k) => [k, decryptField(note[k], id, k) ?? ''])) : {}
+      const token = newLinkToken()
+      const expires = linkExpiry()
+      const link = `${appBase(req)}/notes?note=${id}&t=${token}`
+      const result = await sendShareEmail(
+        { mode, guardianName: [patient.guardian_first_name, patient.guardian_last_name].filter(Boolean).join(' '), patientName: note.patient_name, therapistName: note.signed_by_name || note.employee_name, sessionDate: note.session_date, summary: share.summary || '', sections: fields, link },
+        { to: patient.email, toName: [patient.guardian_first_name, patient.guardian_last_name].filter(Boolean).join(' ') },
+      )
+      await db.collection('note_shares').updateOne({ _id: share._id }, { $set: { email_mode: mode, email_status: result.ok ? 'sent' : 'failed', email_sent_at: result.ok ? new Date() : null, email_attempts: result.attempts, link_token_hash: mode === 'link' ? hashToken(token) : null, link_expires_at: mode === 'link' ? expires : null } })
+      await audit(db, { user, action: result.ok ? 'share_email_sent' : 'share_email_failed', patientId, noteId: _id, ip, meta: { mode, sections: share.sections } })
+      return result
+    }
+
     if (action === 'share') {
-      if (note.status !== 'signed' || note.voided) return fail(res, 409, 'Only a signed note can be shared.')
-      const sections = [...new Set(Array.isArray(body.sections) ? body.sections.filter((s) => SOAP_FIELDS.includes(s)) : [])]
+      if (await tooManyRequests(res, `share:${user._id}`, { max: 10, windowMs: 60 * 1000, userId: user._id })) return
+      if (note.status !== 'signed' || note.voided) return fail(res, 409, 'Sign this note before sharing it. Only a signed and locked note can be shared.')
+      const sections = SOAP_FIELDS.filter((f) => Array.isArray(body.sections) && body.sections.includes(f))
+      if (!sections.length) return fail(res, 400, 'Choose at least one section to share.', { fields: { sections: 'Choose at least one section.' } })
       const summary = cleanText(body.summary).slice(0, 1000)
-      if (!sections.length && !summary) return fail(res, 400, 'Choose at least one section to share, or write a parent-friendly summary.')
       const domain = cleanText(body.domain).slice(0, 150) || null
-      await db.collection('note_shares').updateMany({ note_id: _id, revoked_at: null }, { $set: { revoked_at: now, revoked_by: user._id } })
-      await db.collection('note_shares').insertOne({ note_id: _id, patient_id: patientId, sections, summary: summary || null, domain, shared_by: user._id, shared_at: now, revoked_at: null })
-      await db.collection('therapy_notes').updateOne({ _id }, { $set: { shared_with_guardian: true, shared_summary: summary || null, shared_at: now, title: domain, updated_at: now } })
-      await audit(db, { user, action: 'share', patientId, noteId: _id, ip, meta: { sections } })
-      // "A new note is available" — never the content itself.
-      let emailed = false
-      try {
-        const patient = await db.collection('patients').findOne({ _id: patientId }, { projection: { email: 1, guardian_first_name: 1, guardian_last_name: 1 } })
-        if (patient?.email) {
-          await sendNoteSharedEmail({ email: patient.email, guardianName: [patient.guardian_first_name, patient.guardian_last_name].filter(Boolean).join(' '), patientName: note.patient_name, therapistName: note.employee_name })
-          emailed = true
-        }
-      } catch (err) {
-        console.error('notes/share: notification email failed:', err.message)
+      const emailMode = EMAIL_MODES.includes(body.emailMode) ? body.emailMode : 'none'
+      if (emailMode !== 'none') {
+        const patient = await db.collection('patients').findOne({ _id: patientId }, { projection: { email: 1 } })
+        if (!patient?.email) return fail(res, 400, 'There is no guardian email on file for this patient, so the email cannot be sent. Turn the email off or add the email first.', { fields: { email: 'No guardian email on file.' } })
+        if (emailMode === 'text' && !(await allowClinicalEmail(db))) return fail(res, 403, 'The clinic does not allow clinical content in email. Use the secure link instead.', { fields: { emailMode: 'Not allowed by the clinic.' } })
+        if (emailMode === 'text' && sections.includes('assessment') && body.confirmAssessment !== true) return fail(res, 400, 'Confirm that you want the Assessment in the email.', { code: 'CONFIRM_ASSESSMENT' })
       }
-      return res.status(200).json({ ok: true, sections, sectionLabels: sections.map((s) => SECTION_LABEL[s]), emailed })
+      const keepAddenda = (await db.collection('note_shares').findOne({ note_id: _id, revoked_at: null }, { projection: { addendum_ids: 1 } }))?.addendum_ids || []
+      await db.collection('note_shares').updateMany({ note_id: _id, revoked_at: null }, { $set: { revoked_at: now, revoked_by: user._id } })
+      const share = { note_id: _id, patient_id: patientId, recipient_type: 'guardian', sections, summary: summary || null, domain, shared_by: user._id, shared_at: now, revoked_at: null, email_mode: emailMode, email_status: null, email_sent_at: null, link_token_hash: null, link_expires_at: null, addendum_ids: keepAddenda }
+      const { insertedId } = await db.collection('note_shares').insertOne(share)
+      await db.collection('therapy_notes').updateOne({ _id }, { $set: { shared_with_guardian: true, shared_summary: summary || null, shared_at: now, title: domain, updated_at: now } })
+      await audit(db, { user, action: 'share', patientId, noteId: _id, ip, meta: { sections, emailMode } })
+      let emailStatus = null
+      if (emailMode !== 'none') emailStatus = (await emailFor({ ...share, _id: insertedId }, emailMode)).ok ? 'sent' : 'failed'
+      return res.status(200).json({ ok: true, sections, sectionLabels: sections.map((s) => SECTION_LABEL[s]), emailMode, emailStatus, emailed: emailStatus === 'sent' })
+    }
+
+    if (action === 'resend') {
+      if (await tooManyRequests(res, `share:${user._id}`, { max: 10, windowMs: 60 * 1000, userId: user._id })) return
+      const share = await db.collection('note_shares').findOne({ note_id: _id, revoked_at: null })
+      if (!share) return fail(res, 404, 'This note is not shared.')
+      const mode = share.email_mode === 'text' || share.email_mode === 'link' ? share.email_mode : 'link'
+      if (mode === 'text' && !(await allowClinicalEmail(db))) return fail(res, 403, 'The clinic does not allow clinical content in email.')
+      await audit(db, { user, action: 'share_email_resend', patientId, noteId: _id, ip, meta: { mode } })
+      const r = await emailFor(share, mode)
+      if (!r.ok) return fail(res, 502, 'The email could not be sent. The note is still shared. Try again in a moment.', { emailStatus: 'failed' })
+      return res.status(200).json({ ok: true, emailStatus: 'sent', emailMode: mode })
+    }
+
+    if (action === 'share-addendum') {
+      const share = await db.collection('note_shares').findOne({ note_id: _id, revoked_at: null })
+      if (!share) return fail(res, 409, 'Share the note first. An addendum is shown under a shared note.')
+      if (!ObjectId.isValid(body.addendumId)) return fail(res, 400, 'Invalid addendum.')
+      const ad = await db.collection('therapy_notes').findOne({ _id: new ObjectId(body.addendumId), addendum_to: _id, status: 'signed', voided: { $ne: true } }, { projection: { _id: 1 } })
+      if (!ad) return fail(res, 404, 'Addendum not found.')
+      await db.collection('note_shares').updateOne({ _id: share._id }, { $addToSet: { addendum_ids: ad._id } })
+      await audit(db, { user, action: 'share_addendum', patientId, noteId: _id, ip, meta: { addendumId: String(ad._id) } })
+      return res.status(200).json({ ok: true })
     }
 
     if (action === 'unshare') {

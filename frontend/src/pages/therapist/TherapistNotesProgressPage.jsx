@@ -10,7 +10,8 @@ import { OwnerShareCard, CoverDetail, CoverFormBanner, CoverSidePanel, IncomingB
 import { sharedByMe, sharedWithMe as fetchSharedWithMe, stopCoverShare, listAvailable, fmtDay as coverDay } from './notes/coverApi'
 import { authFetch } from '../../utils/session'
 import LockScreen, { useIdleLock } from './notes/IdleLock'
-import { listNotes, createNote, updateDraft, signDraft, shareNote, unshareNote, openNote as fetchNoteById } from './notes/notesApi'
+import { listNotes, createNote, updateDraft, signDraft, shareNote, unshareNote, resendShare, openNote as fetchNoteById } from './notes/notesApi'
+import { StopSharingDialog } from './notes/ShareDialog'
 import { sendVoiceEntries, fetchVoiceLog, useVoiceAccess } from './notes/voiceApi'
 import { VoiceBar, VoicePanel, SectionVoicePill, ClearSectionConfirm, VoiceDownloadMenu } from './notes/VoiceUI'
 import useVoiceNotes from '../../hooks/useVoiceNotes'
@@ -111,6 +112,8 @@ function fromApiNote(n) {
     signed: n.status === 'signed' && !n.voided,
     shareable: !!n.shared,
     sharedSections: n.sharedSections || [],
+    emailStatus: n.emailStatus || null,
+    emailMode: n.emailMode || 'none',
     addendaCount: n.addendaCount || 0,
     domain: n.domain || DOMAINS[0],
     voiceLogCount: n.voiceLogCount || 0,
@@ -542,7 +545,7 @@ function CheckIcon() {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="5 12 10 17 19 7" /></svg>
 }
 
-function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, onViewNote, onEditDraft, onShareNote, onUnshare, isMobile, coverUi, refreshKey }) {
+function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, onViewNote, onEditDraft, onShareNote, onUnshare, onResend, isMobile, coverUi, refreshKey }) {
   // Filters, sort, search and page live in the URL, next to ?patient=, so a refresh or a shared link keeps them.
   const [sp, setSp] = useSearchParams()
   const loc = useLocation()
@@ -680,14 +683,16 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
             <span className={n.shareable ? 'tnp-shared-pill' : 'tnp2-private-pill'}>
               {n.shareable ? <><HomeIcon /> Shared · {n.sharedSections.length ? n.sharedSections.join(', ') : 'summary'}</> : 'Private'}
             </span>
+            {n.shareable && n.emailStatus === 'failed' && <span className="sh-chip warn">Shared, email not sent</span>}
             {n.addendaCount > 0 && <span className="tnp2-private-pill">{n.addendaCount} addend{n.addendaCount === 1 ? 'um' : 'a'}</span>}
           </div>
           <p className="tnp2-note-preview">Open the note to read it — every view is logged.</p>
           <div className="tnp2-note-actions">
             <button className="tnp-table-view-btn" onClick={() => onViewNote(n)}>View</button>
             {n.status === 'draft' && !n.voided && <button className="tnp2-share-btn" onClick={() => onEditDraft(n)}>Edit</button>}
+            {n.signed && n.shareable && n.emailStatus === 'failed' && <button className="tnp2-share-btn" onClick={() => onResend(n)}>Resend email</button>}
             {n.signed && (n.shareable
-              ? <button className="tnp2-share-btn" onClick={() => onUnshare(n)}>Unshare</button>
+              ? <button className="tnp2-share-btn" onClick={() => onUnshare(n)}>Stop sharing</button>
               : <button className="tnp2-share-btn" onClick={() => onShareNote(n)}>Share…</button>)}
             {n.voiceLogCount > 0 && (
               <span className="vn-list-anchor">
@@ -822,9 +827,8 @@ function NotesShell({ patients, notes, selectedId, onSelect, onBack, onNewNote, 
                     {p.cover ? <span className={`cv-pill ${p.cover.status === 'pending' ? 'amber' : p.cover.status === 'accepted' || p.cover.status === 'completed' ? 'green' : 'grey'}`}>{p.cover.status === 'pending' ? 'New request' : p.cover.status === 'accepted' ? 'Accepted' : p.cover.status === 'completed' ? 'Signed' : 'Declined'}</span> : <><span className={statusPillClass(status)}>{status}</span>{isOut(p) && <span className="cv-pill">Shared</span>}</>}
                   </div>
                   <span className="tnp2-list-row-sub">{p.cover ? `From ${p.cover.owner.name} · today` : isOut(p) ? `${p.diagnosis} · with ${p.out.cover.name}` : `${p.diagnosis} · ${pNotes.length} note${pNotes.length === 1 ? '' : 's'}`}</span>
-                  {p.booking && <BookingPills item={p.booking} />}
                 </div>
-                <span className="tnp2-chevron" aria-hidden="true"><ChevronRightIcon /></span>
+                {p.booking && <BookingPills item={p.booking} />}
               </>
             )
             return isMobile && !p.cover ? (
@@ -1258,15 +1262,25 @@ export default function TherapistNotesProgressPage({ user, onLogout, betaTier })
     if (sess) listAvailable(todayData.today, sess.start).catch(() => {})
   }, [todayData, selectedId])
   const incomingPending = cover.inn.find((sh) => sh.status === 'pending')
-  const doShare = async (sections, summary, domain) => {
-    await shareNote(hub.note.id, sections, summary, domain)
+  const doShare = async (payload, info) => {
+    const r = await shareNote(hub.note.id, payload)
+    const who = info?.guardianName || 'the guardian'
+    showFlash(r.emailMode === 'none' ? `Shared with ${who}.` : r.emailStatus === 'sent' ? `Shared with ${who}. Email sent.` : 'Shared, email not sent. You can resend it from the note.')
     setHub(null)
     reload()
   }
-  const doUnshare = async (note) => {
-    if (!window.confirm('Unshare this note? The guardian will no longer be able to read it.')) return
-    try { await unshareNote(note.id); reload() } catch (err) { if (!handleSessionErrorOnce(err)) alert(err.message) }
+  const [unshareTarget, setUnshareTarget] = useState(null)
+  const [unsharing, setUnsharing] = useState(false)
+  const doUnshare = (note) => setUnshareTarget(note)
+  const confirmUnshare = async () => {
+    setUnsharing(true)
+    try { await unshareNote(unshareTarget.id); setUnshareTarget(null); showFlash('Stopped sharing. The guardian can no longer read this note.'); reload() } catch (err) { setUnshareTarget(null); if (!handleSessionErrorOnce(err)) showFlash(err.message) } finally { setUnsharing(false) }
   }
+  const doResend = async (note) => {
+    try { await resendShare(note.id); showFlash('Email sent again.'); reload() } catch (err) { if (!handleSessionErrorOnce(err)) showFlash(err.message) }
+  }
+  // Opens the Share modal for a signed note (from the note page or the list).
+  const shareFromViewer = (n) => { const p = patients.find((x) => x.id === selectedId); if (p) openHub(p, { id: n.id, signed: true, date: n.date, sharedSections: [] }, 'guardian') }
   const handleSessionErrorOnce = (err) => { if (err.code === 'SESSION_LOCKED' || err.code === 'NO_SESSION') { handleSessionError(err); return true } return false }
 
   return (
@@ -1308,6 +1322,7 @@ export default function TherapistNotesProgressPage({ user, onLogout, betaTier })
               onEditDraft={startEditDraft}
               onShareNote={(n) => { const p = patients.find((x) => x.id === selectedId); if (p) openHub(p, n, 'guardian') }}
               onUnshare={doUnshare}
+              onResend={doResend}
               isMobile={isMobile}
               coverUi={coverUi}
               refreshKey={reloadKey}
@@ -1339,12 +1354,17 @@ export default function TherapistNotesProgressPage({ user, onLogout, betaTier })
               onEditDraft={startEditDraft}
               onChanged={reload}
               onSessionError={handleSessionError}
+              onShare={shareFromViewer}
+              onUnshare={doUnshare}
+              onResend={doResend}
+              refreshKey={reloadKey}
             />
           </div>
         )}
       </div>
       )}
 
+      {unshareTarget && <StopSharingDialog emailed={unshareTarget.emailStatus === 'sent'} busy={unsharing} onCancel={() => setUnshareTarget(null)} onConfirm={confirmUnshare} />}
       {stopTarget && <StopShareModal share={stopTarget} busy={stopping} onCancel={() => setStopTarget(null)} onConfirm={confirmStop} />}
       {hub && <ShareHub patient={hub.patient} guardianNote={hub.note && hub.note.signed ? hub.note : null} session={hubSession} existing={hub.existing} initialTab={hub.tab} onGuardianShare={doShare} onTherapistDone={afterTherapistShare} onClose={() => setHub(null)} />}
       {locked && <LockScreen reason={locked.reason} userName={user?.name} onUnlocked={() => setLocked(null)} onSignOut={onLogout} />}

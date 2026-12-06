@@ -33,7 +33,7 @@ export default async function handler(req, res) {
       out.push({
         id, patientId: String(n.patient_id), patientName: n.patient_name, therapistName: n.employee_name,
         diagnosis: n.diagnosis, date: n.session_date, domain: s.domain || null,
-        sections, sharedSummary: s.summary || '', sharedWithGuardian: true, createdAt: n.created_at,
+        sections, sharedSummary: s.summary || '', sharedWithGuardian: true, createdAt: n.created_at, sharedAt: s.shared_at, signedAt: n.signed_at || null, signedBy: n.signed_by_name || n.employee_name || null,
       })
     }
     out.sort((a, b) => String(b.date).localeCompare(String(a.date)))

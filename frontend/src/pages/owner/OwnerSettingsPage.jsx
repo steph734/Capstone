@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import OwnerPageShell from './OwnerPageShell'
 import { getOwnerMenuItems } from './ownerSidebarConfig'
@@ -10,6 +10,7 @@ import {
 import { logActivity } from '../../utils/auditLog'
 import { getLocalPassword, savePasswordReset } from '../../utils/passwordResets'
 import { sha256Hex } from '../../utils/hash'
+import { authFetch } from '../../utils/session'
 import '../SettingsPage.css'
 
 const humanize = (key) =>
@@ -122,6 +123,14 @@ export default function OwnerSettingsPage({ user, onLogout, betaTier }) {
   const [settings, setSettings] = useState(loadSettings)
   const [accessibility, setAccessibility] = useState(loadAccessibilityPrefs)
   const [toast, setToast] = useState('')
+  // Clinic setting: may a therapist put clinical text in an email to a guardian? Off by default (the secure link is always allowed).
+  const [clinicalEmail, setClinicalEmail] = useState(null)
+  useEffect(() => { authFetch('/api/owner/note-sharing').then((d) => setClinicalEmail(d.allowClinicalEmail)).catch(() => {}) }, [])
+  const saveClinicalEmail = async (v) => {
+    const before = clinicalEmail
+    setClinicalEmail(v)
+    try { await authFetch('/api/owner/note-sharing', { method: 'PATCH', body: { allowClinicalEmail: v } }); showToast(v ? 'Therapists can now send note text by email.' : 'Note text is no longer sent by email. Secure links only.') } catch (err) { setClinicalEmail(before); showToast(err.message || 'Could not save that setting.') }
+  }
 
   const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' })
   const [passwordError, setPasswordError] = useState('')
@@ -271,6 +280,17 @@ export default function OwnerSettingsPage({ user, onLogout, betaTier }) {
             <button className="settings-link-btn" onClick={() => navigate('/owner/profile')}>View Profile</button>
           </div>
         </SettingsSection>
+
+        {clinicalEmail !== null && (
+          <SettingsSection icon={<ShieldIcon />} title="Note sharing" description="How therapists can email a shared session note to a guardian">
+            <ToggleRow
+              label="Allow clinical content in email"
+              description="When off, therapists can only send a secure link that opens after sign in. We recommend keeping this off, because email is not a private channel."
+              checked={clinicalEmail}
+              onChange={saveClinicalEmail}
+            />
+          </SettingsSection>
+        )}
 
         <SettingsSection icon={<BellIcon />} title="Notifications" description="Choose which practice activity you want to be alerted about">
           <ToggleRow

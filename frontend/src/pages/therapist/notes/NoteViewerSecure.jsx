@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Lock } from 'lucide-react'
-import { openNote, noteHistory, addAddendum, voidNote, logExport } from './notesApi'
+import { openNote, noteHistory, addAddendum, voidNote, logExport, shareAddendum } from './notesApi'
 import { exportNotePdf, printNote } from './notePdf'
 import { unescapeHtml } from '../../../utils/session'
 import SignNoteModal from './SignNoteModal'
+import './shareModal.css'
 
 // Read-only view of ONE note. It is fetched on open (so the server can check
 // access, decrypt, verify the SHA-256 and write the "view" audit entry), never
@@ -20,7 +21,7 @@ const fieldErr = { color: '#b91c1c', fontSize: 12, display: 'block', marginTop: 
 const when = (d) => (d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
 const ACTION_LABEL = { create: 'Created', view: 'Viewed', edit: 'Edited draft', sign: 'Signed', addendum: 'Addendum added', share: 'Shared with guardian', unshare: 'Unshared', export: 'Exported (PDF)', print: 'Printed', void: 'Voided', denied: 'Access denied', sign_failed: 'Sign failed (wrong password)', sign_locked: 'Signing locked', voice_log_exported: 'Voice log downloaded' }
 
-export default function NoteViewerSecure({ noteId, patient, therapistName, onBack, onEditDraft, onChanged, onSessionError }) {
+export default function NoteViewerSecure({ noteId, patient, therapistName, onBack, onEditDraft, onChanged, onSessionError, onShare, onUnshare, onResend, refreshKey }) {
   const [note, setNote] = useState(null)
   const [error, setError] = useState('')
   const [panel, setPanel] = useState(null) // 'history' | 'addendum' | 'void'
@@ -40,7 +41,7 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
     setError('')
     openNote(noteId).then(setNote).catch((err) => { if (!handleErr(err)) setError(err.message) })
   }, [noteId, handleErr])
-  useEffect(load, [load])
+  useEffect(load, [load, refreshKey])
 
   const loadHistory = () => noteHistory(noteId).then(setHistory).catch((err) => { if (!handleErr(err)) setError(err.message) })
   const toggle = (name) => {
@@ -117,7 +118,6 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
             <strong>Voided {when(note.voidedAt)}.</strong> Reason: {unescapeHtml(note.voidReason)}. The note is kept for the record and is hidden from the guardian.
           </div>
         )}
-        {note.share && <div style={box('#ecfdf5', '#065f46', '#a7f3d0')}>Shared with the guardian {when(note.share.sharedAt)}: {note.share.sections.length ? note.share.sections.join(', ') : 'summary only'}.</div>}
 
         {SECTIONS.map(({ key, label, cls }) => (
           <div key={key} className="tnp-section">
@@ -134,6 +134,8 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
                 <strong>{when(a.signedAt)}</strong> — reason: {unescapeHtml(a.reason)}
                 {a.integrity === 'mismatch' && <span style={{ color: '#b91c1c' }}> ⚠ altered</span>}
                 <div style={{ whiteSpace: 'pre-wrap' }}>{unescapeHtml(a.text)}</div>
+                {note.share && note.canManage && (note.share.addendumIds || []).includes(a.id) && <span className="sh-chip" style={{ marginTop: 6 }}>Shared with the guardian</span>}
+                {note.share && note.canManage && !(note.share.addendumIds || []).includes(a.id) && <button type="button" className="sh-link" onClick={async () => { try { await shareAddendum(noteId, a.id); load(); onChanged?.() } catch (err) { setError(err.message) } }}>Share this addendum with the guardian</button>}
               </div>
             ))}
           </div>
@@ -155,11 +157,18 @@ export default function NoteViewerSecure({ noteId, patient, therapistName, onBac
           <button className="tnp-ghost-btn" onClick={onBack}>← Back</button>
           <button className="tnp-ghost-btn" onClick={() => toggle('history')} aria-expanded={panel === 'history'}>🕘 History</button>
           {note.canEdit && !signed && !note.voided && <button className="tnp-primary-btn" onClick={() => onEditDraft(note)}>✏️ Edit draft</button>}
-          {note.canEdit && signed && !note.voided && <button className="tnp-ghost-btn" onClick={() => toggle('addendum')} aria-expanded={panel === 'addendum'}>Add addendum</button>}
-          {note.canEdit && !note.voided && <button className="tnp-ghost-btn" onClick={() => toggle('void')} aria-expanded={panel === 'void'} style={{ color: '#b45309' }}>Void…</button>}
+          {note.canManage && signed && !note.voided && <button className="tnp-ghost-btn" onClick={() => toggle('addendum')} aria-expanded={panel === 'addendum'}>Add addendum</button>}
+          {note.canManage && !note.voided && <button className="tnp-ghost-btn" onClick={() => toggle('void')} aria-expanded={panel === 'void'} style={{ color: '#b45309' }}>Void…</button>}
+          {note.canManage && !note.voided && !note.share && <button type="button" className="tnp-primary-btn" disabled={!signed} onClick={() => onShare?.(note)} aria-describedby="sh-help">Share with patient</button>}
           {signed && <button className="tnp-ghost-btn" onClick={() => doExport('export')}>⬇ PDF</button>}
           {signed && <button className="tnp-ghost-btn" onClick={() => doExport('print')}>🖨 Print</button>}
         </div>
+
+        {note.canManage && !note.voided && (note.share ? (
+          <div className="sh-share-line"><span className="sh-chip"><Lock size={12} aria-hidden="true" />Shared</span><span>With the guardian on {when(note.share.sharedAt)}: {note.share.sections.length ? note.share.sections.join(', ') : 'summary only'}.</span>{note.share.emailStatus === 'failed' && <><span className="sh-chip warn">Shared, email not sent</span><button type="button" className="sh-link" onClick={() => Promise.resolve(onResend?.(note)).then(load)}>Resend</button></>}<button type="button" className="sh-link" onClick={() => onUnshare?.({ ...note, emailStatus: note.share.emailStatus })}>Stop sharing</button></div>
+        ) : (
+          <p id="sh-help" className="sh-note-help">{signed ? 'Not shared yet. The patient and guardian cannot see this note until you share it. Your signature is included when you share.' : 'Sign this note before sharing.'}</p>
+        ))}
 
         {panel === 'addendum' && (
           <div style={{ marginTop: 14 }}>

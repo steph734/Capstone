@@ -68,3 +68,42 @@
 @media (min-width: 1024px) { .tnp2-shell .tnp2-split { grid-template-columns: 410px 1fr; } }
 @media (max-width: 1023px) { .tnp2-shell .tnp2-split { grid-template-columns: 1fr; } .pl-pop { max-width: calc(100vw - 48px); } }
 @media (max-width: 639px) { .pl-tiles { grid-template-columns: 1fr; } }
+
+/* ── Layout fix: rows fill the card, booking info sits in a right column, pagination stays inside ── */
+.tnp2-shell { padding-bottom: 90px; } /* room for the floating Pao button */
+.tnp2-shell .tnp2-split { align-items: start; min-width: 0; }
+.tnp2-shell .tnp2-list-pane { display: flex; flex-direction: column; gap: 0; padding: 8px; height: auto; max-height: none; overflow: visible; min-width: 0; box-sizing: border-box; }
+.tnp2-shell .tnp2-list-pane > div[aria-busy] { display: flex; flex-direction: column; width: 100%; min-width: 0; }
+.tnp2-shell .tnp2-list-row { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 8px; border: 0; border-left: 4px solid transparent; border-bottom: 1px solid #E8F0EC; border-radius: 0; background: transparent; box-shadow: none; text-align: left; min-width: 0; }
+.tnp2-shell .tnp2-list-row:hover { background: #F5FAF8; }
+.tnp2-shell .tnp2-list-row.active { background: #F1F9F5; border-left-color: #234B3F; border-radius: 12px; box-shadow: inset 0 0 0 1px #234B3F; }
+.tnp2-shell .tnp2-list-row .tnp2-avatar { width: 44px; height: 44px; flex: none; font-size: 14px; }
+.tnp2-shell .tnp2-list-row-info { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tnp2-shell .tnp2-list-row-top { flex-wrap: wrap; }
+.tnp2-shell .tnp2-list-row-name { font-size: 15.5px; }
+.tnp2-shell .tnp2-list-row-sub { font-size: 13px; color: #5F7A70; }
+.pl-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; white-space: nowrap; }
+.pl-side-label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #5F7A70; }
+.pl-date-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font: 600 12.5px Inter, system-ui, sans-serif; white-space: nowrap; }
+.pl-date-chip.next { background: #E4ECFB; color: #1D4FB8; } .pl-date-chip.last { background: #EEF2EF; color: #4D675D; } .pl-date-chip.none { background: #F4F6F5; color: #8DA39A; }
+.pl-side-label:has(+ .pl-date-chip.next) { color: #1D4FB8; }
+.tnp2-shell .pl-pager { padding: 14px 4px 6px; }
+.tnp2-shell .tnp2-detail-header { flex-wrap: wrap; min-width: 0; }
+.tnp2-shell .tnp2-detail-header .tnp2-detail-meta { flex: 1 1 180px; min-width: 0; }
+.tnp2-shell .tnp2-detail-pane { min-width: 0; flex: 1; }
+.tnp2-shell .tnp2-filter-tabs { flex: 0 1 auto; max-width: 100%; }
+.tnp2-shell .tnp2-filter-tab { flex: auto; white-space: nowrap; }
+.tnp2-shell .tnp2-toolbar { flex-wrap: wrap; }
+
+@media (min-width: 1024px) { .tnp2-shell .tnp2-split { grid-template-columns: 470px minmax(0, 1fr); } }
+@media (max-width: 1023px) { .tnp2-shell .tnp2-split { grid-template-columns: minmax(0, 1fr); } .tnp2-shell .tnp2-list-pane, .tnp2-shell .tnp2-detail-pane { width: 100%; } }
+@media (max-width: 767px) {
+  /* phone: avatar and name on top, label and date chip on their own lines */
+  .tnp2-shell .tnp2-list-pane { padding: 8px; background: #fff; border: 1px solid #E8F5F0; box-shadow: 0 2px 8px rgba(0, 0, 0, .05); }
+  .pl-card { border: 0; border-bottom: 1px solid #E8F0EC; border-radius: 0; background: none; overflow: visible; }
+  .pl-card.active { border-color: #E8F0EC; } .pl-card.active .pl-card-main { background: #F1F9F5; border-left-color: #234B3F; border-radius: 12px; box-shadow: inset 0 0 0 1px #234B3F; }
+  .tnp2-shell .tnp2-list-row { flex-wrap: wrap; align-items: flex-start; }
+  .tnp2-shell .tnp2-list-row .tnp2-list-row-info { flex: 1 1 calc(100% - 64px); }
+  .tnp2-shell .tnp2-list-row .pl-side { flex: 1 1 100%; align-items: flex-start; text-align: left; margin-left: 56px; }
+  .tnp2-shell .tnp2-list-row-sub { white-space: normal; }
+}

@@ -87,6 +87,7 @@ import expensesRemind from './_lib/routes/expenses-remind.js'
 import therapistAvailability from './_lib/routes/therapist-availability.js'
 import notesTherapistList from './_lib/routes/notes-therapist-list.js'
 import therapistPatientsNotes from './_lib/routes/therapist-patients-notes.js'
+import ownerNoteSharing from './_lib/routes/owner-note-sharing.js'
 import notesPatientList from './_lib/routes/notes-patient-list.js'
 import notesCreate from './_lib/routes/notes-create.js'
 import notesItem from './_lib/routes/notes-item.js'
@@ -418,6 +419,7 @@ app.all('/api/patients/:id/home-practice', homePractice.patientHomePractice)
 app.all('/api/patients/:id/home-practice/remind', homePractice.homePracticeRemind)
 app.all('/api/home-practice/me', homePractice.homePracticeMe)
 app.all('/api/therapist/patients-notes', therapistPatientsNotes)
+app.all('/api/owner/note-sharing', ownerNoteSharing)
 app.all('/api/therapist/patients/:id/home-practice-stats', homeSets.homeSetStats)
 app.all('/api/therapist/patients/:id/home-sets', homeSets.homeSetsOfPatient)
 app.all('/api/therapist/home-sets', homeSets.homeSetsOverview)

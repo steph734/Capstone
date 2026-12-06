@@ -160,14 +160,16 @@ export function Pagination({ page, pages, total, onPage, label = 'patients' }) {
   )
 }
 
-const dayShort = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '')
+const dayFull = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '')
+// Right column of a patient row: a small caps label and one date chip. Nothing in it wraps.
 export function BookingPills({ item }) {
   if (!item) return null
   const { nextBooking: n, lastSession: l } = item
+  const [label, chip, kind] = n ? ['Next booking', `${dayFull(n.date)} · ${n.time}`, 'next'] : l ? ['Last session', `${dayFull(l.date)} · ${l.time}`, 'last'] : ['Booking', 'No booking yet', 'none']
   return (
-    <span className="pl-pills">
-      {n ? <span className="pl-pill next">Next {dayShort(n.date)} · {n.time}</span> : <span className="pl-pill none">No upcoming booking</span>}
-      {l && <span className="pl-pill last">Last {dayShort(l.date)}</span>}
+    <span className="pl-side">
+      <span className="pl-side-label">{label}</span>
+      <span className={`pl-date-chip ${kind}`}><CalendarDays size={12} aria-hidden="true" />{chip}</span>
     </span>
   )
 }

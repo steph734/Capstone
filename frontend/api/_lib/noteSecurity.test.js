@@ -134,3 +134,16 @@ describe('request hardening', () => {
     expect(r.status).toBe(403)
   })
 })
+
+describe('guardian view of a shared note', () => {
+  it('contains only the ticked sections and never the share secrets', async () => {
+    const { guardianNoteView } = await import('./noteAccess.js')
+    const note = { _id: new ObjectId(), session_date: '2026-12-06', employee_name: 'Edward Briones', patient_name: 'Ejayy', signed_at: new Date(), signature_image: 'data:image/png;base64,AAA' }
+    const fields = { subjective: 'S text', objective: 'O text', assessment: 'A text', plan: 'P text' }
+    const v = guardianNoteView(note, fields, { sections: ['subjective', 'plan'], summary: 'ok', shared_at: new Date(), link_token_hash: 'HASH', email_mode: 'link' })
+    expect(Object.keys(v.sections)).toEqual(['subjective', 'plan'])
+    const json = JSON.stringify(v)
+    expect(json).not.toContain('O text'); expect(json).not.toContain('A text'); expect(json).not.toContain('HASH')
+    expect(v.signature.image).toBe('data:image/png;base64,AAA')
+  })
+})

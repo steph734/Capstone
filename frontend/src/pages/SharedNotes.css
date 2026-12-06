@@ -1,0 +1,68 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap');
+/* Patient Notes: shared notes list and the read-only notebook. Prefix pn-. */
+.pn-page { font-family: Inter, system-ui, sans-serif; color: #1B3A30; min-width: 0; }
+.pn-page *, .pn-page *::before { box-sizing: border-box; }
+.pn-head h1 { margin: 0; font: 700 30px/1.2 Poppins, Inter, sans-serif; color: #234B3F; } .pn-head p { margin: 4px 0 18px; font-size: 15px; color: #5F7A70; }
+.pn-split { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.pn-list { padding: 18px; border: 1px solid #F3E6CF; border-radius: 22px; background: #FFFDF7; }
+.pn-list-head h2 { margin: 0 0 12px; font: 700 26px Poppins, Inter, sans-serif; color: #D9731C; }
+.pn-search { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; margin-bottom: 12px; border: 1px solid #F3D9B8; border-radius: 14px; background: #FFF6EA; color: #D9731C; }
+.pn-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 500 15px Inter, system-ui, sans-serif; color: #1B3A30; }
+.pn-search:focus-within { box-shadow: 0 0 0 3px rgba(217, 115, 28, .18); }
+.pn-card { margin-bottom: 8px; border: 1px solid transparent; border-radius: 16px; }
+.pn-card.on { background: #FFF0DD; border-color: #F3C99A; }
+.pn-card-main { width: 100%; display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; border: 0; background: none; text-align: left; cursor: pointer; font-family: inherit; color: inherit; min-height: 44px; }
+.pn-card-main:focus-visible, .pn-read:focus-visible, .pn-back:focus-visible, .pn-link:focus-visible { outline: 2px solid #234B3F; outline-offset: 2px; border-radius: 12px; }
+.pn-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .pn-card-top b { font-size: 16px; }
+.pn-from { font-size: 14px; color: #4D675D; }
+.pn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pn-sec-chip { padding: 3px 10px; border-radius: 999px; background: #EEF2EF; color: #1B3A30; font-size: 12.5px; font-weight: 600; }
+.pn-card-summary { margin-top: 2px; padding: 8px 10px; border-radius: 10px; background: #F1F9F5; color: #1B3A30; font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pn-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: #DFF3E8; color: #17744A; font-size: 13px; font-weight: 700; white-space: nowrap; } .pn-chip.small { padding: 2px 9px; font-size: 12px; }
+.pn-count { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #F3E6CF; text-align: center; font-size: 14px; color: #5F7A70; }
+.pn-none, .pn-loading { padding: 16px; color: #5F7A70; font-size: 14.5px; }
+.pn-banner { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: #FFF4E6; color: #8A4A0F; font-size: 14.5px; }
+.pn-link { border: 0; background: none; font: 700 14px Inter, system-ui, sans-serif; color: #234B3F; text-decoration: underline; cursor: pointer; }
+.pn-empty { max-width: 520px; margin: 40px auto; padding: 32px 24px; text-align: center; border-radius: 22px; background: #fff; box-shadow: 0 2px 12px rgba(35, 75, 63, .08); }
+.pn-empty h2 { margin: 12px 0 8px; font: 700 22px Poppins, Inter, sans-serif; color: #234B3F; } .pn-empty p { margin: 0; font-size: 15px; line-height: 1.6; color: #4D675D; }
+.pn-empty-icon { width: 64px; height: 64px; display: inline-grid; place-items: center; border-radius: 50%; background: #E4F2EC; color: #234B3F; }
+
+/* Notebook */
+.pn-reader { min-width: 0; }
+.pn-notebook { display: flex; width: 100%; filter: drop-shadow(0 8px 28px rgba(0, 0, 0, .14)); }
+.pn-spiral { flex: none; width: 52px; display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 28px 0; background: linear-gradient(90deg, #BDBDBD, #D3D3D3 55%, #C2C2C2); border-radius: 22px 0 0 22px; }
+.pn-ring { width: 26px; height: 26px; border: 3px solid #A5A5A5; border-radius: 50%; background: #EFEFEF; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .2); }
+.pn-paper { position: relative; flex: 1; min-width: 0; padding: 30px 32px 28px 40px; background: #FFFDF7; border-left: 5px solid #F8C8C8; border-radius: 0 22px 22px 0; overflow: hidden; }
+.pn-paper::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 26px; background: rgba(255, 180, 180, .14); pointer-events: none; }
+.pn-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pn-title { margin: 0; font: italic 700 32px/1.2 Georgia, 'Palatino Linotype', Palatino, serif; color: #1f1f22; }
+.pn-fields { margin: 14px 0 0; } .pn-fields div { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1.5px solid #C9C9D6; }
+.pn-fields dt { margin: 0; font-size: 14px; font-weight: 800; color: #5c35a0; white-space: nowrap; } .pn-fields dd { margin: 0; font-size: 17px; color: #1B3A30; min-width: 0; overflow-wrap: anywhere; }
+.pn-rule { border: 0; border-top: 2px solid #D9CCF5; margin: 14px 0 18px; }
+.pn-summary { margin: 0 0 18px; padding: 12px 16px; border: 1px solid #CFE6DC; border-radius: 14px; background: #F1F9F5; color: #1B3A30; }
+.pn-summary b { display: block; font-size: 13.5px; color: #17744A; } .pn-summary p { margin: 4px 0 0; font-size: 16px; line-height: 1.5; }
+.pn-section { margin-bottom: 18px; }
+.pn-pill { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 8px; padding: 6px 16px 6px 12px; border-radius: 999px; font: 700 15px Inter, system-ui, sans-serif; }
+.pn-s { background: #D8F1E1; color: #17744A; } .pn-o { background: #DCE7FB; color: #1D4FB8; } .pn-a { background: #FADDE8; color: #A12A59; } .pn-p { background: #FFEFB0; color: #7A5A00; } .pn-ad { background: #EEE6FB; color: #5c35a0; }
+.pn-body { padding: 2px 4px 0; font-size: 16.5px; line-height: 40px; color: #1B1B1F; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 40px; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 39px, #C8DEF8 39px, #C8DEF8 40px); }
+.pn-sig { margin-top: 22px; padding-top: 16px; border-top: 1.5px solid #D9CCF5; }
+.pn-sig-label { margin: 0 0 8px; font-size: 14px; font-weight: 800; color: #5c35a0; }
+.pn-sig-row { display: flex; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
+.pn-sig-img { width: 190px; height: 68px; display: grid; place-items: center; border-bottom: 1.5px solid #1B3A30; } .pn-sig-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.pn-sig-text { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: #4D675D; } .pn-sig-text b { font-size: 16px; color: #1B3A30; }
+.pn-locked { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: #17744A; }
+.pn-foot { display: flex; align-items: center; gap: 8px; margin: 22px 0 0; padding-top: 12px; border-top: 1px solid #E8E2D4; font-size: 14px; color: #4D675D; }
+.pn-read { width: calc(100% - 28px); margin: 0 14px 14px; min-height: 48px; border: 1px solid #234B3F; border-radius: 14px; background: #234B3F; color: #fff; font: 700 15px Inter, system-ui, sans-serif; cursor: pointer; }
+.pn-reader-bar { display: flex; align-items: center; margin-bottom: 10px; }
+.pn-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px 0 8px; border: 0; background: none; font: 700 16px Inter, system-ui, sans-serif; color: #234B3F; cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 1023px) { .pn-split { grid-template-columns: 1fr; } }
+@media (max-width: 767px) {
+  .pn-head h1 { font-size: 26px; }
+  .pn-list { padding: 12px; border: 0; background: none; } .pn-list-head { display: none; }
+  .pn-card { background: #fff; border: 1px solid #F3E6CF; }
+  .pn-paper { padding: 22px 18px 22px 24px; border-radius: 18px; border-left-width: 4px; } .pn-paper::before { width: 14px; }
+  .pn-title { font-size: 26px; } .pn-body { font-size: 16px; }
+  .pn-sig-img { width: 100%; max-width: 220px; }
+}

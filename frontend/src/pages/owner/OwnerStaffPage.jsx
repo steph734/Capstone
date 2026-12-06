@@ -2439,7 +2439,8 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
   // result, and closes itself — this records the audit entry and hands the
   // result to the separate confirmation popup shown once the camera is gone.
   const handleScanLogged = (result) => {
-    logStaff(result.type === 'Time In' ? '🟢' : '🔵', `${result.type} logged via ID scan — ${result.name}`, result.name)
+    if (result.queued) logStaff('🟡', `ID scan saved offline, will be logged when back online — ${result.name}`, result.name)
+    else logStaff(result.type === 'Time In' ? '🟢' : '🔵', `${result.type} logged via ID scan — ${result.name}`, result.name)
     setAttendanceResult(result)
   }
 
@@ -2979,6 +2980,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
       )}
       {showScan && (
         <ScanIdModal
+          findStaff={(id) => activeStaff.find((s) => s.employeeId === id)}
           onLogged={handleScanLogged}
           onClose={() => setShowScan(false)}
         />

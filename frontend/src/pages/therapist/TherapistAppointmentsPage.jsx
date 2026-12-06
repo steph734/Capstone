@@ -18,6 +18,8 @@ import RequestsModal from './appointments/RequestsModal'
 import AppointmentsList from './appointments/AppointmentsList'
 import { ViewModal, RescheduleModal, CompleteModal, ArchiveModal, RecommendPrompt } from './appointments/Dialogs'
 import { monthKey, shiftMonth, shortDay } from './appointments/format'
+import { db } from '../../offline/db'
+import { watch } from '../../offline/repo'
 import './appointments/appointments.css'
 
 const PAGE_SIZE = 7
@@ -56,6 +58,13 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
 
   useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1) }, 300); return () => clearTimeout(t) }, [search]) // search runs on the server, debounced
   const showToast = useCallback((t) => { setToast(t); setTimeout(() => setToast(''), 3200) }, [])
+  // Changes made offline that the server has not applied yet: appointment id -> action. Such an appointment
+  // shows "Waiting to sync" and cannot be changed again until the server has answered.
+  const [waiting, setWaiting] = useState(() => new Map())
+  useEffect(() => {
+    const sub = watch(() => db.appointmentChanges.where('syncStatus').equals('pending').toArray(), (rows) => setWaiting(new Map((rows || []).map((r) => [r.appointment_id, r.action]))))
+    return () => sub.unsubscribe()
+  }, [])
 
   const [sum, loadSum] = useLoad(() => apptApi.summary(), [])
   const [cal, loadCal] = useLoad(() => apptApi.calendar(month), [month])
@@ -64,6 +73,9 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
   const [list, loadList] = useLoad(() => apptApi.list({ tab, status: status === 'All' ? '' : status, q, from, to, page, pageSize: PAGE_SIZE }), [tab, status, q, from, to, page])
 
   const refreshAll = useCallback(() => { loadSum(); loadCal(); loadDay(); loadReqs(); loadList() }, [loadSum, loadCal, loadDay, loadReqs, loadList])
+  // When a change made offline has been answered by the server (applied or refused), show the real data.
+  const waitingCount = useRef(0)
+  useEffect(() => { if (waiting.size < waitingCount.current) refreshAll(); waitingCount.current = waiting.size }, [waiting]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // a guardian may have sent new proof: look again when the tab comes back
     const on = () => { if (document.visibilityState === 'visible') { loadReqs(); loadSum() } }
     document.addEventListener('visibilitychange', on); window.addEventListener('focus', on)
@@ -84,6 +96,7 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
   }
 
   const onAction = async (key, appt) => {
+    if (waiting.has(appt.id)) { showToast('This appointment has a change waiting to sync. Please wait until it is sent.'); return }
     if (key === 'restore') {
       try { await apptApi.restore(appt.id); showToast('Appointment restored.'); refreshAll() } catch (e) { showToast(e.message || 'Could not restore.') }
       return
@@ -108,7 +121,7 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
         <RequestsToReview data={reqs.data} loading={reqs.loading} error={reqs.error} onRetry={loadReqs} onOpen={(id) => setDlg({ type: 'requests', id })} />
 
         <AppointmentsList
-          today={today} state={{ tab, status }} list={listView} search={search} from={from} to={to}
+          waiting={waiting} today={today} state={{ tab, status }} list={listView} search={search} from={from} to={to}
           onFrom={(v) => { setFrom(v); setPage(1) }} onTo={(v) => { setTo(v); setPage(1) }}
           onTab={(t) => { setTab(t); setPage(1) }} onStatus={(s) => { setStatus(s); setPage(1) }} onSearch={setSearch}
           onMore={() => setPage((p) => p + 1)} onNew={openNew} onView={(a) => setDlg({ type: 'view', appt: a })} onAction={onAction} onRetry={loadList}
@@ -116,9 +129,9 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
       </div>
 
       {dlg?.type === 'view' && <ViewModal appt={dlg.appt} onClose={() => setDlg(null)} onAction={(k, a) => { setDlg(null); onAction(k, a) }} />}
-      {dlg?.type === 'reschedule' && <RescheduleModal appt={dlg.appt} today={today} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); showToast(`Moved to ${shortDay(out.appointment.date)}. ${out.guardianEmail === 'failed' ? "The email couldn't be sent." : 'The guardian was told.'}`); refreshAll() }} />}
-      {dlg?.type === 'complete' && <CompleteModal appt={dlg.appt} onClose={() => setDlg(null)} onDone={(out) => { const a = dlg.appt; setDlg(null); showToast('Session marked as completed.'); refreshAll(); if (out.canRecommend) setDlg({ type: 'prompt', appt: a }) }} />}
-      {dlg?.type === 'archive' && <ArchiveModal appt={dlg.appt} onClose={() => setDlg(null)} onDone={() => { setDlg(null); showToast('Appointment archived.'); refreshAll() }} />}
+      {dlg?.type === 'reschedule' && <RescheduleModal appt={dlg.appt} today={today} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out.queued) { showToast('Saved on this device. The new time is applied when you are back online.'); return } showToast(`Moved to ${shortDay(out.appointment.date)}. ${out.guardianEmail === 'failed' ? "The email couldn't be sent." : 'The guardian was told.'}`); refreshAll() }} />}
+      {dlg?.type === 'complete' && <CompleteModal appt={dlg.appt} onClose={() => setDlg(null)} onDone={(out) => { const a = dlg.appt; setDlg(null); if (out.queued) { showToast('Saved on this device. It is marked completed when you are back online.'); return } showToast('Session marked as completed.'); refreshAll(); if (out.canRecommend) setDlg({ type: 'prompt', appt: a }) }} />}
+      {dlg?.type === 'archive' && <ArchiveModal appt={dlg.appt} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out?.queued) { showToast('Saved on this device. It is archived when you are back online.'); return } showToast('Appointment archived.'); refreshAll() }} />}
       {dlg?.type === 'prompt' && <RecommendPrompt appt={dlg.appt} onClose={() => setDlg(null)} onYes={() => { setRec(dlg.appt); setDlg(null) }} />}
       {dlg?.type === 'message' && <MessageGuardianModal patient={{ id: dlg.appt.patientId, name: dlg.appt.patientName, guardianName: dlg.appt.guardianName }} therapistEmail={user?.email} onClose={() => setDlg(null)} />}
       {dlg?.type === 'requests' && <RequestsModal initialId={dlg.id} onClose={() => setDlg(null)} onChanged={refreshAll} showToast={showToast} />}

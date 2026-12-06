@@ -4,6 +4,13 @@ import useIdleBusy from '../../../hooks/useIdleBusy'
 import { apptApi } from './api'
 import { Avatar, Modal, StatusPill } from './ui'
 import { fmt12, longDate, timeRange } from './format'
+import { AVAILABILITY_SLOTS } from '../../../utils/availabilitySlots'
+import { saveLocal } from '../../../offline/repo'
+import { isConnectionError } from '../../../offline/connection'
+
+// Saves one appointment change on this device when there is no connection. It is sent to the server
+// later, which re-checks everything (a slot taken meanwhile comes back as a rejected change).
+const queueChange = (appt, change) => saveLocal('appointmentChanges', { appointment_id: appt.id, ...change }, 'create')
 
 const Facts = ({ rows }) => <dl className="ap-facts">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 
@@ -35,18 +42,27 @@ export function RescheduleModal({ appt, today, onClose, onDone }) {
   const [start, setStart] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [offlineSlots, setOfflineSlots] = useState(false) // true = slot list is the clinic's usual hours, not live availability
   useIdleBusy('reschedule', busy)
 
   useEffect(() => {
     let live = true
-    setSlots(null); setStart(''); setError('')
-    apptApi.day(date).then((d) => { if (live) setSlots(d.closed ? [] : d.openSlots.filter((s) => !(date === appt.date && s.start === appt.start))) }).catch((e) => { if (live) { setSlots([]); setError(e.message) } })
+    setSlots(null); setStart(''); setError(''); setOfflineSlots(false)
+    apptApi.day(date).then((d) => { if (live) setSlots(d.closed ? [] : d.openSlots.filter((s) => !(date === appt.date && s.start === appt.start))) }).catch((e) => {
+      if (!live) return
+      if (isConnectionError(e)) { setOfflineSlots(true); setSlots(AVAILABILITY_SLOTS.filter((s) => !(date === appt.date && s.start === appt.start))); return }
+      setSlots([]); setError(e.message)
+    })
     return () => { live = false }
   }, [date, appt.date, appt.start])
 
   const save = async () => {
     setBusy(true); setError('')
-    try { const out = await apptApi.reschedule(appt.id, { date, start }); onDone(out) } catch (e) { setError(e.message || 'Could not reschedule.') } finally { setBusy(false) }
+    try { const out = await apptApi.reschedule(appt.id, { date, start }); onDone(out) } catch (e) {
+      if (isConnectionError(e)) {
+        try { await queueChange(appt, { action: 'reschedule', date, start }); onDone({ queued: true, appointment: { date, start } }) } catch { setError('Could not save this change on the device.') }
+      } else setError(e.message || 'Could not reschedule.')
+    } finally { setBusy(false) }
   }
   return (
     <Modal title="Reschedule" subtitle={`${appt.patientName} · now ${longDate(appt.date)}, ${fmt12(appt.start)}`} onClose={onClose} locked={busy} size="sm" labelId="ap-resched-title"
@@ -60,6 +76,7 @@ export function RescheduleModal({ appt, today, onClose, onDone }) {
           {slots.map((s) => <button key={s.start} type="button" role="radio" aria-checked={start === s.start} className={start === s.start ? 'on' : ''} onClick={() => setStart(s.start)}>{timeRange(s.start, s.end)}</button>)}
         </div>
       )}
+      {offlineSlots && <p className="ap-hint" role="status">You are offline. These are the clinic's usual hours. The move is saved on this device and checked against live availability when you are back online. If the time is taken by then, you will be told.</p>}
       <p className="ap-hint">The guardian is told about the new time by email and in the app.</p>
       {error && <p className="ap-inline-error" role="alert"><AlertTriangle size={14} aria-hidden="true" /> {error}</p>}
     </Modal>
@@ -73,7 +90,11 @@ export function CompleteModal({ appt, onClose, onDone }) {
   useIdleBusy('complete', busy)
   const save = async () => {
     setBusy(true); setError('')
-    try { onDone(await apptApi.complete(appt.id, remarks.trim() || undefined)) } catch (e) { setError(e.message || 'Could not mark the session as completed.') } finally { setBusy(false) }
+    try { onDone(await apptApi.complete(appt.id, remarks.trim() || undefined)) } catch (e) {
+      if (isConnectionError(e)) {
+        try { await queueChange(appt, { action: 'complete', remarks: remarks.trim() || undefined }); onDone({ queued: true }) } catch { setError('Could not save this change on the device.') }
+      } else setError(e.message || 'Could not mark the session as completed.')
+    } finally { setBusy(false) }
   }
   return (
     <Modal title="Mark session as completed" subtitle="The parent is notified. This can’t be undone." onClose={onClose} locked={busy} size="sm" labelId="ap-complete-title"
@@ -90,7 +111,11 @@ export function CompleteModal({ appt, onClose, onDone }) {
 export function ArchiveModal({ appt, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const save = async () => { setBusy(true); setError(''); try { await apptApi.archive(appt.id); onDone() } catch (e) { setError(e.message || 'Could not archive.') } finally { setBusy(false) } }
+  const save = async () => { setBusy(true); setError(''); try { await apptApi.archive(appt.id); onDone() } catch (e) {
+      if (isConnectionError(e)) {
+        try { await queueChange(appt, { action: 'archive' }); onDone({ queued: true }) } catch { setError('Could not save this change on the device.') }
+      } else setError(e.message || 'Could not archive.')
+    } finally { setBusy(false) } }
   return (
     <Modal title="Archive this appointment?" subtitle={`${appt.patientName} · ${longDate(appt.date)}`} onClose={onClose} locked={busy} size="sm" labelId="ap-archive-title"
       footer={(<><button type="button" className="ap-btn light" onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="ap-btn amber" onClick={save} disabled={busy}>{busy ? <Loader2 size={15} className="ap-spin" aria-hidden="true" /> : <Archive size={15} aria-hidden="true" />} Archive</button></>)}

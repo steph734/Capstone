@@ -99,8 +99,10 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'This ID is no longer active. Please contact the owner.', reason: 'inactive_badge' })
     }
 
-    const now = new Date()
-    const todayKey = todayStamp()
+    // _syncReplayAt is set ONLY by the offline-sync replay (syncRules.js), never from the request body,
+    // so a normal HTTP call cannot back-date a scan.
+    const now = req._syncReplayAt instanceof Date ? req._syncReplayAt : new Date()
+    const todayKey = dateKeyOf(now)
     // Every scan the employee made today, oldest first — not just the very
     // last scan ever — so a stray scan from a previous day never gets
     // mistaken for "already timed in today".

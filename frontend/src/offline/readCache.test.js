@@ -102,3 +102,39 @@ describe('read-only cache (patient / owner)', () => {
     expect(await db.readCache.count()).toBe(0)
   })
 })
+
+describe('notifications, patient home and therapist appointments', () => {
+  const offlineAfterOneGood = async (role, url, data) => {
+    await installReadCache(role, `${role}@test`)
+    serverFetch.mockImplementationOnce(() => json(data))
+    await window.fetch(url)
+    await waitForSave()
+    serverFetch.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')))
+    return window.fetch(url)
+  }
+
+  it.each(['Patient', 'Owner', 'Therapist'])('%s: the notification bell still shows its last list offline', async (role) => {
+    const res = await offlineAfterOneGood(role, '/api/notifications?email=a%40b.test', { unread: 2, items: [{ id: 1 }] })
+    expect(res.status).toBe(200)
+    expect((await res.json()).unread).toBe(2)
+  })
+
+  it("Patient: the home page (next appointment) is served from the saved copy", async () => {
+    const res = await offlineAfterOneGood('Patient', '/api/patient/home', { nextAppointment: { id: 'a1' } })
+    expect((await res.json()).nextAppointment.id).toBe('a1')
+  })
+
+  it('Therapist: the appointments list is served from the saved copy', async () => {
+    const res = await offlineAfterOneGood('Therapist', '/api/therapist/appointments?tab=active', { items: [{ id: 'x' }] })
+    expect((await res.json()).items[0].id).toBe('x')
+  })
+
+  it('never caches a therapist sync call, or marking notifications read (POST)', async () => {
+    await installReadCache('Therapist', 'tina@test')
+    serverFetch.mockImplementation(() => json({ ok: true }))
+    await window.fetch('/api/sync/pull')
+    await window.fetch('/api/notifications', { method: 'POST', body: '{}' })
+    await new Promise((r) => setTimeout(r, 60))
+    expect(await db.readCache.count()).toBe(0)
+  })
+})

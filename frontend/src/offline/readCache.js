@@ -17,9 +17,13 @@ import { seal, open } from './noteCrypto'
 
 // Endpoints each role may cache. A string ends the match at the path (query strings are ignored);
 // a RegExp is tested against the path.
+// Notifications (the bell) are read-only GETs for every role; marking them read is a POST and is never cached.
+const NOTIFICATIONS = ['/api/notifications']
 const ALLOWED = {
-  Patient: ['/api/notes/patient-list', /^\/api\/notes\/[a-f0-9]{24}$/i, '/api/patient/progress', '/api/pao', '/api/pao/badges', '/api/games', '/api/games/list', '/api/games/by-name', '/api/appointments/therapists', '/api/badges/list'],
-  Owner: ['/api/owner/dashboard', '/api/owner/patients', '/api/owner/appointments', '/api/owner/leave-requests', '/api/owner/gamified/overview', '/api/employees', '/api/branches', '/api/reports'],
+  // A therapist's own data is mostly kept by the sync engine; only these pages read through the cache.
+  Therapist: [...NOTIFICATIONS, '/api/therapist/appointments', '/api/therapist/appointments/summary', '/api/therapist/appointments/calendar', '/api/therapist/appointments/day', '/api/therapist/appointments/requests', '/api/attendance/me', '/api/attendance/leave-requests'],
+  Patient: [...NOTIFICATIONS, '/api/patient/home', '/api/notes/patient-list', /^\/api\/notes\/[a-f0-9]{24}$/i, '/api/patient/progress', '/api/pao', '/api/pao/badges', '/api/games', '/api/games/list', '/api/games/by-name', '/api/appointments/therapists', '/api/badges/list'],
+  Owner: [...NOTIFICATIONS, '/api/owner/dashboard', '/api/owner/patients', '/api/owner/appointments', '/api/owner/leave-requests', '/api/owner/gamified/overview', '/api/employees', '/api/branches', '/api/reports'],
 }
 
 const isAllowed = (role, path) => (ALLOWED[role] || []).some((rule) => (rule instanceof RegExp ? rule.test(path) : rule === path))

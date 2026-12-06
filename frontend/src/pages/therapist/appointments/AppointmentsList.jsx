@@ -73,13 +73,14 @@ function RowMoreMenu({ appt, onAction }) {
   )
 }
 
-function Row({ appt, onView, onAction }) {
+function Row({ appt, onView, onAction, waiting }) {
   return (
     <li className="ap-row">
       <span className="ap-row-time">{fmt12(appt.start)}</span>
       <Avatar id={appt.patientId || appt.id} name={appt.patientName} size={38} />
       <span className="ap-row-who"><strong>{appt.patientName}</strong><em>{appt.service} session · {appt.minutes} min</em></span>
       <StatusPill status={appt.status} />
+      {waiting && <span className="ap-pill grey" title="Saved on this device, not yet sent">Waiting to sync</span>}
       <span className="ap-row-btns">
         <button type="button" className="ap-btn light sm" onClick={() => onView(appt)}><Eye size={15} aria-hidden="true" /> View</button>
         <RowMoreMenu appt={appt} onAction={onAction} />
@@ -88,7 +89,7 @@ function Row({ appt, onView, onAction }) {
   )
 }
 
-export default function AppointmentsList({ today, state, list, from, to, onFrom, onTo, onTab, onStatus, onSearch, search, onMore, onNew, onView, onAction, onRetry }) {
+export default function AppointmentsList({ today, state, list, from, to, onFrom, onTo, onTab, onStatus, onSearch, search, onMore, onNew, onView, onAction, onRetry, waiting }) {
   const { tab, status } = state
   const groups = []
   for (const a of list?.items || []) { const g = groups[groups.length - 1]; if (g && g.date === a.date) g.rows.push(a); else groups.push({ date: a.date, past: a.past, rows: [a] }) }
@@ -127,7 +128,7 @@ export default function AppointmentsList({ today, state, list, from, to, onFrom,
               {i === firstPastAt && firstPastAt > 0 && <p className="ap-past-label">Past</p>}
               <div className="ap-group">
                 <div className="ap-date" aria-label={longDate(g.date)}><span>{weekday3(g.date)}</span><strong>{dayNum(g.date)}</strong><span>{month3(g.date)}</span></div>
-                <ul className="ap-rows">{g.rows.map((a) => <Row key={a.id} appt={a} onView={onView} onAction={onAction} />)}</ul>
+                <ul className="ap-rows">{g.rows.map((a) => <Row key={a.id} appt={a} onView={onView} onAction={onAction} waiting={waiting?.has(a.id)} />)}</ul>
               </div>
             </div>
           ))}

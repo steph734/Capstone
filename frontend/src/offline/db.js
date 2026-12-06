@@ -29,8 +29,18 @@ db.version(2).stores({
   readCache: 'key',
 })
 
+// Version 3 adds three more kinds of change made offline:
+//   leaveRequests:      a therapist's leave request
+//   appointmentChanges: a therapist's reschedule / complete / archive of an appointment (one row per action)
+//   attendanceScans:    a staff ID card the owner scanned while the clinic had no internet
+db.version(3).stores({
+  leaveRequests: '_id, syncStatus',
+  appointmentChanges: '_id, appointment_id, syncStatus',
+  attendanceScans: '_id, syncStatus',
+})
+
 // Tables that hold synced records (everything except outbox, meta and readCache).
-export const SYNCED_COLLECTIONS = ['patients', 'appointments', 'soapNotes', 'gameSessions', 'speechRecordings', 'leaveDecisions']
+export const SYNCED_COLLECTIONS = ['patients', 'appointments', 'soapNotes', 'gameSessions', 'speechRecordings', 'leaveDecisions', 'leaveRequests', 'appointmentChanges', 'attendanceScans']
 
 // Wipes every table. Called on logout so nothing clinical stays on a shared device.
 // Other modules (e.g. the encryption key cache) register here to forget what they hold in memory.

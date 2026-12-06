@@ -19,6 +19,9 @@ import { boundedOfflineDate } from './manilaDate.js'
 import { NOT_A_REAL_BOOKING } from './pricing.js'
 import completeGameSession from './routes/game-sessions-complete.js'
 import ownerLeaveRequests from './routes/owner-leave-requests.js'
+import therapistAppointmentsRoute from './routes/therapist-appointments.js'
+import attendanceLeaveRequests from './routes/attendance-leave-requests.js'
+import attendanceScan from './routes/attendance-scan.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -265,6 +268,84 @@ async function pushAppointment(ctx, doc, op) {
   return ok()
 }
 
+// ───────────────────────────── shared helpers for the handlers below ─────────────────────────────
+// Runs an existing route handler in-process and captures what it answers, so an offline change goes
+// through exactly the same checks, audit entries, e-mails and notices as an online one.
+async function runRoute(route, req) {
+  const out = { status: 200, body: null }
+  const fakeRes = { status(c) { out.status = c; return this }, json(b) { out.body = b; return this }, setHeader() {}, getHeader() {} }
+  await route(req, fakeRes)
+  return out
+}
+// 2xx = saved. 5xx / 401 = temporary (the device retries). Anything else is a permanent "no" with the server's reason.
+function fromRoute(out, fallback) {
+  if (out.status >= 200 && out.status < 300) return ok()
+  if (out.status >= 500 || out.status === 401 || out.status === 429) return { status: 'error', message: out.body?.error || fallback }
+  return rejected(out.body?.code || 'NOT_ACCEPTED', out.body?.error || fallback)
+}
+// Actions that are NOT naturally repeat-safe (reschedule, scan, leave request) are remembered by their
+// client-made id, so a retry after a lost answer is reported as done instead of being applied twice.
+const appliedCol = (db) => db.collection('sync_applied')
+const alreadyApplied = async (db, id) => Boolean(await appliedCol(db).findOne({ _id: id }, { projection: { _id: 1 } }))
+const markApplied = (db, id, kind) => appliedCol(db).updateOne({ _id: id }, { $setOnInsert: { kind, at: new Date() } }, { upsert: true })
+
+// ───────────────────────────── therapist: leave request ─────────────────────────────
+// Submitted offline, filed as 'pending' for the owner exactly like an online request (owner notice included).
+async function pushLeaveRequest(ctx, doc) {
+  const _id = oid(doc._id)
+  if (!_id) return rejected('BAD_DATA', 'This leave request is not valid.')
+  if (await alreadyApplied(ctx.db, _id)) return ok()
+  const out = await runRoute(attendanceLeaveRequests, {
+    method: 'POST', query: {}, headers: ctx.headers || {}, socket: ctx.socket,
+    body: { email: ctx.user.email, leaveType: doc.leaveType, startDate: doc.startDate, endDate: doc.endDate, reason: doc.reason || '' },
+  })
+  const result = fromRoute(out, 'The server could not file this leave request.')
+  if (result.status === 'ok') await markApplied(ctx.db, _id, 'leaveRequest')
+  return result
+}
+
+// ───────────────────────────── therapist: appointment changes ─────────────────────────────
+// One row per action. The existing Therapist Appointments route does the work, so the same rules apply:
+// a slot someone else took meanwhile answers SLOT_TAKEN, and the therapist sees it as a rejected change.
+const APPT_ACTIONS = ['reschedule', 'complete', 'archive']
+async function pushAppointmentChange(ctx, doc) {
+  const _id = oid(doc._id)
+  const apptId = oid(doc.appointment_id)
+  if (!_id || !apptId || !APPT_ACTIONS.includes(doc.action)) return rejected('BAD_DATA', 'This appointment change is not valid.')
+  if (await alreadyApplied(ctx.db, _id)) return ok()
+  const body = doc.action === 'reschedule' ? { date: doc.date, start: doc.start } : doc.action === 'complete' ? { remarks: doc.remarks || undefined } : {}
+  const out = await runRoute(therapistAppointmentsRoute, {
+    method: 'PATCH', params: { id: String(apptId), action: doc.action }, query: {}, body, headers: ctx.headers || {}, socket: ctx.socket,
+  })
+  // An action that was already done (e.g. completed online meanwhile) is not an error worth showing.
+  if (doc.action === 'archive' && out.status === 200) { await markApplied(ctx.db, _id, 'appointmentChange'); return ok() }
+  const result = fromRoute(out, 'The server could not apply this appointment change.')
+  if (result.status === 'ok') await markApplied(ctx.db, _id, 'appointmentChange')
+  return result
+}
+
+// ───────────────────────────── owner: attendance scans ─────────────────────────────
+// A badge scanned while the clinic had no internet. The existing scan route runs in-process in "replay"
+// mode (a flag only this code can set; the HTTP route ignores it) so the time-in/out rules, the duplicate
+// guard and the inactive-badge check all still apply, but the log carries the REAL scan time.
+// The time must be real: not in the future (clamped) and at most 48 hours old.
+const SCAN_MAX_AGE_MS = 48 * 3600 * 1000
+async function pushAttendanceScan(ctx, doc) {
+  const _id = oid(doc._id)
+  const at = Date.parse(doc.scanned_at)
+  const now = Date.now()
+  if (!_id || typeof doc.code !== 'string' || Number.isNaN(at)) return rejected('BAD_DATA', 'This badge scan is not valid.')
+  if (now - at > SCAN_MAX_AGE_MS) return rejected('TOO_OLD', 'This scan is more than 2 days old, so it was not logged automatically. Please add the attendance manually.')
+  if (await alreadyApplied(ctx.db, _id)) return ok()
+  const out = await runRoute(attendanceScan, {
+    method: 'POST', query: {}, headers: ctx.headers || {}, socket: ctx.socket,
+    body: { employee_id: doc.code }, _syncReplayAt: new Date(Math.min(at, now)),
+  })
+  const result = fromRoute(out, 'The server could not log this scan.')
+  if (result.status === 'ok') await markApplied(ctx.db, _id, 'attendanceScan')
+  return result
+}
+
 // One entry from the outbox -> the right handler above.
 const HANDLERS = {
   gameSessions: (ctx, e) => pushGameSession(ctx, e.doc),
@@ -272,12 +353,15 @@ const HANDLERS = {
   soapNotes: (ctx, e) => pushSoapNote(ctx, e.doc),
   appointments: (ctx, e) => pushAppointment(ctx, e.doc, e.op),
   leaveDecisions: (ctx, e) => pushLeaveDecision(ctx, e.doc),
+  leaveRequests: (ctx, e) => pushLeaveRequest(ctx, e.doc),
+  appointmentChanges: (ctx, e) => pushAppointmentChange(ctx, e.doc),
+  attendanceScans: (ctx, e) => pushAttendanceScan(ctx, e.doc),
 }
 // What each signed-in role may push. A device cannot widen this: the role comes from the server session.
 const ALLOWED = {
-  Therapist: ['gameSessions', 'speechRecordings', 'soapNotes', 'appointments'],
+  Therapist: ['gameSessions', 'speechRecordings', 'soapNotes', 'appointments', 'leaveRequests', 'appointmentChanges'],
   Patient: ['gameSessions'],
-  Owner: ['leaveDecisions'],
+  Owner: ['leaveDecisions', 'attendanceScans'],
 }
 export async function applyEntry(ctx, entry) {
   const handler = HANDLERS[entry?.collection]

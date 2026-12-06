@@ -230,7 +230,7 @@ function App() {
   useEffect(() => {
     if (syncRole) {
       startSync(syncRole)
-      if (syncRole !== 'Therapist') installReadCache(syncRole, currentUser?.email || null)
+      installReadCache(syncRole, currentUser?.email || null)
     } else {
       stopSync()
       uninstallReadCache()

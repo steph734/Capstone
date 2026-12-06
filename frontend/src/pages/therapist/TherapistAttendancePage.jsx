@@ -6,6 +6,8 @@ import AvailabilityModal from '../../components/AvailabilityModal'
 import { AvailabilitySuccessModal } from '../../components/AvailabilityDialogs'
 import { AVAILABILITY_SLOTS, clinicHour } from '../../utils/availabilitySlots'
 import LeaveRequestModal from '../../components/LeaveRequestModal'
+import { saveLocal, listDocs } from '../../offline/repo'
+import { isConnectionError } from '../../offline/connection'
 import '../admin/AdminPages.css'
 import './TherapistAttendancePage.css'
 
@@ -166,8 +168,14 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
     if (!user?.email) return
     let cancelled = false
     apiGet(`/api/attendance/leave-requests?email=${encodeURIComponent(user.email)}`)
-      .then((data) => { if (!cancelled) setLeaveRequests(data.requests || []) })
-      .catch(() => {})
+      .then((data) => data.requests || [])
+      .catch(() => [])
+      // Requests made offline that have not reached the server yet are shown too, marked "Waiting to send".
+      .then(async (sent) => {
+        const queued = (await listDocs('leaveRequests').catch(() => [])).filter((q) => q.syncStatus === 'pending')
+          .map((q) => ({ id: q._id, leaveType: q.leaveType, startDate: q.startDate, endDate: q.endDate, reason: q.reason, status: 'pending', offline: true }))
+        if (!cancelled) setLeaveRequests([...queued, ...sent])
+      })
     return () => { cancelled = true }
   }, [user?.email])
 
@@ -326,14 +334,22 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
   }
 
   const submitLeaveRequest = async ({ leaveType, startDate, endDate, reason }) => {
-    const created = await apiPost('/api/attendance/leave-requests', {
-      email: user.email,
-      leaveType,
-      startDate,
-      endDate,
-      reason,
-    })
-    setLeaveRequests((prev) => [created, ...prev])
+    try {
+      const created = await apiPost('/api/attendance/leave-requests', {
+        email: user.email,
+        leaveType,
+        startDate,
+        endDate,
+        reason,
+      })
+      setLeaveRequests((prev) => [created, ...prev])
+    } catch (err) {
+      if (!isConnectionError(err)) throw err // a real refusal is shown to the user right away
+      // No connection: keep the request on this device. It is sent automatically when we are back online.
+      const saved = await saveLocal('leaveRequests', { leaveType, startDate, endDate, reason }, 'create')
+      setLeaveRequests((prev) => [{ id: saved._id, leaveType, startDate, endDate, reason, status: 'pending', offline: true }, ...prev])
+      showToast({ message: 'Saved on this device', detail: 'Your leave request will be sent to the owner as soon as you are back online.' }, 8000)
+    }
   }
 
   const monthLabel = new Date(viewedMonth.year, viewedMonth.month, 1)
@@ -676,7 +692,7 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
                       <td data-label="Days">{leaveDays(r.startDate, r.endDate)}</td>
                       <td data-label="Reason">{r.reason || '—'}</td>
                       <td data-label="Status">
-                        <span className={`ta-status-pill ta-leave-${r.status}`}>{LEAVE_STATUS_LABEL[r.status] || r.status}</span>
+                        <span className={`ta-status-pill ta-leave-${r.status}`}>{r.offline ? 'Waiting to send' : (LEAVE_STATUS_LABEL[r.status] || r.status)}</span>
                       </td>
                       <td data-label="Owner's note">{r.reviewNote || '—'}</td>
                     </tr>

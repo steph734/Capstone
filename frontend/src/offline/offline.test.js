@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, clearAll, getMeta } from './db'
 import { saveLocal, getDoc } from './repo'
 import { newId } from './ids'
+import { isConnectionError } from './connection'
 import { syncNow, resolveKeepMine, resolveUseTheirs, getSyncState } from './syncService'
 
 // Minimal browser stand-ins used by the sync engine.
@@ -158,5 +159,67 @@ describe('sync engine', () => {
       : reply({ serverTime: 't3', docs: { soapNotes: [{ _id: a._id, patient_id: PATIENT, session_date: '2026-10-22', subjective: 'Server text.', version: 2 }] } }))))
     await syncNow({ force: true })
     expect((await getDoc('soapNotes', a._id)).subjective).toBe('Local unsent text.')
+  })
+})
+
+describe('offline leave requests, appointment changes and badge scans', () => {
+  const pushAnswer = (collection, docId, extra = {}) => vi.fn((url) => (url.includes('/push')
+    ? reply({ results: [{ collection, docId, status: 'ok', ...extra }] })
+    : reply({ serverTime: 't9', docs: {} })))
+
+  it('tells a missing connection apart from a server refusal', () => {
+    expect(isConnectionError(new TypeError('Failed to fetch'))).toBe(true)
+    expect(isConnectionError(Object.assign(new Error('Forbidden'), { status: 403 }))).toBe(false)
+    expect(isConnectionError(new Error('POST /api/x failed: 400'))).toBe(false) // a plain refusal from apiPost
+  })
+
+  it('a leave request is saved as pending, sent as-is, then marked synced', async () => {
+    const a = await saveLocal('leaveRequests', { leaveType: 'Sick Leave', startDate: '2026-12-10', endDate: '2026-12-11', reason: 'Flu' }, 'create')
+    expect(await db.outbox.count()).toBe(1)
+    const spy = pushAnswer('leaveRequests', a._id)
+    vi.stubGlobal('fetch', spy)
+    await syncNow({ force: true })
+    const sent = JSON.parse(spy.mock.calls.find(([u]) => u.includes('/push'))[1].body).entries[0]
+    expect(sent).toMatchObject({ collection: 'leaveRequests', op: 'create', docId: a._id, doc: { leaveType: 'Sick Leave', startDate: '2026-12-10' } })
+    expect(sent.doc.syncStatus).toBeUndefined() // device-only fields are never sent
+    expect((await getDoc('leaveRequests', a._id)).syncStatus).toBe('synced')
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('several appointment changes for one appointment are all kept, in the order they were made', async () => {
+    const appt = newId()
+    const first = await saveLocal('appointmentChanges', { appointment_id: appt, action: 'reschedule', date: '2026-12-20', start: '10:00' }, 'create')
+    const second = await saveLocal('appointmentChanges', { appointment_id: appt, action: 'complete' }, 'create')
+    expect(await db.outbox.count()).toBe(2)
+    expect((await db.outbox.orderBy('seq').toArray()).map((e) => e.docId)).toEqual([first._id, second._id])
+  })
+
+  it('a refused appointment change is marked rejected with the server message and leaves the outbox', async () => {
+    const c = await saveLocal('appointmentChanges', { appointment_id: newId(), action: 'reschedule', date: '2026-12-20', start: '10:00' }, 'create')
+    vi.stubGlobal('fetch', pushAnswer('appointmentChanges', c._id, { status: 'rejected', code: 'SLOT_TAKEN', message: 'You already have a session at that time.' }))
+    await syncNow({ force: true })
+    expect(await getDoc('appointmentChanges', c._id)).toMatchObject({ syncStatus: 'rejected', rejectedMessage: 'You already have a session at that time.' })
+    expect(await db.outbox.count()).toBe(0)
+    await vi.waitFor(() => expect(getSyncState().rejected).toBe(1)) // the counter refreshes in the background
+  })
+
+  it('a badge scan waits in the outbox while offline and keeps its scan time', async () => {
+    navigator.onLine = false
+    const when = new Date(Date.now() - 3600000).toISOString()
+    const s = await saveLocal('attendanceScans', { code: 'BRICKPATH-T-123456', scanned_at: when }, 'create')
+    vi.stubGlobal('fetch', vi.fn())
+    await syncNow({ force: true })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await db.outbox.count()).toBe(1)
+    expect((await getDoc('attendanceScans', s._id)).scanned_at).toBe(when)
+  })
+
+  it('logout wipes the new tables too', async () => {
+    await saveLocal('leaveRequests', { leaveType: 'Sick Leave', startDate: '2026-12-10', endDate: '2026-12-10' }, 'create')
+    await saveLocal('attendanceScans', { code: 'BRICKPATH-T-123456', scanned_at: new Date().toISOString() }, 'create')
+    await clearAll()
+    expect(await db.leaveRequests.count()).toBe(0)
+    expect(await db.attendanceScans.count()).toBe(0)
+    expect(await db.appointmentChanges.count()).toBe(0)
   })
 })

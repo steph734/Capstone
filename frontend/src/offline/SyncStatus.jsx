@@ -162,7 +162,7 @@ export default function SyncStatus({ floating = false }) {
   )
 }
 
-const LABELS = { soapNotes: 'Session note', appointments: 'Appointment', gameSessions: 'Game session', speechRecordings: 'Recording', leaveDecisions: 'Leave decision' }
+const LABELS = { soapNotes: 'Session note', appointments: 'Appointment', gameSessions: 'Game session', speechRecordings: 'Recording', leaveDecisions: 'Leave decision', leaveRequests: 'Leave request', appointmentChanges: 'Appointment change', attendanceScans: 'Badge scan' }
 const SOAP = [['subjective', 'Subjective'], ['objective', 'Objective'], ['assessment', 'Assessment'], ['plan', 'Plan']]
 
 // Everything the server refused or that changed on another device.

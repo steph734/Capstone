@@ -7,6 +7,11 @@ import { BarcodeScanner } from 'react-barcode-scanner'
 import 'react-barcode-scanner/polyfill'
 import { formatManilaTime } from '../utils/manilaTime'
 import './ScanIdModal.css'
+import { saveLocal, listDocs } from '../offline/repo'
+import { isConnectionError } from '../offline/connection'
+
+// Two scans of the same badge this close together are one accidental double scan (same rule as the server).
+const DUPLICATE_WINDOW_MS = 2 * 60 * 1000
 
 // /api/attendance/scan lives in this app's own Vercel serverless functions
 // (frontend/api/_lib/routes/attendance-scan.js), not the separate Express
@@ -81,7 +86,9 @@ function CameraOffIcon() {
 // after handing the result to onLogged — the "attendance logged" confirmation
 // is a separate popup (AttendanceConfirmModal) the parent shows once the
 // camera/scanner is fully torn down, not a phase rendered in here.
-function ScanIdModal({ onClose, onLogged }) {
+// findStaff(code) is optional: it looks the badge up in the staff list already on screen, so the
+// confirmation can show a name even with no connection.
+function ScanIdModal({ onClose, onLogged, findStaff }) {
   const busyRef = useRef(false)
   const mountedRef = useRef(true)
   const [phase, setPhase] = useState('starting')
@@ -142,8 +149,28 @@ function ScanIdModal({ onClose, onLogged }) {
         onLogged?.(data)
         onClose?.()
       })
-      .catch((apiErr) => {
+      .catch(async (apiErr) => {
         if (!mountedRef.current) return
+        // No connection: keep the scan on this device. The server logs it, with the real scan time, when we are back online.
+        if (isConnectionError(apiErr)) {
+          try {
+            const dup = (await listDocs('attendanceScans')).find((s) => s.code === code && s.syncStatus === 'pending' && Date.now() - Date.parse(s.scanned_at) < DUPLICATE_WINDOW_MS)
+            if (dup) {
+              setNotFoundCode('This badge was just scanned. Please wait a moment before scanning it again.')
+              setPhase('duplicate')
+            } else {
+              const scannedAt = new Date().toISOString()
+              await saveLocal('attendanceScans', { code, scanned_at: scannedAt }, 'create')
+              const staff = findStaff?.(code.replace(/^BRICKPATH-/, ''))
+              if (!mountedRef.current) return
+              onLogged?.({ queued: true, name: staff?.name || 'Staff member', initials: staff?.initials, specialty: staff?.specialty || staff?.position || '', branch: staff?.branch || '', type: 'Saved offline', loggedAt: scannedAt })
+              onClose?.()
+              return
+            }
+          } catch { setNotFoundCode('Could not save this scan on the device.'); setPhase('not-found') }
+          setTimeout(() => { if (!mountedRef.current) return; busyRef.current = false; setPhase('scanning') }, 2200)
+          return
+        }
         const nextPhase = apiErr.reason === 'duplicate' || apiErr.reason === 'completed'
           ? 'duplicate'
           : apiErr.reason === 'invalid_badge' || apiErr.reason === 'inactive_badge'

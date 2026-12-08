@@ -182,18 +182,26 @@ function CheckoutBody({
         if (stop || !alive.current) return
         const a = st.attempt
         if (a) rememberSlot(a)
-        if (!a || a.method === 'card') { setPhase('select_method'); return } // card payments are no longer offered
+        const held = st.paymentState === 'awaiting_payment' && st.holdExpiresAt && new Date(st.holdExpiresAt).getTime() > Date.now()
+        // Back to "Scan and pay": keep the hold that is still running (and show its timer), or take a new one.
+        const toStepOne = async () => {
+          if (!held) { await restartHold(); return }
+          setSlotInfo((old) => ({ ...(old || {}), holdExpiresAt: st.holdExpiresAt }))
+          setPhase('select_method')
+        }
+        if (!a || a.method === 'card') { await toStepOne(); return } // card payments are no longer offered
         methodRef.current = a.method || methodRef.current
         setTab(a.method === 'paymaya' ? 'maya' : 'gcash')
-        qrAttempt.current = { id: a.attemptId, method: a.method }
-        if (a.paymentStatus === 'awaiting_payment' && !TERMINAL.includes(a.status)) { setPhase(a.sentConfirmedAt ? 'proof' : 'select_method'); return }
-        if (a.status === 'awaiting') { setPhase('select_method'); return }
-        if (TERMINAL.includes(a.status)) { finish({ ...a, receivedByTherapist: true }); return }
-        setPhase('select_method')
+        // Proof already sent, rejected, or paid: show where it stands.
+        if (['pending_verification', 'rejected', 'succeeded'].includes(a.status)) { qrAttempt.current = { id: a.attemptId, method: a.method }; finish({ ...a, receivedByTherapist: true }); return }
+        if (held && !TERMINAL.includes(a.status)) {
+          qrAttempt.current = { id: a.attemptId, method: a.method }
+          if (a.sentConfirmedAt) { setPhase('proof'); return }
+        }
+        await toStepOne()
       } catch {
         if (stop) return
-        clearSaved(); setBooking(null); setPhase('select_method')
-        setSelectError('We could not find your earlier checkout, so please start again.')
+        await restartHold()
       }
     })()
     return () => { stop = true }
@@ -211,15 +219,25 @@ function CheckoutBody({
     save({ bookingId: b.id, token, holdKey: holdKey.current, sessionLabel, therapistLabel, patientName, merchantName: summary?.forLabel, total })
     return b
   }
+  const holdOrFail = async () => {
+    try { await holdSlot() } catch (err) {
+      if (!alive.current) return
+      if (err.code === 'SLOT_NO_LONGER_AVAILABLE' || err.code === 'SLOT_TAKEN') { setFailure({ code: 'slot_taken', message: err.message }); setAttemptAt(new Date()); setPhase('failed') } else setSelectError(err.message || PAYMENT_MESSAGES.unknown)
+    }
+  }
+  // The saved checkout's hold has lapsed (or cannot be found): start over with a NEW booking key. After a page refresh
+  // the booking form is empty, so there is nothing to hold with: ask them to choose the time again.
+  const restartHold = async () => {
+    clearSaved(); setBooking(null); setSlotInfo(null); qrAttempt.current = null
+    holdKey.current = newKey()
+    if (!bookingBody?.patient?.firstName) { setPhase('expired'); return }
+    setPhase('select_method')
+    await holdOrFail()
+  }
   useEffect(() => {
     if (resumeSaved?.bookingId || holdStarted.current) return
     holdStarted.current = true
-    ;(async () => {
-      try { await holdSlot() } catch (err) {
-        if (!alive.current) return
-        if (err.code === 'SLOT_NO_LONGER_AVAILABLE' || err.code === 'SLOT_TAKEN') { setFailure({ code: 'slot_taken', message: err.message }); setAttemptAt(new Date()); setPhase('failed') } else setSelectError(err.message || PAYMENT_MESSAGES.unknown)
-      }
-    })()
+    holdOrFail()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -537,7 +555,6 @@ export default function CheckoutModal({
   const [phase, setPhase] = useState('select_method')
   const [info, setInfo] = useState({ hasQrHold: false, holdUntil: null })
   const [leaveAsk, setLeaveAsk] = useState(false)
-  const [instance, setInstance] = useState(0)
   const dialogRef = useRef(null)
   const headingRef = useRef(null)
   // Resume a saved checkout when the page asked for it, OR when it is for this very slot (a patient who left the checkout and pressed
@@ -549,7 +566,6 @@ export default function CheckoutModal({
     return resume || (saved.sessionLabel === sessionLabel && saved.therapistLabel === therapistLabel) ? saved : null
   }, [open, resume]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (open) setInstance((n) => n + 1) }, [open]) // a fresh state machine every time it opens
   const onPhase = useCallback((p, i) => { setPhase(p); setInfo((old) => (old.hasQrHold === i.hasQrHold && old.holdUntil === i.holdUntil ? old : i)) }, [])
 
   // One place decides what "close" means in each state:
@@ -637,7 +653,9 @@ export default function CheckoutModal({
           detail={[panel.dateLabel, panel.timeLabel, String(panel.modeLabel || '').replace(/ session$/i, '').toLowerCase()].filter(Boolean).join(', ')}
         />
         <div className={`ck-right ${blocking ? 'pointer-events-none' : ''}`}>
-          <CheckoutBody key={instance} {...bodyProps} />
+          {/* Mounted only while the modal is open, so every opening starts fresh. Do NOT give it a changing key: it holds
+              the time slot when it mounts, and a remount sends a second hold that is refused as "no longer available". */}
+          <CheckoutBody {...bodyProps} />
         </div>
       </div>
       {leaveAsk && <LeaveDialog until={info.holdUntil} onStay={() => setLeaveAsk(false)} onLeave={() => { setLeaveAsk(false); onClose?.() }} />}

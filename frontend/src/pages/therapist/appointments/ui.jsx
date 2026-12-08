@@ -10,6 +10,7 @@ export function Avatar({ id, name, size = 40 }) {
 }
 
 export function StatusPill({ status }) {
+  if (status === 'Reschedule Requested') return <span className="ap-pill resched">Reschedule requested</span>
   return <span className={`ap-pill ${STATUS_TONE[status] || 'grey'}`}>{status}</span>
 }
 

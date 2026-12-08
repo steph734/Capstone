@@ -13,6 +13,10 @@ export const apptApi = {
   archive: (id) => authFetch(`${BASE}/${id}/archive`, { method: 'PATCH', body: {} }),
   restore: (id) => authFetch(`${BASE}/${id}/restore`, { method: 'PATCH', body: {} }),
   reschedule: (id, body) => authFetch(`${BASE}/${id}/reschedule`, { method: 'PATCH', body }),
+  requestReschedule: (id, body) => authFetch(`/api/reschedule/appointments/${id}`, { method: 'POST', body }),
+  resendReschedule: (id) => authFetch(`/api/reschedule/appointments/${id}/resend`, { method: 'POST', body: {} }),
+  cancelReschedule: (id) => authFetch(`/api/reschedule/appointments/${id}/cancel`, { method: 'POST', body: {} }),
+  cancelExpired: (id) => authFetch(`/api/reschedule/appointments/${id}/cancel-appointment`, { method: 'POST', body: {} }),
   complete: (id, remarks) => authFetch(`${BASE}/${id}/complete`, { method: 'PATCH', body: { remarks } }),
   // The review itself (payment check, accept, decline) is the existing, tested flow.
   verifyPayment: (id) => authFetch(`/api/appointments/${id}/payment/verify`, { method: 'POST', body: { checks: { amountSeen: true, referenceMatches: true } } }),

@@ -208,3 +208,6 @@
 .ap-answer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 8px; }
 .ap-answer span { margin-left: auto; font-size: 12.5px; }
 .ap-btn.soft-orange { background: #fff0dc; color: #9a4a06; border-color: #f5d6ab; }
+
+.ap-pill.resched { background: #FFF1DD; color: #9A4A06; white-space: nowrap; }
+.ap-row-who .ap-waiting { font-size: 12.5px; font-weight: 700; color: #9A4A06; }

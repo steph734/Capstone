@@ -16,10 +16,11 @@ import SelectedDayPanel from './appointments/SelectedDayPanel'
 import RequestsToReview from './appointments/RequestsToReview'
 import RequestsModal from './appointments/RequestsModal'
 import AppointmentsList from './appointments/AppointmentsList'
-import { ViewModal, RescheduleModal, CompleteModal, ArchiveModal, RecommendPrompt } from './appointments/Dialogs'
+import { ViewModal, CompleteModal, ArchiveModal, RecommendPrompt } from './appointments/Dialogs'
 import { monthKey, shiftMonth, shortDay } from './appointments/format'
 import { db } from '../../offline/db'
 import { watch } from '../../offline/repo'
+import RescheduleRequestModals, { RescheduleAskModal } from './appointments/RescheduleRequestModals'
 import './appointments/appointments.css'
 
 const PAGE_SIZE = 7
@@ -101,6 +102,10 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
       try { await apptApi.restore(appt.id); showToast('Appointment restored.'); refreshAll() } catch (e) { showToast(e.message || 'Could not restore.') }
       return
     }
+    if (key === 'resendReschedule') {
+      try { await apptApi.resendReschedule(appt.id); showToast('Email sent again.') } catch (e) { showToast(e.message || 'Could not send the email.') }
+      return
+    }
     setDlg({ type: key, appt })
   }
 
@@ -129,7 +134,8 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
       </div>
 
       {dlg?.type === 'view' && <ViewModal appt={dlg.appt} onClose={() => setDlg(null)} onAction={(k, a) => { setDlg(null); onAction(k, a) }} />}
-      {dlg?.type === 'reschedule' && <RescheduleModal appt={dlg.appt} today={today} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out.queued) { showToast('Saved on this device. The new time is applied when you are back online.'); return } showToast(`Moved to ${shortDay(out.appointment.date)}. ${out.guardianEmail === 'failed' ? "The email couldn't be sent." : 'The guardian was told.'}`); refreshAll() }} />}
+      {dlg?.type === 'reschedule' && <RescheduleRequestModals appt={dlg.appt} onClose={() => setDlg(null)} onSent={() => { setDlg(null); refreshAll() }} />}
+      {(dlg?.type === 'cancelReschedule' || dlg?.type === 'cancelExpired') && <RescheduleAskModal appt={dlg.appt} kind={dlg.type} onClose={() => setDlg(null)} onDone={(msg) => { setDlg(null); showToast(msg); refreshAll() }} />}
       {dlg?.type === 'complete' && <CompleteModal appt={dlg.appt} onClose={() => setDlg(null)} onDone={(out) => { const a = dlg.appt; setDlg(null); if (out.queued) { showToast('Saved on this device. It is marked completed when you are back online.'); return } showToast('Session marked as completed.'); refreshAll(); if (out.canRecommend) setDlg({ type: 'prompt', appt: a }) }} />}
       {dlg?.type === 'archive' && <ArchiveModal appt={dlg.appt} onClose={() => setDlg(null)} onDone={(out) => { setDlg(null); if (out?.queued) { showToast('Saved on this device. It is archived when you are back online.'); return } showToast('Appointment archived.'); refreshAll() }} />}
       {dlg?.type === 'prompt' && <RecommendPrompt appt={dlg.appt} onClose={() => setDlg(null)} onYes={() => { setRec(dlg.appt); setDlg(null) }} />}

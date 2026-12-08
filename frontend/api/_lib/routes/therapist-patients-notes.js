@@ -6,6 +6,7 @@ import { getMongo } from '../mongo.js'
 import { requireSession } from '../session.js'
 import { employeeFor } from '../noteAccess.js'
 import { realBookingsOnly, dateKeyOf } from '../bookingCore.js'
+import { notifyOwners } from '../paymentNotifications.js'
 import { queryPatients, bookingsOf, noteStatusOf, splitName, duplicateGroups } from '../therapistPatientsQuery.js'
 
 const strip = ({ upcomingDays, pastDays, anyDays, ...rest }) => rest
@@ -50,7 +51,7 @@ async function flagDuplicates(db, employee, rows) {
   for (const g of groups) {
     const key = `${employee._id}|${g.key}`
     const r = await db.collection('duplicate_patient_flags').updateOne({ key }, { $setOnInsert: { key, employee_id: employee._id, name: g.name, patient_ids: g.ids, created_at: new Date(), status: 'open' } }, { upsert: true })
-    if (r.upsertedCount) await db.collection('notifications').insertOne({ role: 'Owner', type: 'duplicate_patient', title: 'Possible duplicate patient', body: `${g.name} appears more than once in a therapist's list. Please review.`, created_at: new Date(), read: false }).catch(() => {})
+    if (r.upsertedCount) await notifyOwners(db, { employee_id: employee._id }, { title: 'Possible duplicate patient', body: `${g.name} appears more than once in a therapist's list. Please review.` })
   }
 }
 

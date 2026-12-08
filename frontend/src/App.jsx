@@ -87,6 +87,7 @@ import TicketDetailPage from './pages/admin/tickets/TicketDetailPage'
 import SupportFaqsPage from './pages/admin/SupportFaqsPage'
 import SupportHelpPage from './pages/SupportHelpPage'
 import PaoBot from './components/PaoBot/PaoBot'
+import PatientReschedule from './components/reschedule/PatientReschedule'
 import { clearPaoSession } from './components/PaoBot/api'
 import OwnerActivityLibraryPage from './pages/owner/OwnerActivityLibraryPage'
 import OwnerRequestGamePage from './pages/owner/OwnerRequestGamePage'
@@ -1738,6 +1739,7 @@ function App() {
       )}
       </DowntimeProvider>
       {isAuthenticated && !inSetup && ['Owner', 'Therapist', 'Patient'].includes(currentUser?.role) && <PaoBot user={currentUser} />}
+      {isAuthenticated && !inSetup && currentUser?.role === 'Patient' && <PatientReschedule />}
       {/* Therapists have the sync pill in their page header; patients and owners get a floating one. */}
       {isAuthenticated && ['Owner', 'Patient'].includes(currentUser?.role) && <SyncStatus floating />}
     </Router>

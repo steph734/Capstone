@@ -115,7 +115,7 @@ export async function requests(db, employee, limit) {
 }
 
 // ── 5. the "All appointments" list: upcoming first (soonest first), then the past (newest first) ──
-const STATUSES = ['Confirmed', 'Completed', 'Cancelled', 'Pending']
+const STATUSES = ['Confirmed', 'Completed', 'Cancelled', 'Pending', 'Reschedule Requested']
 export async function list(db, employee, q = {}, now = new Date()) {
   const archivedTab = q.tab === 'archived'
   const filter = { ...mine(employee), is_archived: archivedTab ? true : { $ne: true } }
@@ -131,20 +131,32 @@ export async function list(db, employee, q = {}, now = new Date()) {
     patient_id: 1, patient_name: 1, guardian_name: 1, contact_email: 1, session_date: 1, start_time: 1, end_time: 1, session_type: 1, session_mode: 1, status: 1, is_archived: 1, completed_at: 1, condition: 1,
   } }).toArray()
   const today = manilaKey(now)
+  // The latest reschedule request of every appointment that is waiting for a new time.
+  const waitingIds = docs.filter((a) => a.status === 'Reschedule Requested').map((a) => a._id)
+  const requestRows = waitingIds.length ? await db.collection('reschedule_requests').find({ appointment_id: { $in: waitingIds } }).sort({ requested_at: 1 }).toArray() : []
+  const requestBy = new Map(requestRows.map((r) => [String(r.appointment_id), r]))
   const rows = docs.map((a) => {
     const date = dateKeyOf(a.session_date)
     const startsAt = sessionStart(a)
     const started = startsAt <= now
+    const waiting = a.status === 'Reschedule Requested'
+    const request = waiting ? requestBy.get(String(a._id)) : null
+    const expired = Boolean(request && (request.status === 'expired' || (request.status === 'open' && new Date(request.expires_at) <= now)))
     return {
       id: String(a._id), patientId: a.patient_id ? String(a.patient_id) : null, patientName: a.patient_name || 'Patient', guardianName: a.guardian_name || '', guardianEmail: a.contact_email || '',
       condition: a.condition || '', date, start: a.start_time, end: a.end_time, minutes: minutesOf(a), service: serviceOf(a), status: a.status, isArchived: Boolean(a.is_archived),
-      past: date < today, startsAt: startsAt.toISOString(),
+      past: waiting ? false : date < today, startsAt: startsAt.toISOString(),
+      rescheduleState: waiting ? (expired ? 'expired' : 'open') : null,
       // what the "More" menu may offer (the server checks again on every action)
       can: {
         reschedule: !a.is_archived && a.status === 'Confirmed' && !started,
         complete: !a.is_archived && a.status === 'Confirmed' && started,
         message: Boolean(a.patient_id),
-        archive: !a.is_archived && a.status !== 'Pending' && (a.status !== 'Confirmed' || started),
+        archive: !a.is_archived && !waiting && a.status !== 'Pending' && (a.status !== 'Confirmed' || started),
+        resendReschedule: waiting && !expired,
+        cancelReschedule: waiting,
+        newReschedule: waiting && expired,
+        cancelExpired: waiting && expired,
         restore: Boolean(a.is_archived),
       },
     }
@@ -173,6 +185,7 @@ export async function archive(db, employee, user, id, now = new Date()) {
   const appt = await owned(db, employee, id)
   if (appt.is_archived) return { ok: true, already: true }
   if (appt.status === 'Pending') throw new ApptError(409, 'NEEDS_RESPONSE', 'Accept or decline this request first.')
+  if (appt.status === 'Reschedule Requested') throw new ApptError(409, 'RESCHEDULE_OPEN', 'A reschedule request is open. Cancel it first.')
   if (appt.status === 'Confirmed' && sessionStart(appt) > now) throw new ApptError(409, 'UPCOMING_SESSION', 'This session has not happened yet. Complete or reschedule it first.')
   await db.collection('appointments').updateOne({ _id: appt._id }, { $set: { is_archived: true, archived_at: now, archived_by: user.email, updated_at: now } })
   return { ok: true }

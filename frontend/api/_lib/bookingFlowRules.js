@@ -16,6 +16,7 @@ export function stageOf(a) {
   if (a.status === 'Confirmed') return 'confirmed'
   if (a.status === 'Completed') return 'completed'
   if (a.status === 'No Show') return 'no_show'
+  if (a.status === 'Reschedule Requested') return 'reschedule_requested'
   if (a.status === 'Cancelled') return a.therapistResponse?.action === 'declined' || a.decision === 'declined' ? 'declined' : 'cancelled'
   if (a.payment_state === 'pending_verification') return 'awaiting_payment_check'
   if (a.payment?.status === 'rejected' || a.review_state === 'needs_proof') return 'payment_rejected'
@@ -26,6 +27,7 @@ export function stageOf(a) {
 
 // What Owner / Super Admin lists show.
 export const STAGE_LABELS = {
+  reschedule_requested: 'Reschedule requested',
   awaiting_payment: 'Awaiting payment',
   awaiting_payment_check: 'Payments to verify',
   payment_rejected: 'Payment needs fixing',
@@ -38,6 +40,7 @@ export const STAGE_LABELS = {
 }
 // What the guardian reads.
 export const GUARDIAN_LABELS = {
+  reschedule_requested: 'Needs a new time',
   awaiting_payment: 'Waiting for your payment',
   awaiting_payment_check: 'Payment under review',
   payment_rejected: 'Payment needs fixing',

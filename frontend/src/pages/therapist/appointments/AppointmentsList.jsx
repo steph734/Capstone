@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, Plus, Filter, Eye, MoreVertical, CalendarClock, CheckCircle2, MessageSquare, Archive, ArchiveRestore, CalendarX2 } from 'lucide-react'
+import { Search, Plus, Filter, Eye, MoreVertical, CalendarClock, CheckCircle2, MessageSquare, Archive, ArchiveRestore, CalendarX2, RefreshCw, Send, Undo2 } from 'lucide-react'
 import { Avatar, StatusPill, Skeleton } from './ui'
 import { DateInput } from '../patients/ui'
 import { fmt12, longDate, weekday3, dayNum, month3 } from './format'
 
-const CHIPS = ['All', 'Confirmed', 'Completed', 'Cancelled']
+const CHIPS = ['All', 'Confirmed', 'Reschedule Requested', 'Completed', 'Cancelled']
+const chipLabel = (c) => (c === 'Reschedule Requested' ? 'Reschedule requested' : c)
 
 /* ───────── the single "More" menu on a row ───────── */
 let openMenuClose = null // only one menu open at a time
@@ -18,9 +19,13 @@ function RowMoreMenu({ appt, onAction }) {
   const close = (refocus = false) => { setOpen(false); if (refocus) btn.current?.focus() }
 
   const items = [
-    appt.can.reschedule && { key: 'reschedule', label: 'Reschedule', Icon: CalendarClock },
     appt.can.complete && { key: 'complete', label: 'Mark as completed', Icon: CheckCircle2 },
+    appt.can.resendReschedule && { key: 'resendReschedule', label: 'Resend email', Icon: Send },
+    appt.can.newReschedule && { key: 'reschedule', label: 'Send a new request', Icon: CalendarClock, tone: 'amber' },
+    appt.can.cancelReschedule && { key: 'cancelReschedule', label: 'Cancel request', Icon: Undo2 },
     appt.can.message && { key: 'message', label: 'Message guardian', Icon: MessageSquare },
+    appt.can.reschedule && { key: 'reschedule', label: 'Reschedule appointment', Icon: RefreshCw, tone: 'amber' },
+    appt.can.cancelExpired && { key: 'cancelExpired', label: 'Cancel appointment', Icon: CalendarX2, tone: 'amber', divider: true },
     appt.can.archive && { key: 'archive', label: 'Archive appointment', Icon: Archive, tone: 'amber', divider: true },
     appt.can.restore && { key: 'restore', label: 'Restore appointment', Icon: ArchiveRestore, divider: true },
   ].filter(Boolean)
@@ -78,7 +83,7 @@ function Row({ appt, onView, onAction, waiting }) {
     <li className="ap-row">
       <span className="ap-row-time">{fmt12(appt.start)}</span>
       <Avatar id={appt.patientId || appt.id} name={appt.patientName} size={38} />
-      <span className="ap-row-who"><strong>{appt.patientName}</strong><em>{appt.service} session · {appt.minutes} min</em></span>
+      <span className="ap-row-who"><strong>{appt.patientName}</strong><em>{appt.service} session · {appt.minutes} min</em>{appt.rescheduleState && <small className="ap-waiting">{appt.rescheduleState === 'expired' ? 'No new time was picked. Send a new request or cancel.' : 'Waiting for the guardian to pick a new time'}</small>}</span>
       <StatusPill status={appt.status} />
       {waiting && <span className="ap-pill grey" title="Saved on this device, not yet sent">Waiting to sync</span>}
       <span className="ap-row-btns">
@@ -107,7 +112,7 @@ export default function AppointmentsList({ today, state, list, from, to, onFrom,
         <button type="button" className="ap-btn primary ap-new" onClick={onNew}><Plus size={16} aria-hidden="true" /> New appointment</button>
       </div>
       <div className="ap-chips" role="group" aria-label="Status"><span className="ap-chips-label"><Filter size={13} aria-hidden="true" /> STATUS</span>
-        {CHIPS.map((c) => <button key={c} type="button" aria-pressed={status === c} className={status === c ? 'on' : ''} onClick={() => onStatus(c)}>{c}</button>)}
+        {CHIPS.map((c) => <button key={c} type="button" aria-pressed={status === c} className={status === c ? 'on' : ''} onClick={() => onStatus(c)}>{chipLabel(c)}</button>)}
         <div className="ap-datef" role="group" aria-label="Filter by date">
           <label>From <DateInput className="ap-input" value={from} max={to || undefined} onChange={(e) => onFrom(e.target.value)} /></label>
           <label>To <DateInput className="ap-input" value={to} min={from || undefined} onChange={(e) => onTo(e.target.value)} /></label>

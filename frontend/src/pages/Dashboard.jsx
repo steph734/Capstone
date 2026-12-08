@@ -38,8 +38,10 @@ const STATES = {
   awaiting_therapist: { chip: 'Waiting for therapist', tone: 'warn', icon: Clock },
   payment_rejected: { chip: 'Payment not accepted', tone: 'warn', icon: Info },
   confirmed: { chip: 'Confirmed', tone: 'ok', icon: Check },
+  reschedule_requested: { chip: 'Needs a new time', tone: 'warn', icon: Clock },
 }
 function message(a) {
+  if (a.stage === 'reschedule_requested') return { tone: 'warn', icon: Clock, text: `${surname(a.therapist)} needs to move this session. Please choose a new time. Your payment carries over.` }
   if (a.stage === 'awaiting_payment') return { tone: 'warn', icon: Clock, text: `Send your GCash or Maya payment to keep your slot.${a.holdUntil ? ` It is held until ${stamp(a.holdUntil)}.` : ''}` }
   if (a.stage === 'awaiting_payment_check') return { tone: 'warn', icon: Clock, text: `The clinic is checking your receipt.${a.holdUntil ? ` Your slot is held until ${stamp(a.holdUntil)}.` : ''}` }
   if (a.stage === 'awaiting_therapist') return { tone: 'warn', icon: Check, text: `${a.verified ? 'Payment verified. ' : ''}${surname(a.therapist)} will confirm your session soon.` }
@@ -50,7 +52,7 @@ function message(a) {
 // Where the booking is on its way: Booked, Payment check, Therapist confirms, Session day.
 // Done parts are dark green, the part it is at now is soft orange, the next parts are grey.
 const TIMELINE = ['Booked', 'Payment check', 'Therapist confirms', 'Session day']
-const AT = { awaiting_payment: 1, awaiting_payment_check: 1, payment_rejected: 1, awaiting_therapist: 2, confirmed: 3 }
+const AT = { awaiting_payment: 1, awaiting_payment_check: 1, payment_rejected: 1, awaiting_therapist: 2, confirmed: 3, reschedule_requested: 2 }
 function Timeline({ stage }) {
   const now = AT[stage] ?? 1
   return (
@@ -101,8 +103,9 @@ export function AppointmentCard({ a, onDetails, onUpload, onHowBooking }) {
       <Timeline stage={a.stage} />
       <div className="ph-actions">
         {a.stage === 'payment_rejected' && <button type="button" className="pf-btn primary" onClick={onUpload}><UploadIcon size={16} aria-hidden="true" /> Try again</button>}
+        {a.stage === 'reschedule_requested' && <button type="button" className="pf-btn primary" onClick={() => window.dispatchEvent(new Event('reschedule:open'))}>Choose a new time</button>}
         <button type="button" className="pf-btn" onClick={onDetails}>View details</button>
-        {a.stage !== 'payment_rejected' && <button type="button" className="pf-btn" onClick={toTherapist} title="Message your therapist to move this session">Reschedule</button>}
+        {a.stage !== 'payment_rejected' && a.stage !== 'reschedule_requested' && <button type="button" className="pf-btn" onClick={toTherapist} title="Message your therapist to move this session">Reschedule</button>}
       </div>
       {a.more > 0 && <Link className="ph-more" to="/appointments">+{a.more} more</Link>}
     </section>

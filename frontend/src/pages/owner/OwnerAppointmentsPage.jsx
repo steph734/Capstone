@@ -9,12 +9,12 @@ import { PaymentQueuePanel, VerifyPaymentModal } from './PaymentCheck'
 import { flowApi } from '../../utils/bookingFlowApi'
 import { STAGE_LABELS } from '../../../api/_lib/bookingFlowRules'
 
-const STATUSES = ['Confirmed', 'Pending', 'Completed', 'Cancelled', 'No Show']
+const STATUSES = ['Confirmed', 'Pending', 'Reschedule Requested', 'Completed', 'Cancelled', 'No Show']
 const PAGE_SIZE = 7
 const WAITING = 'Waiting for therapist' // set by its stat card; it has no tab of its own
 const TO_VERIFY = 'Payments to verify' // opened from the dashboard with ?filter=payments
 // The pill shows where the booking is in the approval flow (always as text, never colour alone).
-const STAGE_PILL = { awaiting_payment_check: 'oa-pill-orange', payment_rejected: 'oa-pill-orange', awaiting_therapist: 'oa-pill-yellow', confirmed: 'oa-pill-green', completed: 'oa-pill-blue', declined: 'oa-pill-gray', cancelled: 'oa-pill-gray', no_show: 'oa-pill-orange' }
+const STAGE_PILL = { awaiting_payment_check: 'oa-pill-orange', payment_rejected: 'oa-pill-orange', awaiting_therapist: 'oa-pill-yellow', confirmed: 'oa-pill-green', completed: 'oa-pill-blue', declined: 'oa-pill-gray', cancelled: 'oa-pill-gray', no_show: 'oa-pill-orange', reschedule_requested: 'oa-pill-orange' }
 const stageLabel = (a) => STAGE_LABELS[a.stage] || a.status
 const stagePill = (a) => STAGE_PILL[a.stage] || STATUS_PILL[a.status] || 'oa-pill-gray'
 

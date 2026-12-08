@@ -6,7 +6,7 @@
 // stage its payment is in (waiting for payment, under review, not accepted, waiting for the therapist, confirmed).
 import { stageOf } from './bookingFlowRules.js'
 
-export const LIVE_STAGES = ['awaiting_payment', 'awaiting_payment_check', 'payment_rejected', 'awaiting_therapist', 'confirmed']
+export const LIVE_STAGES = ['awaiting_payment', 'awaiting_payment_check', 'payment_rejected', 'awaiting_therapist', 'confirmed', 'reschedule_requested']
 // While a slot is only held (not yet confirmed by a person), the hold running out expires the booking.
 const HELD = ['awaiting_payment', 'awaiting_payment_check', 'payment_rejected']
 
@@ -18,7 +18,8 @@ export function isLiveBooking(a, now = new Date()) {
   const stage = stageOf(a)
   if (!LIVE_STAGES.includes(stage)) return false
   if (HELD.includes(stage) && a.hold_expires_at && new Date(a.hold_expires_at) <= now) return false // the hold ran out: expired
-  if (a.session_date && sessionStart(a) <= now) return false // the time has passed without a session
+  // A booking waiting for a new time stays visible even after the old time has passed.
+  if (stage !== 'reschedule_requested' && a.session_date && sessionStart(a) <= now) return false // the time has passed without a session
   return true
 }
 

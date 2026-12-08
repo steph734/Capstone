@@ -83,7 +83,7 @@ function Row({ appt, onView, onAction, waiting }) {
     <li className="ap-row">
       <span className="ap-row-time">{fmt12(appt.start)}</span>
       <Avatar id={appt.patientId || appt.id} name={appt.patientName} size={38} />
-      <span className="ap-row-who"><strong>{appt.patientName}</strong><em>{appt.service} session · {appt.minutes} min</em>{appt.rescheduleState && <small className="ap-waiting">{appt.rescheduleState === 'expired' ? 'No new time was picked. Send a new request or cancel.' : 'Waiting for the guardian to pick a new time'}</small>}</span>
+      <span className="ap-row-who"><strong>{appt.patientName}</strong><em>{appt.service} session · {appt.minutes} min</em>{appt.reassignedFrom && <small className="ap-reassigned">New · reassigned from {appt.reassignedFrom}</small>}{appt.rescheduleState && <small className="ap-waiting">{appt.rescheduleState === 'expired' ? 'No new time was picked. Send a new request or cancel.' : 'Waiting for the guardian to pick a new time'}</small>}</span>
       <StatusPill status={appt.status} />
       {waiting && <span className="ap-pill grey" title="Saved on this device, not yet sent">Waiting to sync</span>}
       <span className="ap-row-btns">

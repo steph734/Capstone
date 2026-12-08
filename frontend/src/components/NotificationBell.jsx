@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
+import { ArrowLeft, Bell, CalendarDays, Clock, Info } from 'lucide-react'
+import { authFetch } from '../utils/session'
+import './NotificationBell.css'
 
-// In-app notifications for the signed-in user (GET/POST /api/notifications,
-// scoped to their own email). Polls once a minute and when the tab regains
-// focus; opening the menu marks everything as read.
-const GREEN = '#234C40'
+// In-app notifications for the signed-in user (GET/POST /api/notifications, scoped to their own email). Polls every
+// 45 seconds and when the tab regains focus. Unread items stay orange until opened or "Mark all as read".
+// A newly assigned appointment also shows a toast. On phones the list is a full screen with a back button.
+const POLL_MS = 45000
+const ICON = { appointment_assigned: CalendarDays, appointment_reassigned_note: Info }
 
 function timeAgo(iso) {
   const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000)
-  if (mins < 1) return 'just now'
+  if (mins < 1) return 'Just now'
   if (mins < 60) return `${mins} min ago`
   const hrs = Math.floor(mins / 60)
   if (hrs < 24) return `${hrs} h ago`
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })
 }
 
 export default function NotificationBell({ email }) {
@@ -20,22 +25,33 @@ export default function NotificationBell({ email }) {
   const [items, setItems] = useState([])
   const [unread, setUnread] = useState(0)
   const [open, setOpen] = useState(false)
+  const [toast, setToast] = useState(null) // a freshly assigned appointment
   const wrapRef = useRef(null)
+  const known = useRef(null) // ids seen so far; null until the first load
 
   const load = useCallback(() => {
     if (!email) return
-    fetch(`/api/notifications?${new URLSearchParams({ email })}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((b) => { if (b) { setItems(b.notifications || []); setUnread(b.unread || 0) } })
+    authFetch('/api/notifications', { query: { email } })
+      .then((b) => {
+        const list = b.notifications || []
+        if (known.current) {
+          const fresh = list.find((n) => n.type === 'appointment_assigned' && !n.read && !known.current.has(n.id))
+          if (fresh) setToast(fresh)
+        }
+        known.current = new Set(list.map((n) => n.id))
+        setItems(list); setUnread(b.unread || 0)
+      })
       .catch(() => {})
   }, [email])
 
   useEffect(() => {
     load()
-    const timer = setInterval(load, 60000)
+    const timer = setInterval(load, POLL_MS)
     window.addEventListener('focus', load)
     return () => { clearInterval(timer); window.removeEventListener('focus', load) }
   }, [load])
+
+  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), 8000); return () => clearTimeout(t) }, [toast])
 
   useEffect(() => {
     if (!open) return undefined
@@ -46,42 +62,62 @@ export default function NotificationBell({ email }) {
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
   }, [open])
 
-  const toggle = () => {
-    const next = !open
-    setOpen(next)
-    if (next && unread > 0) {
-      fetch('/api/notifications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) })
-        .then(() => setUnread(0))
-        .catch(() => {})
-    }
+  // ids omitted = mark everything as read
+  const markRead = (ids) => {
+    setItems((list) => list.map((n) => (!ids || ids.includes(n.id) ? { ...n, read: true } : n)))
+    setUnread((u) => (ids ? Math.max(0, u - items.filter((n) => ids.includes(n.id) && !n.read).length) : 0))
+    authFetch('/api/notifications', { method: 'POST', body: { email, ...(ids ? { ids } : {}) } }).catch(() => load())
+  }
+  const openItem = (n) => {
+    if (!n.read) markRead([n.id])
+    setOpen(false); setToast(null)
+    if (n.link) navigate(n.link)
   }
 
   if (!email) return null
   return (
-    <div ref={wrapRef} style={{ position: 'relative' }}>
-      <button type="button" onClick={toggle} aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-haspopup="true" aria-expanded={open}
-        style={{ position: 'relative', width: 44, height: 44, borderRadius: '50%', border: '1px solid #E3E8E4', background: '#fff', cursor: 'pointer', fontSize: 18 }}>
-        <span aria-hidden="true">🔔</span>
-        {unread > 0 && (
-          <span style={{ position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, background: '#DC2626', color: '#fff', fontSize: 11, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>
-            {unread > 9 ? '9+' : unread}
-          </span>
-        )}
+    <div ref={wrapRef} className="nb">
+      <button type="button" className="nb-bell" onClick={() => setOpen((o) => !o)} aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-haspopup="dialog" aria-expanded={open}>
+        <Bell size={19} aria-hidden="true" />
+        {unread > 0 && <span className="nb-badge">{unread > 9 ? '9+' : unread}</span>}
       </button>
       {open && (
-        <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 50, width: 'min(340px, 86vw)', maxHeight: 420, overflowY: 'auto', background: '#fff', border: '1px solid #E3E8E4', borderRadius: 16, boxShadow: '0 8px 28px rgba(0,0,0,.14)' }}>
-          <p style={{ margin: 0, padding: '12px 14px', fontSize: 14, fontWeight: 800, color: GREEN, borderBottom: '1px solid #EDF2F0' }}>Notifications</p>
+        <div className="nb-panel" role="dialog" aria-label="Notifications">
+          <div className="nb-back"><button type="button" onClick={() => setOpen(false)} aria-label="Back"><ArrowLeft size={19} aria-hidden="true" /></button><strong>Notifications</strong></div>
+          <div className="nb-head">
+            <strong>Notifications</strong>
+            <button type="button" onClick={() => markRead()} disabled={!unread}>Mark all as read</button>
+          </div>
           {items.length === 0 ? (
-            <p style={{ margin: 0, padding: 18, fontSize: 13, color: '#5D7770' }}>You’re all caught up.</p>
-          ) : items.map((n) => (
-            <button key={n.id} type="button" role="menuitem" onClick={() => { setOpen(false); if (n.link) navigate(n.link) }}
-              style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderBottom: '1px solid #EDF2F0', background: n.read ? '#fff' : '#F2F8F5', padding: '12px 14px', cursor: 'pointer', fontFamily: 'inherit', minHeight: 44 }}>
-              <span style={{ display: 'block', fontSize: 13, fontWeight: 800, color: GREEN }}>{n.title}</span>
-              <span style={{ display: 'block', fontSize: 12.5, color: '#3a4a45', marginTop: 2, lineHeight: 1.4 }}>{n.body}</span>
-              <span style={{ display: 'block', fontSize: 11, color: '#5D7770', marginTop: 4 }}>{timeAgo(n.createdAt)}</span>
-            </button>
-          ))}
+            <p className="nb-empty">You&apos;re all caught up.</p>
+          ) : (
+            <ul className="nb-list">
+              {items.map((n) => {
+                const Icon = ICON[n.type] || Clock
+                return (
+                  <li key={n.id} className={n.read ? '' : 'unread'}>
+                    <button type="button" className="nb-item" onClick={() => openItem(n)}>
+                      <span className="nb-icon" aria-hidden="true"><Icon size={17} /></span>
+                      <span className="nb-text">
+                        <span className="nb-top"><b>{n.title}</b><small>{timeAgo(n.createdAt)}</small></span>
+                        <span className="nb-body">{n.body}</span>
+                        {!n.read && <span className="nb-sr">Unread</span>}
+                      </span>
+                    </button>
+                    {n.type === 'appointment_assigned' && <button type="button" className="nb-view" onClick={() => openItem(n)}>View appointment</button>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
+      )}
+      {toast && createPortal(
+        <button type="button" className="nb-toast" role="status" onClick={() => openItem(toast)}>
+          <span aria-hidden="true"><CalendarDays size={18} /></span>
+          <span><b>New appointment assigned</b><small>{toast.data ? `${toast.data.patient} · ${toast.data.date} · ${toast.data.time}` : toast.body}</small></span>
+        </button>,
+        document.body,
       )}
     </div>
   )

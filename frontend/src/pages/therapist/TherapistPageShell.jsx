@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import PatientSidebar from '../../components/PatientSidebar'
 import BetaTag from '../../components/BetaTag'
 import SyncStatus from '../../offline/SyncStatus'
+import NotificationBell from '../../components/NotificationBell'
 import '../PageWithSidebar.css'
 import '../admin/AdminPages.css'
 
@@ -51,6 +52,7 @@ export default function TherapistPageShell({ user, onLogout, title, subtitle, ic
             <p>{subtitle}</p>
           </div>
           {headerRight || <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <NotificationBell email={user?.email} />
           <SyncStatus />
           <div className="admin-header-badge">
             <img src={user?.avatar || '/therapy-pro-logo.png'} alt={user?.name || 'Therapist'} />

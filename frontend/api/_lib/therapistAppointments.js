@@ -128,7 +128,7 @@ export async function list(db, employee, q = {}, now = new Date()) {
   const needle = String(q.q || '').trim().slice(0, 80)
   if (needle) filter.patient_name = { $regex: escapeRe(needle), $options: 'i' }
   const docs = await db.collection('appointments').find(filter, { projection: {
-    patient_id: 1, patient_name: 1, guardian_name: 1, contact_email: 1, session_date: 1, start_time: 1, end_time: 1, session_type: 1, session_mode: 1, status: 1, is_archived: 1, completed_at: 1, condition: 1,
+    patient_id: 1, patient_name: 1, guardian_name: 1, contact_email: 1, session_date: 1, start_time: 1, end_time: 1, session_type: 1, session_mode: 1, status: 1, is_archived: 1, completed_at: 1, condition: 1, reassigned_from: 1, reassigned_seen_at: 1,
   } }).toArray()
   const today = manilaKey(now)
   // The latest reschedule request of every appointment that is waiting for a new time.
@@ -147,6 +147,8 @@ export async function list(db, employee, q = {}, now = new Date()) {
       condition: a.condition || '', date, start: a.start_time, end: a.end_time, minutes: minutesOf(a), service: serviceOf(a), status: a.status, isArchived: Boolean(a.is_archived),
       past: waiting ? false : date < today, startsAt: startsAt.toISOString(),
       rescheduleState: waiting ? (expired ? 'expired' : 'open') : null,
+      // Chosen by a guardian instead of a colleague, and not opened yet.
+      reassignedFrom: a.status === 'Confirmed' && !a.reassigned_seen_at ? a.reassigned_from || null : null,
       // what the "More" menu may offer (the server checks again on every action)
       can: {
         reschedule: !a.is_archived && a.status === 'Confirmed' && !started,

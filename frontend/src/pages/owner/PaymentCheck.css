@@ -152,3 +152,7 @@
   .pcq-foot p { order: 3; flex-basis: 100%; font-size: 12.5px; }
   .pcq-foot .pcq-btn { flex: 1 1 0; }
 }
+
+/* Dialog titles keep their dark colour (the global h2 colour made them almost invisible on white). */
+.pcq-modal .pcq-head h2, .pcq-modal .pcq-reject-head h2, .pcq-modal .pcq-success h2 { color: #1d3a30; }
+.pcq-modal .pcq-quote { color: #1d3a30; }

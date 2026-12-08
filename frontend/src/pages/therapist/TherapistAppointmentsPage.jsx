@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import TherapistPageShell from './TherapistPageShell'
 import { getTherapistMenuItems } from './therapistSidebarConfig'
 import RecommendSessionModal from '../../components/RecommendSessionModal'
@@ -96,6 +96,22 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
     if (d) setDlg({ type: 'view', appt: { id: d.id, patientName: d.patientName, date: selected, start: d.start, end: d.end, minutes: 60, service: d.service, status: d.status, isArchived: false, can: {}, condition: '', guardianName: '', guardianEmail: '' } })
   }
 
+  // Opening an appointment the guardian moved to this therapist clears its "New" note.
+  const view = (appt) => {
+    setDlg({ type: 'view', appt })
+    if (appt.reassignedFrom) apptApi.seenReassignment(appt.id).then(loadList).catch(() => {})
+  }
+  // "View appointment" from a notification or the email: /therapist/appointments?appointment=<id>
+  const [params, setParams] = useSearchParams()
+  const linkedId = params.get('appointment')
+  useEffect(() => {
+    if (!linkedId || !items) return
+    const found = items.find((a) => a.id === linkedId)
+    if (found) view(found)
+    else showToast('That appointment is further down the list.')
+    setParams((p) => { p.delete('appointment'); return p }, { replace: true })
+  }, [linkedId, items]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const onAction = async (key, appt) => {
     if (waiting.has(appt.id)) { showToast('This appointment has a change waiting to sync. Please wait until it is sent.'); return }
     if (key === 'restore') {
@@ -129,7 +145,7 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
           waiting={waiting} today={today} state={{ tab, status }} list={listView} search={search} from={from} to={to}
           onFrom={(v) => { setFrom(v); setPage(1) }} onTo={(v) => { setTo(v); setPage(1) }}
           onTab={(t) => { setTab(t); setPage(1) }} onStatus={(s) => { setStatus(s); setPage(1) }} onSearch={setSearch}
-          onMore={() => setPage((p) => p + 1)} onNew={openNew} onView={(a) => setDlg({ type: 'view', appt: a })} onAction={onAction} onRetry={loadList}
+          onMore={() => setPage((p) => p + 1)} onNew={openNew} onView={view} onAction={onAction} onRetry={loadList}
         />
       </div>
 

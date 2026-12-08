@@ -56,6 +56,22 @@ export function confirmedEmail(info) {
   }
 }
 
+// To the therapist a guardian chose instead of the original one. Booking details only: no diagnosis, condition or notes.
+// info: { therapistName, originalName, patientName, service, minutes, date, start, end, place, mode, link }
+export function assignedEmail(info) {
+  const subject = `New appointment assigned to you: ${info.patientName}, ${fmtDate(info.date, { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '')}`
+  const rows = [['Patient', info.patientName], ['Service', `${info.service} session · ${info.minutes} min`], ['Date', fmtDate(info.date)], ['Time', fmtRange(info.start, info.end)], ['Branch', `${info.place}, ${info.mode}`]]
+  const lead = `A guardian chose you for a rescheduled session. The original therapist, ${info.originalName}, was not available.`
+  const closing = 'The appointment is already confirmed and the payment is verified. The link opens after you sign in. Cannot take this session? Tell the clinic as soon as possible so the guardian can be helped.'
+  const footer = `This email has no clinical details. ${CLINIC_LINE}.`
+  const table = `<table role="presentation" style="width:100%;border-collapse:collapse;margin:18px 0;border:1px solid #e1eee8;border-radius:14px;background:#f6faf8;">${rows.map(([k, v]) => `<tr><td style="padding:10px 16px;color:#5f7a70;width:34%;">${esc(k)}</td><td style="padding:10px 16px;font-weight:700;">${esc(v)}</td></tr>`).join('')}</table>`
+  return {
+    subject,
+    html: `<!doctype html><html><body style="margin:0;background:#eaeeec;font-family:Inter,Arial,Helvetica,sans-serif;color:#1b3a30;"><div style="max-width:560px;margin:0 auto;padding:24px 12px;"><div style="background:#234B3F;color:#fff;border-radius:18px 18px 0 0;padding:26px 28px;font-size:22px;font-weight:700;">${BRAND}</div><div style="background:#fff;border-radius:0 0 18px 18px;padding:28px;font-size:15px;line-height:1.6;"><p>Hi ${esc(first(info.therapistName))},</p><p>${esc(lead)}</p>${table}${button(info.link, 'Open in TherapyPro')}<p style="font-size:13px;color:#5f7a70;">${closing}</p></div><p style="text-align:center;font-size:13px;color:#5f7a70;">${esc(footer)}</p></div></body></html>`,
+    plain: [`Hi ${first(info.therapistName)},`, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', `Open in TherapyPro: ${info.link}`, closing, '', footer].join('\n'),
+  }
+}
+
 export function therapistEmail(info) {
   const line = info.kind === 'expired'
     ? `The guardian did not pick a new time for ${info.patientName} (was ${when(info.original)}). Open Appointments to send a new request or cancel.`

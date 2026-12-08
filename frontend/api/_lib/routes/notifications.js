@@ -22,7 +22,7 @@ export default async function handler(req, res) {
       ])
       return res.status(200).json({
         unread,
-        notifications: docs.map((n) => ({ id: String(n._id), type: n.type, title: n.title, body: n.body, link: n.link || null, read: !!n.read, createdAt: n.created_at })),
+        notifications: docs.map((n) => ({ id: String(n._id), type: n.type, title: n.title, body: n.body, link: n.link || null, read: !!n.read, createdAt: n.created_at, data: n.data || null })),
       })
     }
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(oid).filter(Boolean) : null

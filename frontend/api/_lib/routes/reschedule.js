@@ -3,8 +3,10 @@
 //   POST /api/reschedule/appointments/:id/resend | cancel | cancel-appointment
 // Guardian (signed in; ownership comes from the session):
 //   GET  /api/reschedule/requests?reschedule=&t=           my open requests
-//   GET  /api/reschedule/requests/:id/slots?month=YYYY-MM
-//   POST /api/reschedule/requests/:id/confirm              { date, start }
+//   GET  /api/reschedule/requests/:id/therapists           other therapists who can take it (name, role, photo, next open)
+//   GET  /api/reschedule/requests/:id/slots?month=YYYY-MM&therapist=<id>
+//   POST /api/reschedule/requests/:id/confirm              { date, start, therapistId? }
+// Therapist: POST /api/reschedule/appointments/:id/seen    opened a reassigned appointment
 import { ObjectId } from 'mongodb'
 import { getMongo } from '../mongo.js'
 import { requireSession } from '../session.js'
@@ -37,6 +39,7 @@ export const staffAction = route(['Therapist', 'Owner'], async (req, res, { db, 
     const employee = await employeeFor(db, user)
     if (!employee || String(appt.employee_id) !== String(employee._id)) return res.status(403).json({ error: 'This appointment belongs to another therapist.', code: 'NOT_YOUR_APPOINTMENT' })
   }
+  if (action === 'seen') return res.status(200).json(await R.markReassignmentSeen(db, appt))
   if (action === 'request' || action === 'resend') {
     if (await tooManyRequests(res, `reschedule:${user._id}`, { max: 10, windowMs: 60 * 60 * 1000, userId: user._id })) return
   }
@@ -54,7 +57,11 @@ export const guardianList = route(['Patient'], async (req, res, { db, user, ip }
 })
 export const guardianSlots = route(['Patient'], async (req, res, { db, user }) => {
   if (!allow(req, res, 'GET')) return
-  return res.status(200).json(await R.guardianSlots(db, user, req.params.id, String(req.query?.month || '')))
+  return res.status(200).json(await R.guardianSlots(db, user, req.params.id, String(req.query?.month || ''), new Date(), String(req.query?.therapist || '')))
+})
+export const guardianTherapists = route(['Patient'], async (req, res, { db, user }) => {
+  if (!allow(req, res, 'GET')) return
+  return res.status(200).json(await R.guardianTherapists(db, user, req.params.id))
 })
 export const guardianConfirm = route(['Patient'], async (req, res, { db, user, ip }) => {
   if (!allow(req, res, 'POST')) return

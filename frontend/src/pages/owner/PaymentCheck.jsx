@@ -114,6 +114,82 @@ function RejectForm({ item, draft, onBack, onNext, busy, error }) {
 }
 
 
+const sessionText = (item) => `${day(item.date)} · ${fmt12(item.start)} to ${fmt12(item.end)}`
+const Summary = ({ rows }) => (
+  <dl className="pcq-summary">
+    {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+  </dl>
+)
+
+// "Confirm this payment?" A last look before the therapist is asked to accept the booking.
+function ConfirmSend({ item, busy, error, onCancel, onConfirm }) {
+  return (
+    <div className="pcq-reject">
+      <div className="pcq-reject-head">
+        <span className="pcq-ico green"><ShieldCheck size={22} aria-hidden="true" /></span>
+        <div><h2 id="pcq-title">Confirm this payment?</h2><p>Check that the money reached your account first.</p></div>
+      </div>
+      <Summary rows={[
+        ['Patient', item.patientName], ['Amount paid', pesoFromCentavos(item.proof.amountCentavos)], ['Method', item.proof.methodLabel],
+        ['Reference no.', item.proof.referenceNo || 'Not given'], ['Session', sessionText(item)], ['Therapist', item.therapistName || '—'],
+      ]} />
+      <p className="pcq-note"><Info size={15} aria-hidden="true" /> <span>After you confirm, <b>{item.therapistName || 'the therapist'}</b> is asked to accept the booking.</span></p>
+      {error && <p className="pcq-error" role="alert">{error}</p>}
+      <div className="pcq-actions end">
+        <button type="button" className="pcq-btn" onClick={onCancel} disabled={busy} data-autofocus>Cancel</button>
+        <button type="button" className="pcq-btn primary" onClick={onConfirm} disabled={busy}>{busy ? 'Saving…' : <><Check size={17} aria-hidden="true" /> Yes, confirm payment</>}</button>
+      </div>
+    </div>
+  )
+}
+
+// "Reject this payment?" Shows exactly what the guardian will read before it is sent.
+function ConfirmReject({ item, draft, busy, error, onBack, onConfirm }) {
+  const reason = OWNER_REJECT_REASONS.find((r) => r.code === draft.reason)
+  return (
+    <div className="pcq-reject">
+      <div className="pcq-reject-head">
+        <span className="pcq-ico"><Info size={22} aria-hidden="true" /></span>
+        <div><h2 id="pcq-title">Reject this payment?</h2><p>The guardian will be asked to upload a new receipt.</p></div>
+      </div>
+      <Summary rows={[
+        ['Patient', item.patientName], ['Amount paid', pesoFromCentavos(item.proof.amountCentavos)], ['Reference no.', item.proof.referenceNo || 'Not given'],
+        ['Session', sessionText(item)], ['Reason', reason?.label || draft.reason],
+      ]} />
+      <div>
+        <span className="pcq-label">Message to the guardian</span>
+        <p className="pcq-quote">{draft.message}</p>
+      </div>
+      <p className="pcq-note"><RefreshCw size={15} aria-hidden="true" /> <span>The time slot is held for <b>{REJECT_HOLD_HOURS} hours</b> while the payment is being fixed.</span></p>
+      {error && <p className="pcq-error" role="alert">{error}</p>}
+      <div className="pcq-actions end">
+        <button type="button" className="pcq-btn" onClick={onBack} disabled={busy} data-autofocus>Go back</button>
+        <button type="button" className="pcq-btn soft" onClick={onConfirm} disabled={busy}>{busy ? 'Sending…' : 'Yes, send rejection'}</button>
+      </div>
+    </div>
+  )
+}
+
+// Shown after the server accepted the decision.
+function DecisionDone({ done, left, onNext, onClose }) {
+  const { kind, item } = done
+  const sent = kind === 'send'
+  return (
+    <div className="pcq-success" role="status">
+      <span className={sent ? 'ok' : 'warn'}>{sent ? <Check size={34} strokeWidth={3} aria-hidden="true" /> : <RefreshCw size={30} aria-hidden="true" />}</span>
+      <h2 id="pcq-title">{sent ? 'Payment confirmed' : 'Rejection sent'}</h2>
+      <p>
+        {sent
+          ? <><b>{item.therapistName || 'The therapist'}</b> was asked to accept {item.patientName}&apos;s booking on {sessionText(item)}.</>
+          : <>{item.patientName}&apos;s payment was sent back to the guardian, who can upload a new receipt. The time slot is held for {REJECT_HOLD_HOURS} hours.</>}
+      </p>
+      <p>{left > 0 ? `${left} more ${left === 1 ? 'payment needs' : 'payments need'} your check.` : 'All payments are checked.'}</p>
+      <button type="button" className="pcq-btn primary" onClick={onNext} data-autofocus>{left > 0 ? 'Review next payment' : 'Done'}</button>
+      {left > 0 && <button type="button" className="pcq-btn" onClick={onClose}>Close</button>}
+    </div>
+  )
+}
+
 function useNarrow() {
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 760px)').matches)
   useEffect(() => {
@@ -140,24 +216,25 @@ function ListItem({ r, kind, on, onPick, onKey }) {
 }
 
 // "Payments to verify": everything in one window. Needs-check payments first, then the recently reviewed ones (read only).
-//   Confirm payment  -> the therapist is asked to accept the booking
-//   Reject           -> pick a reason (required), then "Send rejection"
+//   Confirm payment  -> "Confirm this payment?" -> success; the therapist is asked to accept the booking
+//   Reject           -> pick a reason (required) -> "Send rejection" -> "Reject this payment?" -> success
 // Both update the list at once and select the next payment that needs a check.
 export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, onDone }) {
   const narrow = useNarrow()
   const [selected, setSelected] = useState(initialId || null)
   const [mobileDetail, setMobileDetail] = useState(Boolean(initialId))
-  const [rejecting, setRejecting] = useState(null) // { item, draft? }
+  const [rejecting, setRejecting] = useState(null) // { item, draft?, review? } review = the "Reject this payment?" step
+  const [confirming, setConfirming] = useState(null) // the payment in "Confirm this payment?"
+  const [done, setDone] = useState(null) // { kind: 'send' | 'reject', item } = the success dialog
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [note, setNote] = useState('')
   const listRef = useRef(null)
 
   const needsItem = items.find((r) => r.id === selected) || null
   const doneItem = !needsItem ? reviewed.find((r) => r.id === selected) || null : null
   const shown = needsItem || doneItem || (selected === null && !narrow ? items[0] || null : null)
   const shownKind = shown && shown === needsItem ? 'needs' : shown && (shown === doneItem) ? 'done' : shown ? 'needs' : null
-  const pick = (id) => { setSelected(id); setError(''); setNote(''); setMobileDetail(true) }
+  const pick = (id) => { setSelected(id); setError(''); setMobileDetail(true) }
 
   const onKey = (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -165,7 +242,7 @@ export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, o
     const i = btns.indexOf(document.activeElement)
     const next = btns[Math.max(0, Math.min(btns.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]
     if (!next) return
-    e.preventDefault(); next.focus(); setSelected(next.dataset.payId); setError(''); setNote('')
+    e.preventDefault(); next.focus(); setSelected(next.dataset.payId); setError('')
   }
 
   const act = async (kind, target, fn) => {
@@ -173,8 +250,8 @@ export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, o
     try {
       await fn()
       const next = items.find((r) => r.id !== target.id) || null
-      setSelected(next ? next.id : null); setRejecting(null); setMobileDetail(Boolean(next) && narrow)
-      setNote(kind === 'send' ? `Sent to ${target.therapistName || 'the therapist'}. They were asked to accept the booking.` : 'Sent back to the guardian.')
+      setSelected(next ? next.id : null); setRejecting(null); setConfirming(null); setMobileDetail(Boolean(next) && narrow)
+      setDone({ kind, item: target })
       await onDone(target.id)
     } catch (e) {
       setError(e.message || 'That did not work. Please try again.')
@@ -185,11 +262,38 @@ export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, o
   const failed = needsItem ? needsItem.checks.filter((c) => !c.ok) : []
   const allChecked = items.length === 0
 
-  if (rejecting) {
+  // One dialog at a time (each has its own focus trap): success, then the two confirmations, then the review window.
+  if (done) {
     return (
-      <Dialog key="reject" labelId="pcq-title" onClose={() => setRejecting(null)}>
-        <RejectForm item={rejecting.item} draft={rejecting.draft} error={error} busy={busy} onBack={() => setRejecting(null)}
-          onNext={(draft) => act('reject', rejecting.item, () => flowApi.reject(rejecting.item.id, draft.reason, draft.message))} />
+      <Dialog key="done" labelId="pcq-title" onClose={() => setDone(null)}>
+        <DecisionDone done={done} left={items.filter((r) => r.id !== done.item.id).length} onNext={() => setDone(null)} onClose={onClose} />
+      </Dialog>
+    )
+  }
+
+  if (confirming) {
+    const cancel = () => { setConfirming(null); setError('') }
+    return (
+      <Dialog key="confirm" labelId="pcq-title" onClose={cancel} locked={busy}>
+        <ConfirmSend item={confirming} busy={busy} error={error} onCancel={cancel}
+          onConfirm={() => act('send', confirming, () => flowApi.verify(confirming.id))} />
+      </Dialog>
+    )
+  }
+
+  if (rejecting) {
+    const { item, draft, review } = rejecting
+    const closeReject = () => { setRejecting(null); setError('') }
+    const backToForm = () => { setRejecting({ item, draft }); setError('') }
+    return review ? (
+      <Dialog key="reject-confirm" labelId="pcq-title" onClose={backToForm} locked={busy}>
+        <ConfirmReject item={item} draft={draft} busy={busy} error={error} onBack={backToForm}
+          onConfirm={() => act('reject', item, () => flowApi.reject(item.id, draft.reason, draft.message))} />
+      </Dialog>
+    ) : (
+      <Dialog key="reject" labelId="pcq-title" onClose={closeReject}>
+        <RejectForm item={item} draft={draft} error={error} busy={busy} onBack={closeReject}
+          onNext={(next) => { setError(''); setRejecting({ item, draft: next, review: true }) }} />
       </Dialog>
     )
   }
@@ -199,13 +303,12 @@ export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, o
       <div className="pcq-allgood" role="status">
         <img src="/pao/svg/pao-great.svg" alt="" width="96" height="96" />
         <h3>All payments are checked</h3>
-        <p>{note || 'Nothing is waiting for you. New payments will show up here.'}</p>
+        <p>Nothing is waiting for you. New payments will show up here.</p>
       </div>
     ) : <p className="pcq-pick">Pick a payment from the list.</p>
   ) : shownKind === 'needs' ? (
     <>
       <div className="pcq-detail-scroll">
-        {note && <p className="pcq-ok" role="status">{note}</p>}
         <div className="pcq-person"><Face name={shown.patientName} /><div><h3>{shown.patientName}</h3><p>Booked {day(shown.requestedAt)}, {new Date(shown.requestedAt).getFullYear()}</p></div></div>
         <dl className="pcq-facts four">
           {[['Service', shown.service], ['Date', day(shown.date)], ['Time', `${fmt12(shown.start)} to ${fmt12(shown.end)}`], ['Therapist', shown.therapistName || '—']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
@@ -225,7 +328,7 @@ export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, o
         <button type="button" className="pcq-btn soft" onClick={() => setRejecting({ item: shown })} disabled={busy}>Reject</button>
         <p>After you confirm, the therapist is asked to accept the booking.</p>
         <button type="button" className="pcq-btn primary" disabled={busy || failed.length > 0} title={failed.length ? failed[0].label : undefined}
-          onClick={() => act('send', shown, () => flowApi.verify(shown.id))}>{busy ? 'Saving…' : <><Check size={18} aria-hidden="true" /> Confirm payment</>}</button>
+          onClick={() => { setError(''); setConfirming(shown) }}><Check size={18} aria-hidden="true" /> Confirm payment</button>
       </div>
     </>
   ) : (

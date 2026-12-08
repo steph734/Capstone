@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ObjectId } from 'mongodb'
-import { requestReschedule, guardianOpen, guardianSlots, guardianConfirm, cancelRequest, expireDue, sendReminders, validateRequest, canRequest, openSlotsByDay, STATUS, COLL } from './reschedule.js'
+import { requestReschedule, guardianOpen, guardianSlots, guardianTherapists, guardianConfirm, cancelRequest, expireDue, sendReminders, validateRequest, canRequest, openSlotsByDay, STATUS, COLL } from './reschedule.js'
 import { requestEmail, icsFor, fmtRange } from './rescheduleEmails.js'
 
 // A tiny in-memory database: just the operators this flow uses.
@@ -124,5 +124,64 @@ describe('flow', () => {
     expect(request().status).toBe('expired'); expect(appt().status).toBe(STATUS)
     await ask({ reasonCode: 'illness' }, at(1.5))
     expect(db.data[COLL].map((r) => r.status)).toEqual(['expired', 'open'])
+  })
+})
+
+describe('same or different therapist', () => {
+  const branch = new ObjectId(), otherBranch = new ObjectId()
+  const maria = new ObjectId(), faraway = new ObjectId(), speech = new ObjectId()
+  const person = (_id, first_name, extra = {}) => ({ _id, first_name, last_name: 'Santos', email: `${first_name.toLowerCase()}@t.ph`, position: 'Psychologist', status: 'active', branch_id: branch, ...extra })
+  let id
+  beforeEach(async () => {
+    Object.assign(db.data.employees[0], { position: 'Occupational Therapist', branch_id: branch })
+    db.data.employees.push(person(maria, 'Maria'), person(faraway, 'Faraway', { branch_id: otherBranch }), person(speech, 'Speech', { position: 'Speech Language Pathologist' }))
+    appt().condition = 'SECRET-DIAGNOSIS'
+    await ask()
+    id = String(request()._id)
+    send.mockClear()
+  })
+  const confirm = (body, extra = {}) => guardianConfirm(db, guardian, id, { date: '2026-12-14', start: '13:00', ...body }, { now: NOW, send, waitMs: 0, ...extra })
+  const bells = (email) => db.data.notifications.filter((n) => n.recipient_email === email).map((n) => n.type)
+
+  it('lists only other eligible therapists of the same branch, with nothing private', async () => {
+    const { items } = await guardianTherapists(db, guardian, id, NOW)
+    expect(items.map((t) => t.name)).toEqual(['Maria Santos'])
+    expect(Object.keys(items[0]).sort()).toEqual(['id', 'name', 'nextOpen', 'photo', 'role'])
+    for (const bad of [faraway, speech]) await expect(confirm({ therapistId: String(bad) })).rejects.toMatchObject({ code: 'THERAPIST_UNAVAILABLE' })
+    expect(appt().status).toBe(STATUS)
+  })
+  it('shows that therapist\'s own open times, and approved leave closes the day', async () => {
+    db.data.leave_request = [{ _id: new ObjectId(), employee: maria, status: 'approved', start_date: new Date('2026-12-15T00:00:00Z'), end_date: new Date('2026-12-16T00:00:00Z') }]
+    const mine = await guardianSlots(db, guardian, id, '2026-12', NOW, String(maria))
+    expect(mine.days['2026-12-14'].find((s) => s.start === '11:00').taken).toBe(false) // taken for Edward, free for Maria
+    expect(mine.days['2026-12-15']).toEqual([]); expect(mine.days['2026-12-16']).toEqual([])
+  })
+  it('reassigns, keeps the original, and tells the new therapist without clinical details', async () => {
+    const out = await confirm({ therapistId: String(maria) })
+    expect(out).toMatchObject({ reassigned: true, therapistName: 'Maria Santos', originalTherapistName: 'Edward Santos'.replace('Santos', 'Briones') })
+    expect(appt()).toMatchObject({ status: 'Confirmed', employee_id: maria, start_time: '13:00', original_employee_id: empId, original_start_time: '13:00', original_end_time: '14:00', payment_state: 'paid', reassigned_from: 'Edward Briones', reschedule_token_hash: null, reassign_email_status: 'sent' })
+    expect(bells('maria@t.ph')).toEqual(['appointment_assigned', 'appointment_reassigned_note'])
+    expect(bells('edward@t.ph')).toContain('reschedule_reassigned')
+    const mail = send.mock.calls.map((c) => c[0]).find((m) => m.to === 'maria@t.ph')
+    expect(mail.subject).toBe('New appointment assigned to you: Ejayy Briones, Mon Dec 14')
+    expect(mail.plain).toContain('The original therapist, Edward Briones, was not available.')
+    expect(mail.html + mail.plain).not.toContain('SECRET-DIAGNOSIS')
+  })
+  it('keeping the same therapist sends no assignment', async () => {
+    const out = await confirm({})
+    expect(out.reassigned).toBe(false)
+    expect(appt()).toMatchObject({ employee_id: empId, original_employee_id: empId, reassigned_from: null })
+    expect(db.data.notifications.some((n) => n.type === 'appointment_assigned')).toBe(false)
+  })
+  it('a failed email is recorded, and the in-app notification still shows', async () => {
+    send.mockImplementation(async (m) => { if (m.to === 'maria@t.ph') throw new Error('smtp down') })
+    await confirm({ therapistId: String(maria) })
+    expect(appt().reassign_email_status).toBe('failed'); expect(appt().reassign_email_attempts).toBe(3)
+    expect(bells('maria@t.ph')).toContain('appointment_assigned')
+  })
+  it('a slot taken in the meantime fails clearly and changes nothing', async () => {
+    db.data.slot_holds.push({ _id: `${maria}|2026-12-14|13:00`, appointment_id: new ObjectId(), expires_at: new Date('2027-01-01'), released: false })
+    await expect(confirm({ therapistId: String(maria) })).rejects.toMatchObject({ code: 'SLOT_TAKEN', message: 'That time was just taken, please pick another.' })
+    expect(appt().status).toBe(STATUS); expect(String(appt().employee_id)).toBe(String(empId))
   })
 })

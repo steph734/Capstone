@@ -13,7 +13,7 @@ import { notify, publicBase } from './sessionRecommendations.js'
 import { notifyOwners } from './paymentNotifications.js'
 import { clinicForEmployee } from './clinicAddress.js'
 import { audit } from './noteAccess.js'
-import { requestEmail, confirmedEmail, therapistEmail, icsFor, fmtDate, fmtClock } from './rescheduleEmails.js'
+import { requestEmail, confirmedEmail, therapistEmail, assignedEmail, icsFor, fmtDate, fmtClock } from './rescheduleEmails.js'
 
 export const STATUS = 'Reschedule Requested'
 export const COLL = 'reschedule_requests'
@@ -69,28 +69,65 @@ export function openSlotsByDay({ days, appts, records, weekly, minutes = 60, now
   return out
 }
 
-async function slotsFor(db, appt, days, now) {
-  const [rows, records, employee] = await Promise.all([
-    db.collection('appointments').find({ employee_id: appt.employee_id, session_date: { $gte: dayDate(days[0]), $lte: dayDate(days[days.length - 1]) }, status: { $in: ['Pending', 'Confirmed'] }, is_archived: { $ne: true }, _id: { $ne: appt._id } }, { projection: { session_date: 1, start_time: 1, end_time: 1, payment_state: 1, hold_expires_at: 1 } }).toArray(),
-    db.collection('therapist_availability').find({ therapist: appt.employee_id, date: { $gte: days[0], $lte: days[days.length - 1] }, is_archived: { $ne: true } }).toArray(),
-    db.collection('employees').findOne({ _id: appt.employee_id }, { projection: { availability: 1 } }),
+// The guardian may keep the same therapist or pick another one. The database has no "services offered" per therapist
+// (booking lets anyone take any session type), so this table says which positions can take each service.
+// CLINIC DECISION: adjust it to what the clinic really allows.
+export const SERVICE_POSITIONS = {
+  Cognitive: ['Psychologist', 'Occupational Therapist'],
+  Speech: ['Speech Language Pathologist'],
+  Occupational: ['Occupational Therapist'],
+  Physical: ['Physical Therapist'],
+  Behavioral: ['Behavior Therapist', 'Psychologist'],
+  Developmental: ['Developmental Therapist', 'Occupational Therapist'],
+}
+export function offersService(candidate, appt, original) {
+  const allowed = SERVICE_POSITIONS[appt.session_type]
+  if (allowed) return allowed.includes(candidate?.position)
+  return Boolean(original?.position) && candidate?.position === original.position // no service recorded: same position
+}
+const roleOf = (e) => e?.specialty || e?.position || 'Therapist'
+const SEARCH_DAYS = 30
+const dayKeys = (fromKey, n) => Array.from({ length: n }, (_, i) => new Date(dayDate(fromKey).getTime() + i * DAY).toISOString().slice(0, 10))
+
+// Other active therapists of the same branch who offer this service (never the original one).
+async function candidates(db, appt) {
+  const original = appt.employee_id ? await db.collection('employees').findOne({ _id: appt.employee_id }) : null
+  if (!original?.branch_id) return []
+  const rows = await db.collection('employees').find({ _id: { $ne: appt.employee_id }, status: 'active', branch_id: original.branch_id }).toArray()
+  const users = await db.collection('users').find({ _id: { $in: rows.map((e) => e.user_id).filter(Boolean) }, is_archived: true }, { projection: { _id: 1 } }).toArray()
+  const archived = new Set(users.map((u) => String(u._id)))
+  return rows.filter((e) => offersService(e, appt, original) && !archived.has(String(e.user_id)))
+}
+
+async function slotsFor(db, appt, days, now, employeeId = appt.employee_id) {
+  const [rows, records, employee, leaves] = await Promise.all([
+    db.collection('appointments').find({ employee_id: employeeId, session_date: { $gte: dayDate(days[0]), $lte: dayDate(days[days.length - 1]) }, status: { $in: ['Pending', 'Confirmed'] }, is_archived: { $ne: true }, _id: { $ne: appt._id } }, { projection: { session_date: 1, start_time: 1, end_time: 1, payment_state: 1, hold_expires_at: 1 } }).toArray(),
+    db.collection('therapist_availability').find({ therapist: employeeId, date: { $gte: days[0], $lte: days[days.length - 1] }, is_archived: { $ne: true } }).toArray(),
+    db.collection('employees').findOne({ _id: employeeId }, { projection: { availability: 1 } }),
+    db.collection('leave_request').find({ employee: employeeId, status: 'approved', is_archived: { $ne: true } }).toArray(),
   ])
+  const byDay = new Map(records.map((r) => [r.date, r]))
+  // Approved leave closes the day, like a skipped day.
+  for (const l of leaves) {
+    const from = dateKeyOf(l.start_date), to = dateKeyOf(l.end_date)
+    for (const day of days) if (day >= from && day <= to) byDay.set(day, { date: day, status: 'skipped' })
+  }
   const minutes = Math.max(15, toMin(appt.end_time) - toMin(appt.start_time)) || 60
-  return openSlotsByDay({ days, appts: rows.map((r) => ({ ...r, day: dateKeyOf(r.session_date) })), records: new Map(records.map((r) => [r.date, r])), weekly: employee?.availability, minutes, now })
+  return openSlotsByDay({ days, appts: rows.map((r) => ({ ...r, day: dateKeyOf(r.session_date) })), records: byDay, weekly: employee?.availability, minutes, now })
 }
 
 // Everything the emails and screens need about one appointment. The address is the guardian email on file, never one from a request.
 async function context(db, appt) {
   const [patient, employee, clinic] = await Promise.all([
     appt.patient_id ? db.collection('patients').findOne({ _id: appt.patient_id }, { projection: { email: 1, guardian_first_name: 1, guardian_last_name: 1 } }) : null,
-    appt.employee_id ? db.collection('employees').findOne({ _id: appt.employee_id }, { projection: { first_name: 1, last_name: 1, email: 1 } }) : null,
+    appt.employee_id ? db.collection('employees').findOne({ _id: appt.employee_id }, { projection: { first_name: 1, last_name: 1, email: 1, position: 1, specialty: 1 } }) : null,
     clinicForEmployee(db, appt.employee_id).catch(() => null),
   ])
   return {
     guardianEmail: patient?.email || appt.contact_email || null,
     guardianName: [patient?.guardian_first_name, patient?.guardian_last_name].filter(Boolean).join(' ') || appt.guardian_name || '',
     patientName: appt.patient_name || 'Patient', therapistName: nameOf(employee) || appt.therapist_name || 'Your therapist', therapistEmail: employee?.email || null,
-    service: serviceOf(appt), place: clinic?.name || 'Main Clinic',
+    therapistRole: roleOf(employee), service: serviceOf(appt), place: clinic?.name || 'Main Clinic',
   }
 }
 const originalOf = (r) => ({ date: r.original_date, start: r.original_start, end: r.original_end })
@@ -254,7 +291,7 @@ export async function guardianOpen(db, user, { token = '', requestId = '', ip = 
     const c = await context(db, appt)
     if (!r.opened_at) { await db.collection(COLL).updateOne({ _id: r._id }, { $set: { opened_at: now } }); await log(db, user, 'reschedule_opened', appt, ip) }
     items.push({
-      id: String(r._id), patientName: c.patientName, therapistName: c.therapistName, service: c.service, place: c.place,
+      id: String(r._id), patientName: c.patientName, therapistId: String(appt.employee_id || ''), therapistName: c.therapistName, therapistRole: c.therapistRole, service: c.service, place: c.place,
       original: originalOf(r), reason: REASONS[r.reason_code], message: r.message || '', expiresAt: r.expires_at,
       ...(token && requestId === String(r._id) ? { linkValid: r.token_hash === hashToken(token) } : {}),
     })
@@ -262,41 +299,143 @@ export async function guardianOpen(db, user, { token = '', requestId = '', ip = 
   return { items }
 }
 
-export async function guardianSlots(db, user, requestId, month, now = new Date()) {
+// Only name, role, photo and the next open date: nothing else about the other therapists leaves the server.
+export async function guardianTherapists(db, user, requestId, now = new Date()) {
+  const { r, appt } = await mine(db, user, requestId, now)
+  if (r.status !== 'open') throw new RescheduleError(409, 'CLOSED', 'This request is no longer open.')
+  const days = dayKeys(manilaKey(now), SEARCH_DAYS)
+  const items = await Promise.all((await candidates(db, appt)).map(async (e) => {
+    const slots = await slotsFor(db, appt, days, now, e._id)
+    const nextOpen = days.find((d) => slots[d].some((x) => !x.taken))
+    return nextOpen ? { id: String(e._id), name: nameOf(e), role: roleOf(e), photo: e.profile_picture?.storage_key ? `/api/employees/${e._id}/photo` : null, nextOpen } : null
+  }))
+  return { items: items.filter(Boolean).sort((a, b) => a.nextOpen.localeCompare(b.nextOpen) || a.name.localeCompare(b.name)) }
+}
+
+// The therapist the guardian chose: the original one, or an eligible other (checked again here, never trusted from the browser).
+async function chosenTherapist(db, appt, therapistId) {
+  if (!therapistId || String(therapistId) === String(appt.employee_id)) return null
+  const found = (await candidates(db, appt)).find((e) => String(e._id) === String(therapistId))
+  if (!found) throw new RescheduleError(409, 'THERAPIST_UNAVAILABLE', 'That therapist is no longer available for this session. Please pick another.')
+  return found
+}
+
+export async function guardianSlots(db, user, requestId, month, now = new Date(), therapistId = '') {
   const { r, appt } = await mine(db, user, requestId, now)
   if (r.status !== 'open') throw new RescheduleError(409, 'CLOSED', 'This request is no longer open.')
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month || '')) throw new RescheduleError(400, 'INVALID_MONTH', 'Use a month like 2026-12.')
+  const other = await chosenTherapist(db, appt, therapistId)
   const [y, m] = month.split('-').map(Number)
   const days = Array.from({ length: new Date(Date.UTC(y, m, 0)).getUTCDate() }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
-  return { month, days: await slotsFor(db, appt, days, now) }
+  return { month, days: await slotsFor(db, appt, days, now, other?._id || appt.employee_id) }
 }
 
-export async function guardianConfirm(db, user, requestId, { date, start } = {}, { ip = null, now = new Date(), send = sendEmail } = {}) {
+/* ───────── telling the new therapist ───────── */
+const MAX_EMAIL_TRIES = 5
+const durationOf = (a) => Math.max(15, toMin(a.end_time) - toMin(a.start_time)) || 60
+
+// One notification per (appointment, therapist, type), however many times this runs.
+async function notifyOnce(db, { email, type, title, body, link, key, data }) {
+  if (!email) return
+  const recipient_email = String(email).toLowerCase()
+  try {
+    if (await db.collection('notifications').findOne({ recipient_email, type, dedupe_key: key })) return
+    await db.collection('notifications').insertOne({ recipient_email, type, title, body, link: link || null, request_id: null, dedupe_key: key, data: data || null, read: false, created_at: new Date() })
+  } catch (err) { console.error('reassignment notification failed:', type, err.message) }
+}
+
+// The email to the new therapist: to their address on the employee record, retried, and its outcome stored on the
+// appointment. Booking details only, nothing clinical. A failure never undoes the in-app notification.
+export async function sendAssignmentEmail(db, appt, { send = sendEmail, tries = 3, waitMs = 600 } = {}) {
+  const c = await context(db, appt)
+  const original = appt.original_employee_id ? await db.collection('employees').findOne({ _id: appt.original_employee_id }, { projection: { first_name: 1, last_name: 1 } }) : null
+  let status = c.therapistEmail ? 'failed' : 'no_email'
+  let used = 0
+  if (c.therapistEmail) {
+    const mail = assignedEmail({
+      therapistName: c.therapistName, originalName: nameOf(original) || appt.reassigned_from || 'your colleague', patientName: c.patientName, service: c.service, minutes: durationOf(appt),
+      date: dateKeyOf(appt.session_date), start: appt.start_time, end: appt.end_time, place: c.place, mode: appt.session_mode === 'Online' ? 'Online' : 'Face-to-Face',
+      link: `${publicBase()}/therapist/appointments?appointment=${appt._id}`,
+    })
+    while (used < tries && status !== 'sent') {
+      used += 1
+      try { await send({ to: c.therapistEmail, toName: c.therapistName, ...mail }); status = 'sent' } catch (err) {
+        console.error('assignment email failed:', String(appt._id), 'try', used, err.message)
+        if (used < tries) await new Promise((resolve) => setTimeout(resolve, waitMs * used))
+      }
+    }
+  }
+  await db.collection('appointments').updateOne({ _id: appt._id }, { $set: { reassign_email_status: status, reassign_email_attempts: (appt.reassign_email_attempts || 0) + used, reassign_notified_at: new Date() } })
+  return status
+}
+
+// From the cron: try again the emails that did not go out, while the session is still ahead.
+export async function retryAssignmentEmails(db, now = new Date(), send = sendEmail) {
+  const failed = await db.collection('appointments').find({ reassign_email_status: 'failed', status: 'Confirmed', session_date: { $gte: dayDate(manilaKey(now)) } }).limit(20).toArray()
+  let sent = 0
+  for (const appt of failed) {
+    if ((appt.reassign_email_attempts || 0) >= MAX_EMAIL_TRIES) continue
+    if ((await sendAssignmentEmail(db, appt, { send, tries: 1 })) === 'sent') sent += 1
+  }
+  return sent
+}
+
+export async function guardianConfirm(db, user, requestId, { date, start, therapistId } = {}, { ip = null, now = new Date(), send = sendEmail, waitMs } = {}) {
   const { r, appt } = await mine(db, user, requestId, now)
   if (r.status !== 'open' || appt.status !== STATUS) throw new RescheduleError(409, 'CLOSED', 'This request is no longer open.')
   const taken = () => new RescheduleError(409, 'SLOT_TAKEN', 'That time was just taken, please pick another.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw new RescheduleError(422, 'VALIDATION_ERROR', 'Choose a date and a time.')
-  const slot = (await slotsFor(db, appt, [date], now))[date].find((s) => s.start === start)
+  const other = await chosenTherapist(db, appt, therapistId) // re-checked now: still active, same branch, offers the service
+  const employeeId = other?._id || appt.employee_id
+  const slot = (await slotsFor(db, appt, [date], now, employeeId))[date].find((x) => x.start === start)
   if (!slot || slot.taken) throw taken()
-  const key = slotKey(appt.employee_id, dayDate(date), slot.start)
-  if (!(await acquireSlotLock(db, key, appt._id, LOCK_TTL_MS, now))) throw taken() // the lock's _id is therapist + day + start
-  const label = AVAILABILITY_SLOTS.find((s) => s.start === slot.start)?.label || `${slot.start} - ${slot.end}`
-  const claim = await db.collection('appointments').updateOne({ _id: appt._id, status: STATUS }, { $set: {
+  const key = slotKey(employeeId, dayDate(date), slot.start)
+  // The lock's _id is therapist + day + start (a unique index), so two guardians can never both get it.
+  if (!(await acquireSlotLock(db, key, appt._id, LOCK_TTL_MS, now))) throw taken()
+  if (await db.collection('appointments').findOne(activeSlotFilter(employeeId, dayDate(date), slot.start, now, appt._id), { projection: { _id: 1 } })) {
+    await releaseSlotLock(db, key, appt._id).catch(() => {}); throw taken()
+  }
+  const label = AVAILABILITY_SLOTS.find((x) => x.start === slot.start)?.label || `${slot.start} - ${slot.end}`
+  const before = await context(db, appt) // the original therapist, before anything changes
+  const changes = {
     status: 'Confirmed', session_date: dayDate(date), start_time: slot.start, end_time: slot.end, time_slot_label: label,
-    rescheduled_at: now, rescheduled_by: user.email, rescheduled_from: { date: r.original_date, start: r.original_start, end: r.original_end }, updated_at: now,
-  } })
+    rescheduled_at: now, rescheduled_by: user.email, rescheduled_from: { date: r.original_date, start: r.original_start, end: r.original_end },
+    original_session_date: dayDate(r.original_date), original_start_time: r.original_start, original_end_time: r.original_end, original_employee_id: appt.employee_id || null,
+    reschedule_token_hash: null, updated_at: now,
+    // Payment fields are not touched: the same payment carries over, no new charge.
+    ...(other ? { employee_id: other._id, therapist_name: nameOf(other), therapist_role: roleOf(other), reassigned_from: before.therapistName, reassigned_seen_at: null } : { reassigned_from: null }),
+  }
+  const claim = await db.collection('appointments').updateOne({ _id: appt._id, status: STATUS }, { $set: changes })
   if (!claim.matchedCount) { await releaseSlotLock(db, key, appt._id).catch(() => {}); throw new RescheduleError(409, 'CLOSED', 'This request is no longer open.') }
-  await db.collection(COLL).updateOne({ _id: r._id }, { $set: { status: 'completed', new_date: date, new_start: slot.start, new_end: slot.end, completed_at: now }, $unset: { token_hash: '' } })
-  await markAvailability(db, { ...appt, session_date: dayDate(date), start_time: slot.start }, true)
-  await log(db, user, 'reschedule_completed', appt, ip, { from: originalOf(r), to: { date, start: slot.start } })
+  const updated = { ...appt, ...changes }
+  await db.collection(COLL).updateOne({ _id: r._id }, { $set: { status: 'completed', new_date: date, new_start: slot.start, new_end: slot.end, new_employee_id: employeeId, completed_at: now }, $unset: { token_hash: '' } })
+  await markAvailability(db, updated, true)
+  await log(db, user, 'reschedule_completed', appt, ip, { from: originalOf(r), to: { date, start: slot.start }, ...(other ? { reassigned_from: String(appt.employee_id), reassigned_to: String(other._id) } : {}) })
 
-  const c = await context(db, appt)
+  // Everything below happens only after the appointment was updated.
+  const c = await context(db, updated)
   const next = { date, start: slot.start, end: slot.end }
-  await notify(db, { email: c.therapistEmail, type: 'reschedule_completed', title: 'New time picked', body: `${c.patientName} is now ${fmtDate(date)} at ${fmtClock(slot.start)}.`, link: '/therapist/appointments' })
-  if (c.therapistEmail) await send({ to: c.therapistEmail, ...therapistEmail({ ...c, kind: 'completed', original: originalOf(r), next }) }).catch((e) => console.error('therapist email failed:', e.message))
+  const shortDate = fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })
+  if (other) {
+    const link = `/therapist/appointments?appointment=${appt._id}`
+    const dedupe = `${appt._id}:${other._id}`
+    await notifyOnce(db, { email: c.therapistEmail, type: 'appointment_assigned', key: dedupe, link, title: 'New appointment assigned to you', body: `${c.patientName} chose you for a ${c.service} session on ${shortDate} at ${fmtClock(slot.start)}. Reassigned from ${before.therapistName}.`, data: { patient: c.patientName, date: shortDate, time: fmtClock(slot.start), appointmentId: String(appt._id) } })
+    await notifyOnce(db, { email: c.therapistEmail, type: 'appointment_reassigned_note', key: dedupe, link, title: 'Reassignment note', body: `${before.therapistName} could not hold this session.${appt.payment_state === 'paid' ? ' The payment is already verified.' : ''}` })
+    await sendAssignmentEmail(db, updated, { send, ...(waitMs === undefined ? {} : { waitMs }) }).catch((e) => console.error('assignment email error:', String(appt._id), e.message))
+    await notify(db, { email: before.therapistEmail, type: 'reschedule_reassigned', title: 'A different therapist was chosen', body: `${c.patientName.split(' ')[0]} chose a different therapist for ${fmtDate(r.original_date, { weekday: 'short', month: 'short', day: 'numeric' })}.`, link: '/therapist/appointments' })
+  } else {
+    await notify(db, { email: c.therapistEmail, type: 'reschedule_completed', title: 'New time picked', body: `${c.patientName} is now ${fmtDate(date)} at ${fmtClock(slot.start)}.`, link: '/therapist/appointments' })
+    if (c.therapistEmail) await send({ to: c.therapistEmail, ...therapistEmail({ ...c, kind: 'completed', original: originalOf(r), next }) }).catch((e) => console.error('therapist email failed:', e.message))
+  }
   if (c.guardianEmail) {
     const ics = icsFor({ id: String(appt._id), ...next, service: c.service, place: c.place, therapistName: c.therapistName })
     await send({ to: c.guardianEmail, toName: c.guardianName || undefined, ...confirmedEmail({ ...c, original: originalOf(r), next }), attachments: [{ name: 'appointment.ics', content: Buffer.from(ics).toString('base64') }] }).catch((e) => console.error('confirmation email failed:', e.message))
   }
-  return { ok: true, patientName: c.patientName, therapistName: c.therapistName, service: c.service, place: c.place, original: originalOf(r), next }
+  return { ok: true, patientName: c.patientName, therapistName: c.therapistName, originalTherapistName: before.therapistName, reassigned: Boolean(other), service: c.service, place: c.place, original: originalOf(r), next }
+}
+
+// The new therapist opened the appointment: the "New · reassigned from ..." note goes away.
+export async function markReassignmentSeen(db, appt, now = new Date()) {
+  if (appt.reassigned_from && !appt.reassigned_seen_at) await db.collection('appointments').updateOne({ _id: appt._id }, { $set: { reassigned_seen_at: now } })
+  return { ok: true }
 }

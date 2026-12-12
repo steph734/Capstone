@@ -135,3 +135,15 @@ describe('Owner: clinic details on invoices (view only)', () => {
     expect(html(<ClinicDetailsView branches={[]} />)).toContain('No branches are assigned to your account yet')
   })
 })
+
+describe('permanent delete button', () => {
+  const branch = (over = {}) => ({ id: 'b1', name: 'Cebu', status: 'Archived', address: 'x', phone: '', therapists: 5, patients: 20, owner: null, manager: null, missing: [], isMain: false, ...over })
+  const card = (b) => html(<BranchCard b={b} menuOpen={false} onMenu={() => {}} onView={() => {}} onEdit={() => {}} onArchive={() => {}} onRestore={() => {}} onDelete={() => {}} onReview={() => {}} onResend={() => {}} />)
+  it('shows on an archived branch only', () => {
+    expect(card(branch())).toContain('Delete permanently')
+    expect(card(branch({ status: 'Active' }))).not.toContain('Delete permanently')
+  })
+  it('never shows on the main branch', () => {
+    expect(card(branch({ isMain: true }))).not.toContain('Delete permanently')
+  })
+})

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Mail, Archive, ArchiveRestore, Building2, CircleCheck, Clock, ChevronDown, ClipboardCheck, Eye, EllipsisVertical,
-  LayoutGrid, List, Map as MapIcon, MapPin, Pencil, Phone, Plus, Receipt, Search, Stethoscope, TriangleAlert, X, Info,
+  LayoutGrid, List, Map as MapIcon, MapPin, Pencil, Phone, Plus, Receipt, Search, Stethoscope, Trash2, TriangleAlert, X, Info,
 } from 'lucide-react'
 import AdminPageShell from './AdminPageShell'
 import { adminMenuItems } from './adminSidebarConfig'
@@ -86,7 +86,7 @@ function Person({ b, onAssign, onResend }) {
   )
 }
 
-export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onRestore, onReview, onResend }) {
+export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onRestore, onDelete, onReview, onResend }) {
   const review = b.status === 'Under review'
   const archived = b.status === 'Archived'
   const tone = STATUS_META[b.status]?.tone || 'gray'
@@ -106,6 +106,7 @@ export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onR
               {archived
                 ? <button type="button" role="menuitem" onClick={() => onRestore(b)}><ArchiveRestore size={15} /> Restore</button>
                 : <button type="button" role="menuitem" className="danger" onClick={() => onArchive(b)}><Archive size={15} /> Archive</button>}
+              {archived && !b.isMain && <button type="button" role="menuitem" className="danger" onClick={() => onDelete(b)}><Trash2 size={15} /> Delete permanently</button>}
             </div>
           )}
         </div>
@@ -163,12 +164,15 @@ export function BranchCard({ b, menuOpen, onMenu, onView, onEdit, onArchive, onR
             </>
           )}
         </div>
+        {archived && !b.isMain && (
+          <button type="button" className="br-btn br-delete-btn" onClick={() => onDelete(b)} aria-label={`Delete ${b.name} permanently`}><Trash2 size={16} aria-hidden="true" /> Delete permanently</button>
+        )}
       </div>
     </article>
   )
 }
 
-function BranchTable({ rows, onView, onEdit, onArchive, onRestore, onReview }) {
+function BranchTable({ rows, onView, onEdit, onArchive, onRestore, onDelete, onReview }) {
   return (
     <div className="br-table-wrap">
       <table className="br-table">
@@ -189,7 +193,12 @@ function BranchTable({ rows, onView, onEdit, onArchive, onRestore, onReview }) {
                 <button type="button" className="br-icon-btn" aria-label={`View ${b.name}`} title="View" onClick={() => onView(b)}><Eye size={16} /></button>
                 {b.status === 'Under review' && <button type="button" className="br-icon-btn" aria-label={`Review ${b.name}`} title="Review application" onClick={() => onReview(b)}><ClipboardCheck size={16} /></button>}
                 {b.status === 'Archived'
-                  ? <button type="button" className="br-icon-btn" aria-label={`Restore ${b.name}`} title="Restore" onClick={() => onRestore(b)}><ArchiveRestore size={16} /></button>
+                  ? (
+                    <>
+                      <button type="button" className="br-icon-btn" aria-label={`Restore ${b.name}`} title="Restore" onClick={() => onRestore(b)}><ArchiveRestore size={16} /></button>
+                      {!b.isMain && <button type="button" className="br-icon-btn danger" aria-label={`Delete ${b.name} permanently`} title="Delete permanently" onClick={() => onDelete(b)}><Trash2 size={16} /></button>}
+                    </>
+                  )
                   : (
                     <>
                       <button type="button" className="br-icon-btn" aria-label={`Edit ${b.name}`} title="Edit" onClick={() => onEdit(b)}><Pencil size={16} /></button>
@@ -327,6 +336,88 @@ function ArchiveDialog({ b, restore, onClose, run, onDone }) {
   )
 }
 
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+// "Delete branch permanently?" The server decides whether it is allowed (GET ?check=delete) and checks again when deleting.
+// A branch that still has therapists or appointment history cannot be deleted: that history cannot be rebuilt.
+export function DeleteDialog({ b, onClose, onDone }) {
+  const [check, setCheck] = useState(null) // { canDelete, reason, dependents } | { error }
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let alive = true
+    authFetch(`/api/admin/branches/${b.id}`, { query: { check: 'delete' } }).then((d) => { if (alive) setCheck(d) }).catch((e) => { if (alive) setCheck({ error: e.message || 'Could not check this branch.' }) })
+    return () => { alive = false }
+  }, [b.id])
+
+  const matches = typed.trim() === b.name
+  const go = async () => {
+    setBusy(true); setError('')
+    try { await authFetch(`/api/admin/branches/${b.id}`, { method: 'DELETE', body: { confirmName: typed.trim() } }); onDone(b) } catch (err) {
+      setError(err.message || 'Could not delete this branch.'); setBusy(false)
+      if (err.code === 'BRANCH_NOT_DELETABLE') setCheck({ canDelete: false, reason: err.message, dependents: err.data?.dependents || check?.dependents || {} })
+    }
+  }
+  const dep = check?.dependents || {}
+  const linked = [
+    dep.therapists > 0 && plural(dep.therapists, 'therapist'),
+    dep.appointments > 0 && plural(dep.appointments, 'appointment'),
+    dep.managers > 0 && plural(dep.managers, 'manager account'),
+    dep.leaveRequests > 0 && plural(dep.leaveRequests, 'leave request'),
+  ].filter(Boolean)
+
+  return (
+    <Dialog title="Delete branch permanently?" icon={Trash2} onClose={busy ? () => {} : onClose}>
+      <div className="br-modal-body">
+        {!check && <p>Checking what depends on {b.name}…</p>}
+        {check?.error && <p className="br-form-error" role="alert">{check.error}</p>}
+        {check && !check.error && !check.canDelete && (
+          <div className="br-del-blocked" role="status">
+            <TriangleAlert size={20} aria-hidden="true" />
+            <div>
+              <strong>{b.name} cannot be deleted yet</strong>
+              <p>{check.reason}</p>
+              {linked.length > 0 && <p className="br-del-linked">Still linked: <b>{linked.join(', ')}</b>.</p>}
+              <p>Move the therapists to another branch or remove them first. You can keep the branch archived in the meantime: archived branches are hidden and keep their history.</p>
+            </div>
+          </div>
+        )}
+        {check?.canDelete && (
+          <>
+            <p><b>{b.name}</b> will be deleted for good. This cannot be undone and the branch cannot be restored. Nothing else is linked to it, and the deletion is recorded in the Audit Logs.</p>
+            <div className="br-field">
+              <div className="br-field-head"><label htmlFor="br-del-name">Type <b>{b.name}</b> to confirm</label></div>
+              <div className="br-input"><input id="br-del-name" value={typed} onChange={(e) => { setTyped(e.target.value); setError('') }} autoComplete="off" autoFocus onKeyDown={(e) => { if (e.key === 'Enter' && matches && !busy) go() }} /></div>
+            </div>
+          </>
+        )}
+        {error && check?.canDelete !== false && <p className="br-form-error" role="alert">{error}</p>}
+      </div>
+      <footer className="br-modal-foot">
+        <span className="br-spacer" />
+        <button type="button" className="br-btn btn-line" onClick={onClose} disabled={busy}>{check && !check.canDelete ? 'Close' : 'Cancel'}</button>
+        {(!check || check.canDelete) && <button type="button" className="br-btn br-delete-confirm" onClick={go} disabled={!check?.canDelete || !matches || busy}>{busy ? 'Deleting…' : 'Delete permanently'}</button>}
+      </footer>
+    </Dialog>
+  )
+}
+
+export function DeletedDialog({ name, onClose }) {
+  return (
+    <Dialog title="Branch deleted" icon={CircleCheck} onClose={onClose}>
+      <div className="br-modal-body br-del-done">
+        <span className="br-del-check" aria-hidden="true"><CircleCheck size={34} /></span>
+        <p><b>{name}</b> was permanently deleted. It was recorded in the Audit Logs.</p>
+      </div>
+      <footer className="br-modal-foot">
+        <span className="br-spacer" />
+        <button type="button" className="br-btn primary" onClick={onClose} autoFocus>Done</button>
+      </footer>
+    </Dialog>
+  )
+}
+
 export default function BranchesPage({ user, onLogout }) {
   const [params, setParams] = useSearchParams()
   const tab = TABS.some((t) => t.key === params.get('status')) ? params.get('status') : 'all'
@@ -442,6 +533,11 @@ export default function BranchesPage({ user, onLogout }) {
     flash(warning || (kind === 'draft' ? 'Draft saved.' : kind === 'updated' ? 'Branch updated.' : 'Branch created.'))
     load()
   }
+  const onDeleted = (b) => {
+    setBranches((cur) => cur.filter((x) => x.id !== b.id))
+    setDialog({ type: 'deleted', branch: b })
+    load()
+  }
   const onActionDone = (kind) => {
     setDialog(null)
     flash({ archived: 'Branch archived.', restored: 'Branch restored.', approve: 'Branch approved and now Active.', decline: 'Application declined.' }[kind] || 'Done.')
@@ -453,6 +549,7 @@ export default function BranchesPage({ user, onLogout }) {
     onEdit: (b, section) => open('form', b, section),
     onArchive: (b) => open('archive', b),
     onRestore: (b) => open('restore', b),
+    onDelete: (b) => open('delete', b),
     onReview: (b) => open('review', b),
     onResend,
   }
@@ -546,6 +643,8 @@ export default function BranchesPage({ user, onLogout }) {
       {(dialog?.type === 'archive' || dialog?.type === 'restore') && (
         <ArchiveDialog b={dialog.branch} restore={dialog.type === 'restore'} onClose={close} run={runAction} onDone={onActionDone} />
       )}
+      {dialog?.type === 'delete' && <DeleteDialog b={dialog.branch} onClose={close} onDone={onDeleted} />}
+      {dialog?.type === 'deleted' && <DeletedDialog name={dialog.branch.name} onClose={close} />}
       {toast && <div className="br-toast" role="status"><CircleCheck size={16} /> {toast}</div>}
     </AdminPageShell>
   )

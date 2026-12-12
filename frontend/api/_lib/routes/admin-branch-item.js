@@ -4,19 +4,21 @@ import { Branch } from '../models/branch.js'
 import { requireSession } from '../session.js'
 import {
   SUBMIT_STATUSES, str, normalizeStatus, validateBranchInput, resolveOwner, loadPeople, loadBranchStats, hasPerson,
-  serializeBranch, branchNameTaken, auditBranch, missingRequirements,
+  serializeBranch, branchNameTaken, auditBranch, missingRequirements, branchDependents, deleteVerdict,
 } from '../adminBranches.js'
 import { checkManagerChoice, applyManagerChoice } from '../branchManagerChoice.js'
 import { tinProblem, billingChanges, readableValidatorError, TIN_NEEDED_MESSAGE } from '../branchBilling.js'
 
 // GET   /api/admin/branches/:id  -> one branch (with its tax & billing details)
+// GET   /api/admin/branches/:id?check=delete -> { canDelete, reason, dependents }: may it be deleted for good?
+// DELETE /api/admin/branches/:id { confirmName }  -> permanently deletes an ARCHIVED branch that nothing depends on
 // PATCH /api/admin/branches/:id
 //   { action: 'archive' | 'restore' | 'approve' | 'decline', reason? }  or
 //   { name, city, ..., owner, services, hours, draft? }  -> edit fields.
 // Super Admin only; every change is written to auditlogs.
 export default async function handler(req, res) {
-  if (req.method !== 'PATCH' && req.method !== 'GET') {
-    res.setHeader('Allow', 'GET, PATCH')
+  if (req.method !== 'PATCH' && req.method !== 'GET' && req.method !== 'DELETE') {
+    res.setHeader('Allow', 'GET, PATCH, DELETE')
     return res.status(405).json({ error: 'Method not allowed' })
   }
   const { id } = req.params
@@ -29,6 +31,22 @@ export default async function handler(req, res) {
 
     const branch = await Branch.findById(id)
     if (!branch) return res.status(404).json({ error: 'Branch not found.', code: 'NOT_FOUND' })
+    if (req.method === 'GET' && req.query?.check === 'delete') {
+      return res.json(deleteVerdict(branch, await branchDependents(ctx.db, branch._id)))
+    }
+    if (req.method === 'DELETE') {
+      // The name must be typed exactly, and everything is checked again here: the browser's view can be out of date.
+      const typed = str(req.body?.confirmName)
+      if (typed !== str(branch.branch_name)) return res.status(422).json({ error: 'Type the branch name exactly to confirm.', code: 'CONFIRM_NAME', fields: { confirmName: 'Type the branch name exactly.' } })
+      const dependents = await branchDependents(ctx.db, branch._id)
+      const verdict = deleteVerdict(branch, dependents)
+      if (!verdict.canDelete) return res.status(409).json({ error: verdict.reason, code: 'BRANCH_NOT_DELETABLE', dependents })
+      // The audit entry is written first: if it cannot be recorded, nothing is deleted.
+      await auditBranch(ctx, 'branch_deleted', branch, `Permanently deleted archived branch "${branch.branch_name}".`, { city: branch.city || null, archived_at: branch.archived_at || null })
+      const gone = await ctx.db.collection('branchs').deleteOne({ _id: branch._id, status: 'Archived' })
+      if (!gone.deletedCount) return res.status(409).json({ error: 'This branch changed. Reload and try again.', code: 'CHANGED' })
+      return res.json({ ok: true, id: String(branch._id), name: branch.branch_name })
+    }
     if (req.method === 'GET') {
       const [stats0, people0] = await Promise.all([loadBranchStats(ctx.db), loadPeople(ctx.db, [branch])])
       return res.json({ branch: serializeBranch(branch.toObject(), { stats: stats0, people: people0 }) })

@@ -325,3 +325,17 @@
 .brm-checks .bad { color: #9a4a06; }
 .brm-next { padding: 12px 14px; border: 1px solid #e3ede9; border-radius: 14px; background: #f3f8f6; }
 .brm-next ol { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; font-weight: 600; line-height: 1.7; }
+
+/* Permanent delete (archived branches only): a quiet button on the card, a stronger one in the dialog. */
+.br-delete-btn { width: 100%; margin-top: 8px; background: transparent; color: #8a2a1f; border-color: transparent; font-size: 13px; }
+.br-delete-btn:hover:not(:disabled) { background: #fdf0ee; }
+.br-delete-confirm { background: #b3261e; color: #fff; }
+.br-delete-confirm:hover:not(:disabled) { background: #8f1d17; }
+.br-del-blocked { display: flex; gap: 12px; padding: 14px 16px; border: 1px solid #f2c38e; border-radius: 14px; background: #fff8ee; color: #8a4a0f; }
+.br-del-blocked > svg { flex: none; margin-top: 2px; color: #e0701a; }
+.br-del-blocked p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+.br-del-blocked strong { font-size: 15px; }
+.br-del-linked b { color: #1b3a30; }
+.br-del-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding-top: 8px; }
+.br-del-check { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: #e3f4e8; color: #17744a; }
+.br-del-done p { margin: 0; font-size: 15px; line-height: 1.55; }

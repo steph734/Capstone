@@ -199,6 +199,30 @@ export function serializeBranch(b, { stats, people = new Map() }) {
   }
 }
 
+// What still depends on a branch. Permanent deletion is refused while any of this exists: it would orphan the therapists'
+// records and the appointment history (and through them the patients' history), which cannot be rebuilt.
+export async function branchDependents(db, branchId) {
+  const therapists = await db.collection('employees').find({ branch_id: branchId }, { projection: { _id: 1 } }).toArray()
+  const ids = therapists.map((e) => e._id)
+  const [appointments, managers, leaveRequests] = await Promise.all([
+    ids.length ? db.collection('appointments').countDocuments({ employee_id: { $in: ids } }) : 0,
+    db.collection('users').countDocuments({ branch_id: branchId }),
+    db.collection('leave_request').countDocuments({ branch_id: branchId }),
+  ])
+  return { therapists: ids.length, appointments, managers, leaveRequests }
+}
+
+// Can this branch be deleted for good? Only an archived, non-main branch with nothing linked to it.
+export function deleteVerdict(branch, dependents) {
+  const archived = normalizeStatus(branch.status) === 'Archived'
+  const linked = Object.values(dependents).some((n) => n > 0)
+  let reason = ''
+  if (!archived) reason = 'Only an archived branch can be deleted permanently.'
+  else if (branch.is_main) reason = 'The main branch cannot be deleted.'
+  else if (linked) reason = 'This branch still has therapists or appointment history linked to it. Deleting it would erase that history.'
+  return { canDelete: !reason, reason, dependents }
+}
+
 // Writes the action to `auditlogs` (the app's insert-only trail, throws if it cannot be recorded), which feeds the Super
 // Admin Audit Logs page.
 export async function auditBranch(ctx, action, branch, description, extra = {}) {

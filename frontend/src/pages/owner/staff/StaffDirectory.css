@@ -317,3 +317,20 @@
   .sd-root .sd-stats .sd-stat .sd-stat-num { font-size: 23px; }
   .sd-root .sd-stats .sd-stat .sd-stat-lbl { font-size: 12px; }
 }
+
+/* Permanent delete (archived staff only) and the shared success dialog. */
+.sd-icon-btn.danger { color: #b3261e; }
+.sd-icon-btn.danger:hover { background: #fdf0ee; border-color: #f2c0bb; }
+.sd-btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 20px; border: 0; border-radius: 12px; background: #b3261e; color: #fff; font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+.sd-btn-danger:hover:not(:disabled) { background: #8f1d17; }
+.sd-btn-danger:disabled { opacity: .45; cursor: not-allowed; }
+.sd-del-label { display: block; margin: 16px 0 6px; font-size: 13.5px; font-weight: 600; color: #1b3a30; }
+.sd-del-input { width: 100%; box-sizing: border-box; height: 46px; padding: 0 14px; border: 1.5px solid #dde7e2; border-radius: 12px; background: #fff; color: #1b3a30; font: inherit; font-size: 15px; outline: none; }
+.sd-del-input:focus { border-color: #234b3f; box-shadow: 0 0 0 3px rgba(35, 75, 63, .12); }
+.sd-del-blocked { display: flex; gap: 12px; margin-top: 12px; padding: 14px 16px; border: 1px solid #f2c38e; border-radius: 14px; background: #fff8ee; color: #8a4a0f; }
+.sd-del-blocked > svg { flex: none; margin-top: 2px; color: #e0701a; }
+.sd-del-blocked p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: #8a4a0f; }
+.sd-del-blocked b { color: #1b3a30; }
+.sd-done { text-align: center; }
+.sd-done .sd-modal-foot { justify-content: center; }
+.sd-done-check { width: 60px; height: 60px; margin: 0 auto 12px; display: grid; place-items: center; border-radius: 50%; background: #e3f4e8; color: #17744a; }

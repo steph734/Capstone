@@ -209,3 +209,27 @@ export function validateStaffEdit(body, current, { branchIds = [], today = manil
   if (Object.keys(errors).length) return { status: 400, error: 'Please fix the highlighted fields.', fields: errors }
   return { set, changes, emailChanged }
 }
+
+// ── Permanent delete ─────────────────────────────────────────────────────────
+// What still hangs on a staff member. Deleting them for good is refused while any of this exists: appointment history,
+// session notes, attendance, leave and patient assignments belong to the clinic's (and the patients') records.
+export const STAFF_HISTORY = [
+  ['appointments', 'appointments', 'employee_id', 'appointment'],
+  ['therapy_notes', 'session notes', 'employee_id', 'session note'],
+  ['attendance', 'attendance records', 'employee', 'attendance record'],
+  ['leave_request', 'leave requests', 'employee', 'leave request'],
+  ['patient_assign', 'patient assignments', 'employee_id', 'patient assignment'],
+]
+export async function staffDependents(db, employeeId) {
+  const out = {}
+  await Promise.all(STAFF_HISTORY.map(async ([collection, , field]) => { out[collection] = await db.collection(collection).countDocuments({ [field]: employeeId }) }))
+  return out
+}
+export function staffDeleteVerdict(employee, dependents, { typedName = null } = {}) {
+  let reason = ''
+  if (!employee.archived) reason = 'Archive this staff member first. Only archived staff can be deleted permanently.'
+  else if (employee.status === 'terminated') reason = 'Terminated staff keep their record.'
+  else if (Object.values(dependents).some((n) => n > 0)) reason = 'This staff member still has appointment or care history linked to them. Deleting them would erase it, so their record is kept.'
+  return { canDelete: !reason, reason, dependents }
+}
+export const dependentsText = (dependents) => STAFF_HISTORY.filter(([c]) => dependents[c] > 0).map(([c, , , one]) => `${dependents[c]} ${one}${dependents[c] === 1 ? '' : 's'}`).join(', ')

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Archive, ArrowUpDown, CalendarDays, ChevronDown, Eye, FileText, Filter, Lock, Pencil, Plus, RotateCcw, Search, X } from 'lucide-react'
+import { Archive, ArrowUpDown, CalendarDays, Check, ChevronDown, Eye, FileText, Filter, Lock, Pencil, Plus, RotateCcw, Search, Trash2, TriangleAlert, X } from 'lucide-react'
 import { authFetch } from '../../../utils/session'
 import { openSignedFile, API_BASE } from '../../../utils/api'
 import {
@@ -122,7 +122,7 @@ function ViewModal({ staff, initialTab = 'info', onClose, onEdit }) {
     ['Employment', [['Branch', staff.branch], ['Date hired', staff.dateHired ? fmtDay(staff.dateHired) : '—'], ['Employment', staff.employment], ['Employee ID', staff.employeeId], ['Caseload', `${staff.caseload} ${staff.caseload === 1 ? 'patient' : 'patients'}`]]],
     ['Contact', [['Email', staff.email], ['Phone', staff.phone]]],
   ]
-  const canEdit = !staff.terminated
+  const canEdit = !staff.terminated && !staff.archived // an archived record is restored or deleted, not edited
   return (
     <Modal label={`${staff.name}, details`} onClose={onClose} className="sd-view">
       <header className="sd-view-head">
@@ -280,6 +280,76 @@ function ArchiveDialog({ staff, restoring, onClose, onDone }) {
   )
 }
 
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
+const HISTORY_LABEL = { appointments: 'appointment', therapy_notes: 'session note', attendance: 'attendance record', leave_request: 'leave request', patient_assign: 'patient assignment' }
+
+// "Delete permanently?" The server decides whether it is allowed (GET delete-check) and checks again when deleting.
+// Only an archived staff member with no appointment / note / attendance history can be deleted: that history is not ours to erase.
+export function DeleteDialog({ staff, onClose, onDone }) {
+  const [check, setCheck] = useState(null) // { canDelete, reason, dependents } | { error }
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let alive = true
+    authFetch(`/api/staff/${staff.id}/delete-check`).then((d) => { if (alive) setCheck(d) }).catch((e) => { if (alive) setCheck({ error: e.message || 'Could not check this staff member.' }) })
+    return () => { alive = false }
+  }, [staff.id])
+
+  const matches = typed.trim() === staff.name
+  const go = async () => {
+    setBusy(true); setError('')
+    try { await authFetch(`/api/staff/${staff.id}/permanent`, { method: 'DELETE', body: { confirmName: typed.trim() } }); onDone(staff) } catch (err) {
+      setError(err.message || 'Could not delete this staff member.'); setBusy(false)
+      if (err.code === 'STAFF_NOT_DELETABLE') setCheck({ canDelete: false, reason: err.message, dependents: err.data?.dependents || {} })
+    }
+  }
+  const linked = Object.entries(check?.dependents || {}).filter(([, n]) => n > 0).map(([k, n]) => plural(n, HISTORY_LABEL[k] || k))
+
+  return (
+    <Modal label="Delete staff permanently" onClose={onClose} locked={busy} className="sd-confirm">
+      <h2>Delete {staff.name} permanently?</h2>
+      {!check && <p>Checking what is linked to {staff.name}…</p>}
+      {check?.error && <p className="sd-error" role="alert">{check.error}</p>}
+      {check && !check.error && !check.canDelete && (
+        <div className="sd-del-blocked" role="status">
+          <TriangleAlert size={20} aria-hidden="true" />
+          <div>
+            <strong>{staff.name} cannot be deleted</strong>
+            <p>{check.reason}</p>
+            {linked.length > 0 && <p>Still linked: <b>{linked.join(', ')}</b>.</p>}
+            <p>You can keep them archived. Archived staff are hidden from the active list and cannot be assigned to patients.</p>
+          </div>
+        </div>
+      )}
+      {check?.canDelete && (
+        <>
+          <p>This deletes <b>{staff.name}</b>, their sign-in account, documents and invites from the system and the database. It cannot be undone. The deletion is recorded in the Audit Logs.</p>
+          <label className="sd-del-label" htmlFor="sd-del-name">Type <b>{staff.name}</b> to confirm</label>
+          <input id="sd-del-name" className="sd-del-input" value={typed} autoComplete="off" autoFocus onChange={(e) => { setTyped(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Enter' && matches && !busy) go() }} />
+        </>
+      )}
+      {error && check?.canDelete !== false && <p className="sd-error" role="alert">{error}</p>}
+      <div className="sd-modal-foot flat">
+        <button type="button" className="sd-btn-outline" onClick={onClose} disabled={busy}>{check && !check.canDelete ? 'Close' : 'Cancel'}</button>
+        {(!check || check.canDelete) && <button type="button" className="sd-btn-danger" onClick={go} disabled={!check?.canDelete || !matches || busy}>{busy ? 'Deleting…' : 'Delete permanently'}</button>}
+      </div>
+    </Modal>
+  )
+}
+
+// One success dialog for archive, restore and permanent delete.
+export function DoneDialog({ title, children, onClose }) {
+  return (
+    <Modal label={title} onClose={onClose} className="sd-confirm sd-done">
+      <span className="sd-done-check" aria-hidden="true"><Check size={30} strokeWidth={3} /></span>
+      <h2>{title}</h2>
+      <p>{children}</p>
+      <div className="sd-modal-foot flat"><button type="button" className="sd-btn-solid" onClick={onClose} data-autofocus>Done</button></div>
+    </Modal>
+  )
+}
+
 // ── Page body ────────────────────────────────────────────────────────────────
 export default function StaffDirectory({ onAddStaff, refreshKey = 0 }) {
   const [params, setParams] = useSearchParams()
@@ -366,7 +436,8 @@ export default function StaffDirectory({ onAddStaff, refreshKey = 0 }) {
   // After an edit / archive: swap the row in place (no full reload), then refresh counts quietly.
   const patchRow = (row) => setData((d) => ({ ...d, items: d.items.map((s) => (s.id === row.id ? row : s)) }))
   const afterSave = (row) => { patchRow(row); setModal(null); showToast('Changes saved'); reload() }
-  const afterArchive = (row, restored) => { setModal(null); showToast(restored ? `${row.name} was restored.` : `${row.name} was archived.`); reload() }
+  const afterArchive = (row, restored) => { setModal({ kind: 'done', title: restored ? 'Staff restored' : 'Staff archived', text: restored ? `${row.name} is listed with active staff again and can be assigned to patients.` : `${row.name} was moved to Archived. They can no longer be assigned to patients, and you can restore them any time.` }); reload() }
+  const afterDelete = (s) => { setModal({ kind: 'done', title: 'Staff permanently deleted', text: `${s.name} was deleted from the system and the database. It was recorded in the Audit Logs.` }); reload() }
   const onAppsChanged = () => reload()
 
   const stats = [
@@ -380,7 +451,9 @@ export default function StaffDirectory({ onAddStaff, refreshKey = 0 }) {
   const actions = (s) => (
     <div className="sd-actions">
       <button type="button" className="sd-icon-btn view" onClick={() => setModal({ kind: 'view', staff: s })} title="View" aria-label={`View ${s.name}`}><Eye size={16} aria-hidden="true" /></button>
-      {!s.terminated && <button type="button" className="sd-icon-btn edit" onClick={() => setModal({ kind: 'edit', staff: s })} title="Edit" aria-label={`Edit ${s.name}`}><Pencil size={16} aria-hidden="true" /></button>}
+      {!s.terminated && (s.archived
+        ? <button type="button" className="sd-icon-btn danger" onClick={() => setModal({ kind: 'delete', staff: s })} title="Delete permanently" aria-label={`Delete ${s.name} permanently`}><Trash2 size={16} aria-hidden="true" /></button>
+        : <button type="button" className="sd-icon-btn edit" onClick={() => setModal({ kind: 'edit', staff: s })} title="Edit" aria-label={`Edit ${s.name}`}><Pencil size={16} aria-hidden="true" /></button>)}
       {!s.terminated && !mobile && (s.archived
         ? <button type="button" className="sd-icon-btn mute" onClick={() => setModal({ kind: 'archive', staff: s, restoring: true })} title="Restore" aria-label={`Restore ${s.name}`}><RotateCcw size={16} aria-hidden="true" /></button>
         : <button type="button" className="sd-icon-btn mute" onClick={() => setModal({ kind: 'archive', staff: s })} title="Archive" aria-label={`Archive ${s.name}`}><Archive size={16} aria-hidden="true" /></button>)}
@@ -524,6 +597,8 @@ export default function StaffDirectory({ onAddStaff, refreshKey = 0 }) {
 
       {modal?.kind === 'view' && <ViewModal staff={modal.staff} initialTab={modal.tab} onClose={() => setModal(null)} onEdit={(s) => setModal({ kind: 'edit', staff: s })} />}
       {modal?.kind === 'edit' && <EditModal staff={modal.staff} branches={branchOptions} onClose={() => setModal(null)} onSaved={afterSave} onViewDocs={(s) => setModal({ kind: 'view', staff: s, tab: 'docs' })} />}
+      {modal?.kind === 'delete' && <DeleteDialog staff={modal.staff} onClose={() => setModal(null)} onDone={afterDelete} />}
+      {modal?.kind === 'done' && <DoneDialog title={modal.title} onClose={() => setModal(null)}>{modal.text}</DoneDialog>}
       {modal?.kind === 'archive' && <ArchiveDialog staff={modal.staff} restoring={modal.restoring} onClose={() => setModal(null)} onDone={afterArchive} />}
       {modal?.kind === 'apps' && <ApplicationsModal initialId={modal.id} branches={branchOptions} onClose={() => setModal(null)} onChanged={onAppsChanged} toast={showToast} />}
       {toast}

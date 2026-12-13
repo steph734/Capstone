@@ -3,6 +3,8 @@
 //   PATCH /api/staff/:id                 edit one staff member (allowlisted fields only, audited)
 //   GET   /api/staff/:id/documents       the documents, read only (no file bytes; open one through its signed link)
 //   POST  /api/staff/:id/archive         { archived: true|false }
+//   GET   /api/staff/:id/delete-check    { canDelete, reason, dependents }: may this archived staff member be deleted for good?
+//   DELETE /api/staff/:id/permanent      { confirmName }  deletes an ARCHIVED staff member with no history, and their account
 //   GET   /api/staff/applications?limit  the "For review" panel / modal { items, total, readyCount }
 //   POST  /api/staff/applications/:id/approve         { dateHired, branchId? }  approve and hire
 //   POST  /api/staff/applications/:id/request-upload  { type, note }            ask for a new upload of one document
@@ -15,10 +17,10 @@ import { getMongo, getDb } from '../mongo.js'
 import { requireSession } from '../session.js'
 import { BRANCH_STAFF, branchScope } from '../branchScope.js'
 import {
-  DOC_TYPES, DOC_LABELS, LEGACY_DOC_KEY, STATUS, toId, httpError, auditStaff, fullName, assertCanManage, issueInvite, docsFor, appBase,
+  DOC_TYPES, DOC_LABELS, LEGACY_DOC_KEY, STATUS, toId, httpError, auditStaff, fullName, assertCanManage, issueInvite, docsFor, appBase, deleteFile,
 } from '../staffOnboarding.js'
 import { sendAccountReadyEmail, sendReuploadRequestEmail, sendDocumentsReminderEmail, sendEmailChangedEmail } from '../staffOnboardingEmails.js'
-import { staffRow, staffCounts, queryStaff, orderApplications, applicationStatus, validateStaffEdit, manilaDay } from '../staffDirectory.js'
+import { staffRow, staffCounts, queryStaff, orderApplications, applicationStatus, validateStaffEdit, manilaDay, staffDependents, staffDeleteVerdict } from '../staffDirectory.js'
 
 const DECIDERS = ['Owner', 'Super Admin', 'Manager']
 const EDITORS = ['Owner', 'Super Admin']
@@ -186,6 +188,51 @@ export const staffArchive = route(async (req, res, db) => {
   await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: archived ? 'staff_archived' : 'staff_restored', staffId: employee._id, description: `${archived ? 'Archived' : 'Restored'} ${fullName(employee)}.` })
   await db.collection('employees').updateOne({ _id: employee._id }, { $set: { archived, archived_at: archived ? new Date() : null, updated_at: new Date() } })
   return res.json({ ok: true, staff: await rowFor(db, employee._id) })
+})
+
+// Permanent delete. Only an archived staff member with no appointment / note / attendance / leave history. It removes the
+// staff record, the sign-in account and sessions, documents and their files, invites, availability and notifications.
+// The audit entry is written first: if it cannot be recorded, nothing is deleted.
+export const staffDeleteCheck = route(async (req, res, db) => {
+  if (!only('GET', req, res)) return
+  const t = await target(req, res, db, EDITORS, assertCanManage)
+  if (!t) return
+  res.setHeader('Cache-Control', 'no-store')
+  return res.json(staffDeleteVerdict(t.employee, await staffDependents(db, t.employee._id)))
+})
+
+export const staffDelete = route(async (req, res, db) => {
+  if (!only('DELETE', req, res)) return
+  const t = await target(req, res, db, EDITORS, assertCanManage)
+  if (!t) return
+  const { ctx, employee } = t
+  const name = fullName(employee)
+  if (String(req.body?.confirmName || '').trim() !== name) throw Object.assign(httpError(422, 'Type the staff member\'s name exactly to confirm.', 'CONFIRM_NAME'), { fields: { confirmName: 'Type the name exactly.' } })
+  const dependents = await staffDependents(db, employee._id)
+  const verdict = staffDeleteVerdict(employee, dependents)
+  if (!verdict.canDelete) return res.status(409).json({ error: verdict.reason, code: 'STAFF_NOT_DELETABLE', dependents })
+
+  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_deleted', staffId: employee._id, description: `Permanently deleted archived staff member ${name}.`, meta: { role: employee.specialty || employee.position || null, archived_at: employee.archived_at || null } })
+  const docs = await db.collection('staff_documents').find({ staff_id: employee._id }).toArray()
+  const fileKeys = [...docs.map((d) => d.file_key), ...Object.values(employee.documents || {}), employee.profile_picture?.storage_key].filter(Boolean)
+  const user = employee.user_id ? await db.collection('users').findOne({ _id: employee.user_id }, { projection: { role: 1, email: 1 } }) : null
+
+  const gone = await db.collection('employees').deleteOne({ _id: employee._id, archived: true })
+  if (!gone.deletedCount) return res.status(409).json({ error: 'This staff member changed. Reload and try again.', code: 'CHANGED' })
+  await Promise.all([
+    db.collection('staff_documents').deleteMany({ staff_id: employee._id }),
+    db.collection('staff_invites').deleteMany({ staff_id: employee._id }),
+    db.collection('therapist_availability').deleteMany({ therapist: employee._id }),
+    // The sign-in account goes too, but only if it really is a therapist account.
+    user && user.role === 'Therapist' ? Promise.all([
+      db.collection('users').deleteOne({ _id: user._id }),
+      db.collection('sessions').deleteMany({ user_id: user._id }),
+      db.collection('user_profiles').deleteMany({ user_id: user._id }),
+      db.collection('notifications').deleteMany({ recipient_email: String(user.email || '').toLowerCase() }),
+    ]) : null,
+  ])
+  await Promise.all(fileKeys.map((k) => deleteFile(k)))
+  return res.json({ ok: true, id: String(employee._id), name })
 })
 
 // Read-only documents of one staff member. Viewing goes through the signed-link routes (audited there).

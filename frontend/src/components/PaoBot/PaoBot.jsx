@@ -57,14 +57,23 @@ export default function PaoBot({ user }) {
     return () => { clearTimeout(show); clearTimeout(hide) }
   }, [hidden])
 
-  // Red dot: any ticket with a reply I haven't read. Refreshed every minute.
+  // Orange badge: any ticket with a reply I haven't read. Refreshed every minute and whenever the Help page changes a ticket.
   const refreshTickets = useCallback(() => (!getSessionToken() ? Promise.resolve() : listTickets()).then((b) => { if (b) { setTickets(b.tickets); setUnread(b.unread) } }).catch(() => {}), [])
   useEffect(() => {
     if (hidden) return undefined
     refreshTickets()
     const t = setInterval(refreshTickets, 60000)
-    return () => clearInterval(t)
+    window.addEventListener('support:changed', refreshTickets)
+    return () => { clearInterval(t); window.removeEventListener('support:changed', refreshTickets) }
   }, [hidden, refreshTickets])
+
+  // "Chat with Pao" on the Help page opens the chat.
+  useEffect(() => {
+    if (hidden) return undefined
+    const openChat = () => { setOpen(true); setHint(false) }
+    window.addEventListener('pao:open', openChat)
+    return () => window.removeEventListener('pao:open', openChat)
+  }, [hidden])
 
   useEffect(() => { if (open && quick === null) getQuick().then(setQuick).catch(() => setQuick([])) }, [open, quick])
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [msgs, typing, open, view])

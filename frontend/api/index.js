@@ -126,6 +126,7 @@ import ownerLeaveRequests from './_lib/routes/owner-leave-requests.js'
 import notifications from './_lib/routes/notifications.js'
 import faq from './_lib/routes/faq.js'
 import support from './_lib/routes/support.js'
+import supportConfigRoute from './_lib/routes/support-config.js'
 import adminSupport from './_lib/routes/admin-support.js'
 import { withUpload as adminTickets } from './_lib/routes/admin-tickets.js'
 import adminFaqs from './_lib/routes/admin-faqs.js'
@@ -373,6 +374,8 @@ app.all('/api/notifications', notifications)
 app.all('/api/faq/quick', faq)
 app.all('/api/faq/ask', faq)
 app.all('/api/faq/:id/feedback', faq)
+app.all('/api/support/config', supportConfigRoute)
+app.all('/api/support/tickets/:id/status', support)
 app.all('/api/support/tickets/:id/messages', support)
 app.all('/api/support/tickets/:id', support)
 app.all('/api/support/tickets', support)

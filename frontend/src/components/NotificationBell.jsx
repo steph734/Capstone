@@ -48,7 +48,8 @@ export default function NotificationBell({ email }) {
     load()
     const timer = setInterval(load, POLL_MS)
     window.addEventListener('focus', load)
-    return () => { clearInterval(timer); window.removeEventListener('focus', load) }
+    window.addEventListener('support:changed', load)
+    return () => { clearInterval(timer); window.removeEventListener('focus', load); window.removeEventListener('support:changed', load) }
   }, [load])
 
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), 8000); return () => clearTimeout(t) }, [toast])

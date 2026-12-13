@@ -104,7 +104,7 @@ export default async function handler(req, res) {
         ...(attachments.length ? { attachments } : {}), message_created_at: now,
       })
       const set = { ticket_updated_at: now }
-      if (!internal) { set.last_message_at = now; set.unread_by_requester = true; if (!t.first_response_at) set.first_response_at = now }
+      if (!internal) { set.last_message_at = now; set.unread_by_requester = true; set.last_reply_by = 'support'; if (!t.first_response_at) set.first_response_at = now }
       await tickets.updateOne({ _id: t._id }, { $set: set })
       // The requester is told that there is a reply: never the text, never who wrote it. Internal notes notify nobody.
       if (!internal) await notifyRequester(db, t, `Support replied to your ticket ${t.ticket_no}. Open Help & Support to read it.`)
@@ -127,7 +127,7 @@ export default async function handler(req, res) {
       await tickets.updateOne({ _id: t._id }, {
         $set: {
           status: 'resolved', resolved_at: now, resolved_by: user._id, resolution_code: code, resolution_notes: notes, resolution_draft: '',
-          ticket_updated_at: now, last_message_at: now, unread_by_requester: true, ...(t.first_response_at ? {} : { first_response_at: now }),
+          ticket_updated_at: now, last_message_at: now, unread_by_requester: true, last_reply_by: 'support', ...(t.first_response_at ? {} : { first_response_at: now }),
         },
       })
       // The notes become a public message, so the requester's existing ticket view shows the resolution (no change needed there).

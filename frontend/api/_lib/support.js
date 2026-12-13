@@ -16,6 +16,11 @@ export const FAQ_CATEGORIES = ['appointments', 'notes', 'games', 'billing', 'acc
 export const FAQ_ROLES = ['owner', 'therapist', 'patient', 'guardian']
 export const OPEN_STATUSES = ['open', 'in_progress', 'waiting_on_user']
 
+// Tickets are stored as TCK-1008 (the database pattern); people see them as #TP-1008.
+export const displayNo = (no) => String(no || '').replace(/^TCK-/, 'TP-')
+export const MAX_ATTACHMENTS = 3
+export const ATTACH_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf']
+
 export const httpError = (status, message, code) => Object.assign(new Error(message), { status, code })
 
 // App role -> the roles the support collections use. The app's "Patient"
@@ -47,10 +52,11 @@ export function rateLimit(key, limit, windowMs) {
   if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < windowMs)) hits.delete(k)
   return true
 }
-// Tickets: 5 / hour / user, counted from the database so it holds across instances.
+// Tickets: 10 / hour / user, counted from the database so it holds across instances.
+export const TICKETS_PER_HOUR = 10
 export async function ticketRateOk(db, userId) {
   const n = await db.collection('support_tickets').countDocuments({ requester_id: userId, ticket_created_at: { $gte: new Date(Date.now() - 3600000) } })
-  return n < 5
+  return n < TICKETS_PER_HOUR
 }
 
 // ── Ticket numbers: TCK-<seq> from an atomic counter ────────────────────────
@@ -99,6 +105,28 @@ export async function uploadScreenshot(ticketId, file) {
   if (error) throw httpError(502, 'Could not store the screenshot. Please try again or send the ticket without it.')
   return { file_name: cleanStr(file.originalname, 255) || 'screenshot', file_path: path, file_type: file.mimetype, file_size: new Int32(file.size) }
 }
+// A file added to a ticket or a reply: PNG, JPG, WebP or PDF, up to 5 MB. The type is checked from the file's own bytes,
+// the name is made safe, and the file is stored privately (opened only through a short-lived signed link).
+function attachmentMagicOk(buf, type) {
+  if (type === 'application/pdf') return buf.length > 5 && buf.subarray(0, 4).toString() === '%PDF'
+  return magicOk(buf, type)
+}
+const safeFileName = (n) => cleanStr(String(n || 'file').replace(/[\\/]/g, '_').replace(/[^\w.\- ()]+/g, '_'), 120) || 'file'
+export async function uploadAttachment(ticketId, file) {
+  if (!ATTACH_TYPES.includes(file.mimetype) || !attachmentMagicOk(file.buffer, file.mimetype)) throw httpError(400, 'Attach a PNG, JPG, WebP or PDF file.')
+  if (file.size > MAX_IMAGE_BYTES) throw httpError(400, 'Each file can be up to 5 MB.')
+  let supabase
+  try { supabase = getSupabaseAdmin() } catch { throw httpError(503, 'File uploads are unavailable right now. You can still send the ticket without a file.', 'NO_STORAGE') }
+  const ext = file.mimetype === 'application/pdf' ? 'pdf' : file.mimetype.split('/')[1].replace('jpeg', 'jpg')
+  const path = `tickets/${ticketId}/${crypto.randomUUID()}.${ext}`
+  let { error } = await supabase.storage.from(BUCKET).upload(path, file.buffer, { contentType: file.mimetype, upsert: false })
+  if (error && /not found|bucket/i.test(error.message)) {
+    await supabase.storage.createBucket(BUCKET, { public: false }).catch(() => {})
+    ;({ error } = await supabase.storage.from(BUCKET).upload(path, file.buffer, { contentType: file.mimetype, upsert: false }))
+  }
+  if (error) throw httpError(502, 'Could not store a file. Please try again or send without it.')
+  return { file_name: safeFileName(file.originalname), file_path: path, file_type: file.mimetype, file_size: new Int32(file.size) }
+}
 export async function signedUrl(path) {
   const { data, error } = await getSupabaseAdmin().storage.from(BUCKET).createSignedUrl(path, 60)
   if (error || !data?.signedUrl) throw httpError(502, 'Could not open the attachment.')
@@ -141,9 +169,12 @@ export async function notifyNewTicket(db, ticket) {
 export async function notifyRequester(db, ticket, what) {
   const u = await db.collection('users').findOne({ _id: ticket.requester_id }, { projection: { email: 1, full_name: 1 } })
   if (!u) return
+  const replied = /replied/i.test(what)
+  const no = displayNo(ticket.ticket_no)
+  // Titles and bodies never contain the message text; the email carries a link only and opens after sign-in.
   await notifyUser(db, {
-    email: u.email, name: u.full_name, type: 'support', title: `Your ticket ${ticket.ticket_no} was updated`,
-    body: what, link: `/help?ticket=${ticket._id}`, emailIt: true, ticketId: ticket._id,
+    email: u.email, name: u.full_name, type: 'support', title: replied ? `Support replied to #${no}` : `Update on #${no}`,
+    body: replied ? `Support replied to your ticket #${no}. Open Help & Support to read it.` : String(what).replace(ticket.ticket_no, `#${no}`), link: `/help?ticket=${ticket._id}`, emailIt: true, ticketId: ticket._id,
   })
 }
 

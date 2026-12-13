@@ -125,7 +125,7 @@ export default async function handler(req, res) {
       await messages.insertOne({ ticket_id: tid, sender_id: user._id, sender_role: 'super_admin', body, is_internal: internal, message_created_at: now })
       const set = { ticket_updated_at: now }
       if (!internal) {
-        set.last_message_at = now; set.unread_by_requester = true
+        set.last_message_at = now; set.unread_by_requester = true; set.last_reply_by = 'support'
         if (!t.first_response_at) set.first_response_at = now
       }
       await tickets.updateOne({ _id: tid }, { $set: set })

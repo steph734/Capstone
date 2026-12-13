@@ -44,7 +44,7 @@ import MessagesPage from './pages/MessagesPage'
 import SubscriptionPage from './pages/SubscriptionPage'
 import TermsPolicies from './pages/patient/TermsPolicies'
 import SettingsPage from './pages/SettingsPage'
-import HelpPage from './pages/HelpPage'
+import HelpSupportPage from './pages/help/HelpSupportPage'
 import UpdatePaymentPage from './pages/UpdatePaymentPage'
 import PaymentHistoryPage from './pages/PaymentHistoryPage'
 import BookAppointmentPage from './pages/BookAppointmentPage'
@@ -85,7 +85,6 @@ import GameBuilderPage from './pages/admin/GameBuilderPage'
 import SupportTicketsPage from './pages/admin/SupportTicketsPage'
 import TicketDetailPage from './pages/admin/tickets/TicketDetailPage'
 import SupportFaqsPage from './pages/admin/SupportFaqsPage'
-import SupportHelpPage from './pages/SupportHelpPage'
 import PaoBot from './components/PaoBot/PaoBot'
 import PatientReschedule from './components/reschedule/PatientReschedule'
 import { clearPaoSession } from './components/PaoBot/api'
@@ -1651,10 +1650,8 @@ function App() {
           path="/help" 
           element={
             isAuthenticated ? (
-              currentUser?.role === 'Patient' ? (
-                <HelpPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
-              ) : (currentUser?.role === 'Owner' || currentUser?.role === 'Therapist') ? (
-                <SupportHelpPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
+              (currentUser?.role === 'Patient' || currentUser?.role === 'Owner' || currentUser?.role === 'Therapist') ? (
+                <HelpSupportPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={getHomePath(currentUser?.role)} replace />
               )

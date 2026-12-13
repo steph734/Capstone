@@ -444,3 +444,15 @@
   .cal-day-header   { font-size: 11px; }
   .dot-sm           { width: 6px; height: 6px; }
 }
+
+/* ── Half day / closed day (set by the owner's Session calendar) ── */
+.dot-half { background: linear-gradient(90deg, #2563eb 50%, #dbeafe 50%); border: 1.5px solid #2563eb; box-sizing: border-box; }
+.day-banner { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 12px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.day-banner svg { flex: none; }
+.day-banner.half { background: #e8f0ff; color: #1e3a8a; }
+.day-banner.closed { background: #fde8e8; color: #991b1b; }
+.day-chip { padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.day-chip.half { background: #e8f0ff; color: #2563eb; }
+.day-chip.closed { background: #fde8e8; color: #b91c1c; }
+.selected-date-info { margin-right: auto; }
+.cal-closed.cal-selected { opacity: 1; }

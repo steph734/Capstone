@@ -64,8 +64,10 @@ export default async function handler(req, res) {
 
     // The clinic's closed and half days for this therapist's branch ("Y-M-D" like the other lists).
     const closures = {}
+    let branchName = ''
     if (employeeId) {
       const branch = await branchOfEmployee(db, employeeId)
+      if (branch) { const b = await db.collection('branchs').findOne({ _id: (branch instanceof mongoose.Types.ObjectId ? branch : new mongoose.Types.ObjectId(String(branch))) }, { projection: { branch_name: 1 } }).catch(() => null); branchName = b?.branch_name || '' }
       const pad = (n) => String(n).padStart(2, '0')
       const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
       const map = await exceptionsForBranchRange(db, branch, `${year}-${pad(month + 1)}-01`, `${year}-${pad(month + 1)}-${pad(last)}`)
@@ -73,7 +75,7 @@ export default async function handler(req, res) {
     }
 
     res.setHeader('Cache-Control', 'no-store')
-    return res.status(200).json({ booked, full, closures })
+    return res.status(200).json({ booked, full, closures, branchName })
   } catch (err) {
     console.error('appointments/availability error:', err)
     return res.status(500).json({ error: err.message || 'Could not load availability.' })

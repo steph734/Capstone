@@ -67,6 +67,13 @@ describe('while maintenance is active', () => {
     expect((await call({ path: '/api/system', query: { action: 'current' } })).res.statusCode).toBe(503)
     expect((await call({ method: 'POST', path: '/api/auth/signup' })).res.statusCode).toBe(503)
   })
+  it('keeps public pictures loading (profile, patient, staff and game images are <img> reads with no token), reads only', async () => {
+    const id = 'a'.repeat(32)
+    for (const path of [`/api/profile-photos/${id}`, `/api/patient-photos/${id}`, `/api/employees/${id}/photo`, '/api/game-assets/abc']) {
+      expect((await call({ path })).passed).toBe(true)
+      expect((await call({ method: 'POST', path })).res.statusCode).toBe(503)
+    }
+  })
   it('lets a Super Admin through', async () => {
     caller = who('Super Admin')
     expect((await call({ method: 'POST', path: '/api/system', query: { action: 'end' } })).passed).toBe(true)

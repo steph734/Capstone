@@ -149,6 +149,7 @@ const ROLE_PROFILE_PATHS = {
   Admin: '/admin/profile',
 }
 import useFlowBadge from '../hooks/useFlowBadge'
+import { initialsAvatar } from '../utils/initialsAvatar'
 
 const DEFAULT_PROFILE_PATH = '/patient/profile'
 const MANAGER_MENU = ['dashboard', 'appointments', 'patients', 'staff', 'reports']
@@ -220,9 +221,10 @@ export default function PatientSidebar({
         {/* User Profile Section */}
         <div className="sidebar-profile">
           <div className="profile-avatar">
-            <img 
-              src={resolvedAvatar} 
-              alt={resolvedProfileName} 
+            <img
+              src={resolvedAvatar}
+              alt={resolvedProfileName}
+              onError={(e) => { const fb = initialsAvatar(resolvedProfileName); if (e.currentTarget.src !== fb) e.currentTarget.src = fb }}
             />
           </div>
           <div className="profile-info">

@@ -23,7 +23,7 @@ export async function fetchBookedDates(year, month, employeeId = null) {
   const res = await fetch(`/api/appointments/availability?${q}`)
   if (!res.ok) throw new Error('Could not load appointment availability.')
   const data = await res.json()
-  return { booked: Array.isArray(data.booked) ? data.booked : [], full: Array.isArray(data.full) ? data.full : [], closures: data.closures && typeof data.closures === 'object' ? data.closures : {} }
+  return { booked: Array.isArray(data.booked) ? data.booked : [], full: Array.isArray(data.full) ? data.full : [], closures: data.closures && typeof data.closures === 'object' ? data.closures : {}, branchName: data.branchName || '' }
 }
 
 /* Full availability for a month: the fixed base map with every date that has a MongoDB appointment forced to "booked", and every
@@ -39,6 +39,7 @@ export function buildAvailability(year, month, serverBooked = [], serverFull = [
   // The clinic closed the whole day (owner's Session calendar): nobody can pick it. A half day stays open for its open hours.
   for (const [key, c] of Object.entries(closures)) {
     if (key in map && c?.type === 'closed') map[key] = 'closed'
+    else if (key in map && c?.type === 'half' && map[key] !== 'closed') map[key] = 'half'
   }
   return map
 }

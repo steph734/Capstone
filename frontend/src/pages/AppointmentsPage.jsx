@@ -5,6 +5,8 @@ import { buildAvailability, fetchBookedDates } from '../utils/appointmentBooking
 import { AVAILABILITY_SLOTS } from '../components/AvailabilityModal'
 import { SESSION_MODES, modeForServiceSlug } from '../data/sessionModes'
 import { manilaDateKey } from '../utils/manilaTime'
+import { formatClock } from '../utils/availabilitySlots'
+import { Ban, Clock } from 'lucide-react'
 import './AppointmentsPage.css'
 
 /* ── Icons ── */
@@ -105,12 +107,13 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
   const [serverBooked, setServerBooked] = useState([])
   const [serverFull, setServerFull] = useState([])
   const [serverClosures, setServerClosures] = useState({})
+  const [branchName, setBranchName] = useState('')
   const [availabilityError, setAvailabilityError] = useState(false)
   useEffect(() => {
     let cancelled = false
     setAvailabilityError(false)
     fetchBookedDates(viewYear, viewMonth, selectedTherapist)
-      .then(({ booked, full, closures }) => { if (!cancelled) { setServerBooked(booked); setServerFull(full); setServerClosures(closures || {}) } })
+      .then(({ booked, full, closures, branchName: bn }) => { if (!cancelled) { setServerBooked(booked); setServerFull(full); setServerClosures(closures || {}); setBranchName(bn || '') } })
       .catch((err) => {
         if (cancelled) return
         // A broken availability call must not look like "nothing is booked": say so instead.
@@ -189,6 +192,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
     return new Set(openSlots.filter((s) => s.status === 'available').map((s) => s.start))
   }, [openSlots])
   const isSlotAvailable = (slotDef) => {
+    if (selectedClosure?.type === 'half' && selectedClosure.openFrom && selectedClosure.openTo && (slotDef.start < selectedClosure.openFrom || slotDef.end > selectedClosure.openTo)) return false
     if (openSlotSet) return openSlotSet.has(slotDef.start)
     return !isFutureBookingDate
   }
@@ -221,6 +225,29 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
     : 'No date selected'
 
   const selectedStatus = selectedDate ? dotStatus(selectedDate) : null
+  const selectedClosure = selectedDate ? serverClosures[`${viewYear}-${viewMonth}-${selectedDate}`] || null : null
+  const clinicClosed = selectedClosure?.type === 'closed'
+  const clinicHalf = selectedClosure?.type === 'half'
+  const REASON_WORDS = { holiday: 'Holiday', emergency: 'Emergency', weather: 'Weather', staff_training: 'Staff training', other: 'Other' }
+  const reasonWord = selectedClosure ? (selectedClosure.reasonText || REASON_WORDS[selectedClosure.reasonCode] || '') : ''
+  const halfWord = clinicHalf && selectedClosure.openFrom && selectedClosure.openTo
+    ? (selectedClosure.openFrom <= '08:00' && selectedClosure.openTo <= '12:00' ? 'morning only' : selectedClosure.openFrom >= '13:00' && selectedClosure.openTo >= '17:00' ? 'afternoon only' : `${formatClock(selectedClosure.openFrom)} to ${formatClock(selectedClosure.openTo)}`)
+    : 'shortened hours'
+  const halfSlotLabel = clinicHalf && selectedClosure.openFrom && selectedClosure.openTo
+    ? `${halfWord.charAt(0).toUpperCase()}${halfWord.slice(1)} (${formatClock(selectedClosure.openFrom)} to ${formatClock(selectedClosure.openTo)})`
+    : 'Select a time slot'
+  // The next day the clinic is open again, looked for in the month on screen (Sundays and closed days are skipped).
+  const nextOpenLabel = (() => {
+    if (!clinicClosed || !selectedDate) return ''
+    const startKey = manilaDateKey()
+    for (let d = selectedDate + 1; d <= totalDays; d++) {
+      const dt = new Date(viewYear, viewMonth, d)
+      const key = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      if (dt.getDay() === 0 || key < startKey || serverClosures[`${viewYear}-${viewMonth}-${d}`]?.type === 'closed') continue
+      return dt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+    }
+    return ''
+  })()
   const selectedIsPast = selectedDate ? isPast(selectedDate) : false
   // "Booked" only means this date already has at least one appointment
   // somewhere — it doesn't mean the whole day is full. Other therapists (or
@@ -228,7 +255,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
   // block scheduling here; the therapist/time-slot pickers below already
   // grey out the specific slots that are actually taken. Only a genuinely
   // closed day (or a past one) should stop scheduling outright.
-  const canSchedule = selectedStatus !== 'closed' && !selectedIsPast
+  const canSchedule = selectedStatus !== 'closed' && !clinicClosed && !selectedIsPast
     && !!selectedTherapist && !!pickedTime
 
   const handleSchedule = () => {
@@ -283,6 +310,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
               <div className="legend-items">
                 <span className="legend-item"><span className="dot dot-available" />Available</span>
                 <span className="legend-item"><span className="dot dot-booked"    />Booked</span>
+                <span className="legend-item"><span className="dot dot-half"      />Half day</span>
                 <span className="legend-item"><span className="dot dot-closed"    />Closed</span>
               </div>
             </div>
@@ -325,7 +353,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
                         ${past ? 'cal-past' : ''}
                       `}
                       onClick={() => setSelectedDate(day)}
-                      disabled={status === 'closed' || past}
+                      disabled={past}
                       title={
                         past
                           ? 'Past date'
@@ -386,14 +414,16 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
                   id="time-slot-select"
                   value={pickedTime ?? ''}
                   onChange={e => setPickedTime(e.target.value)}
-                  disabled={!selectedTherapist || slotsLoading}
+                  disabled={!selectedTherapist || slotsLoading || clinicClosed}
                 >
                   <option value="" disabled>
-                    {!selectedTherapist
+                    {clinicClosed
+                      ? 'Clinic closed on this day'
+                      : !selectedTherapist
                       ? 'Select a therapist first'
                       : slotsLoading
                         ? 'Loading time slots…'
-                        : 'Select a time slot'}
+                        : clinicHalf ? halfSlotLabel : 'Select a time slot'}
                   </option>
                   {AVAILABILITY_SLOTS.map(slot => {
                     const available = isSlotAvailable(slot)
@@ -404,9 +434,26 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
                     )
                   })}
                 </select>
-                {slotsNote && <p className="appt-field-hint">{slotsNote}</p>}
+                {slotsNote && !clinicClosed && <p className="appt-field-hint">{slotsNote}</p>}
               </div>
             </div>
+
+            {!selectedIsPast && clinicClosed && (
+              <div className="day-banner closed" role="status">
+                <Ban size={18} aria-hidden="true" />
+                <span>{branchName || 'The clinic'} is closed on this date.{nextOpenLabel ? ` The next open day is ${nextOpenLabel}.` : ''}</span>
+              </div>
+            )}
+            {!selectedIsPast && clinicHalf && (
+              <div className="day-banner half" role="status">
+                <Clock size={18} aria-hidden="true" />
+                <span>
+                  {selectedClosure.openTo ? `The clinic closes at ${formatClock(selectedClosure.openTo)} on this day` : 'The clinic has shortened hours on this day'}
+                  {reasonWord ? ` (${reasonWord})` : ''}.
+                  {selectedClosure.openTo && selectedClosure.openTo <= '13:00' ? ' Afternoon times cannot be booked.' : ' Times outside the open hours cannot be booked.'}
+                </span>
+              </div>
+            )}
 
             {/* ── Schedule Bar ── */}
             <div className="schedule-bar">
@@ -417,6 +464,8 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
                   <span className="sdi-value">{selectedLabel}</span>
                 </div>
               </div>
+              {clinicClosed && <span className="day-chip closed">Closed{reasonWord ? ` · ${reasonWord}` : ''}</span>}
+              {clinicHalf && <span className="day-chip half">Half day · {halfWord}</span>}
               <button
                 className="schedule-btn"
                 onClick={handleSchedule}
@@ -432,7 +481,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
             {!selectedIsPast && selectedStatus === 'booked' && (
               <p className="schedule-hint">Some appointments are already booked on this date — pick an available therapist and time slot below.</p>
             )}
-            {!selectedIsPast && selectedStatus === 'closed' && (
+            {!selectedIsPast && selectedStatus === 'closed' && !clinicClosed && (
               <p className="schedule-hint">No slots are left on this date for this therapist. Please pick another day.</p>
             )}
 

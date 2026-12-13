@@ -32,8 +32,19 @@ const READS = new Set(['GET', 'HEAD'])
 
 export const failsafeOn = () => String(process.env.MAINTENANCE_BYPASS_SUPERADMIN || '').trim().toLowerCase() === 'true'
 
-export function isOpenRoute(path, query = {}) {
+// Public images loaded by <img src>, which cannot send a sign-in token: profile photos, patient photos, staff photos and
+// game pictures. Reads only, and the ids are unguessable (the same rule as outside maintenance). Without this, a test
+// account or Super Admin would see broken pictures (alt text instead of their photo) while maintenance is on.
+const OPEN_IMAGES = [
+  /^\/api\/profile-photos\/[a-f0-9]{32}$/,
+  /^\/api\/patient-photos\/[^/]+$/,
+  /^\/api\/employees\/[^/]+\/photo$/,
+  /^\/api\/game-assets\/[^/]+$/,
+]
+
+export function isOpenRoute(path, query = {}, method = 'GET') {
   if (OPEN.some((re) => re.test(path))) return true
+  if (READS.has(method) && OPEN_IMAGES.some((re) => re.test(path))) return true
   return path === '/api/system' && OPEN_SYSTEM_ACTIONS.has(String(query?.action || ''))
 }
 
@@ -58,7 +69,7 @@ export async function maintenanceGate(req, res, next) {
   try {
     if (req.method === 'OPTIONS') return next()
     const path = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path
-    if (!path.startsWith('/api/') || isOpenRoute(path, req.query)) return next()
+    if (!path.startsWith('/api/') || isOpenRoute(path, req.query, req.method)) return next()
 
     let who
     if (failsafeOn()) {

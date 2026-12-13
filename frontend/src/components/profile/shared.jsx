@@ -27,7 +27,11 @@ export function passwordAge(d, now = Date.now()) {
 export const titleCase = (s) => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1)
 export const longDate = (d, timeZone = TZ) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone, month: 'long', day: 'numeric', year: 'numeric' }) : '')
 
-export const Avatar = ({ name, photo, size = '' }) => (photo ? <img className={`pf-avatar ${size}`} src={photo} alt="" /> : <span className={`pf-avatar ${size}`} aria-hidden="true">{initialsOf(name)}</span>)
+export const Avatar = ({ name, photo, size = '' }) => {
+  const [broken, setBroken] = useState(false)
+  useEffect(() => { setBroken(false) }, [photo]) // a new photo gets a fresh try
+  return photo && !broken ? <img className={`pf-avatar ${size}`} src={photo} alt="" onError={() => setBroken(true)} /> : <span className={`pf-avatar ${size}`} aria-hidden="true">{initialsOf(name)}</span>
+}
 export const Row = ({ icon: Icon, label, children, note, action }) => (
   <li className="pf-row">
     <span className="pf-ico"><Icon size={19} aria-hidden="true" /></span>

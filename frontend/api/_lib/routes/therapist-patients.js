@@ -13,7 +13,7 @@ import { requireSession } from '../session.js'
 import { employeeFor, audit } from '../noteAccess.js'
 import { SESSION_FEE_PESOS } from '../pricing.js'
 import {
-  FEE_CENTAVOS, PatientError, sendPatientError, listPatients, patientDetail, archivePatient, unarchivePatient, deletePreview, deletePatient,
+  FEE_CENTAVOS, PatientError, sendPatientError, listPatients, patientDetail, archivePatient, unarchivePatient, deletePreview, deletePatient, bulkUnarchive, bulkArchive, bulkDelete,
   createPatient, startCardPayment, resendInvite, registrationReceipt,
 } from '../therapistPatients.js'
 
@@ -42,7 +42,24 @@ export default async function handler(req, res) {
       return res.status(200).json(out)
     }
 
+    // Bulk actions on the Archived tab
+    if (id === 'unarchive' && !action) {
+      if (req.method !== 'POST') return allow(res, ['POST'])
+      const out = await bulkUnarchive(db, employee, req.body?.patient_ids)
+      if (out.ok.length) await audit(db, { user, action: 'patients_bulk_unarchive', ip: ctx.ip }).catch(() => {})
+      return res.status(200).json(out)
+    }
+    if (id === 'archive' && !action) {
+      if (req.method !== 'POST') return allow(res, ['POST'])
+      const out = await bulkArchive(db, employee, user, req.body?.patient_ids)
+      return res.status(200).json(out)
+    }
+
     if (!id) {
+      if (req.method === 'DELETE') {
+        const out = await bulkDelete(db, employee, user, req.body?.patient_ids, req.body?.confirm)
+        return res.status(200).json(out)
+      }
       if (req.method === 'GET') {
         const out = await listPatients(db, employee, req.query || {})
         // The first-session fee is the SERVER's. The Add patient dialog only displays it.
@@ -52,7 +69,7 @@ export default async function handler(req, res) {
         const out = await createPatient(db, employee, user, req.body || {}, String(req.headers['idempotency-key'] || ''))
         return res.status(out.replay ? 200 : 201).json(out)
       }
-      return allow(res, ['GET', 'POST'])
+      return allow(res, ['GET', 'POST', 'DELETE'])
     }
 
     if (!action) {

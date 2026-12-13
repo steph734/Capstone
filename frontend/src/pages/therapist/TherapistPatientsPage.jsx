@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Users, UserCheck, CalendarCheck, Clock, Search, Plus, ChevronLeft, ChevronRight, AlertTriangle, RefreshCw, UserPlus } from 'lucide-react'
+import { Users, UserCheck, CalendarCheck, Clock, Search, Plus, ChevronLeft, ChevronRight, AlertTriangle, RefreshCw, UserPlus, Check, Minus, Archive, Trash2 } from 'lucide-react'
 import TherapistPageShell from './TherapistPageShell'
 import { getTherapistMenuItems } from './therapistSidebarConfig'
 import { patientsApi } from './patients/api'
@@ -10,6 +10,7 @@ import MoreActionsMenu from './patients/MoreActionsMenu'
 import PatientDetailModal from './patients/PatientDetailModal'
 import { ArchiveModal, DeleteModal } from './patients/ArchiveDeleteModals'
 import MessageGuardianModal from './patients/MessageGuardianModal'
+import { BulkUnarchiveModal, BulkDeleteModal } from './patients/BulkDialogs'
 import './patients/PatientsPage.css'
 
 const PAGE_SIZE = 10
@@ -50,6 +51,10 @@ export default function TherapistPatientsPage({ user, onLogout, betaTier }) {
   const [deleteFor, setDeleteFor] = useState(null)
   const [messageFor, setMessageFor] = useState(null)
   const [toastEl, toast] = useToast()
+  // Archived tab only: the picked patients (by id), the last one clicked (for Shift+click ranges) and the open bulk dialog.
+  const [sel, setSel] = useState(() => new Map())
+  const lastPick = useRef(null)
+  const [bulk, setBulk] = useState(null) // { type: 'unarchive' | 'delete', patients }
   const reqId = useRef(0)
 
   const setParam = useCallback((patch) => setParams((p) => {
@@ -78,6 +83,16 @@ export default function TherapistPatientsPage({ user, onLogout, betaTier }) {
   }, [urlSearch, status, needs, sort, page, dFrom, dTo])
   useEffect(() => { load() }, [load])
 
+  const selecting = status === 'archived' && !needs
+  // Selection belongs to one view: it is cleared when the tab, search, dates, sort or page change.
+  useEffect(() => { setSel(new Map()); lastPick.current = null }, [status, needs, urlSearch, dFrom, dTo, sort, page])
+  useEffect(() => {
+    if (!sel.size) return undefined
+    const esc = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) setSel(new Map()) }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [sel.size])
+
   const counts = data?.counts || { total: 0, active: 0, inactive: 0, archived: 0, upcoming_booked: 0, need_session: 0 }
   const items = data?.items || []
   const totalPages = Math.max(1, Math.ceil((data?.total || 0) / PAGE_SIZE))
@@ -86,8 +101,48 @@ export default function TherapistPatientsPage({ user, onLogout, betaTier }) {
   const to = Math.min(page * PAGE_SIZE, data?.total || 0)
 
   const bookSession = (p) => navigate('/therapist/appointments', { state: { patientId: p.id, patientName: p.name } })
-  const unarchive = async (p) => {
-    try { await patientsApi.unarchive(p.id); toast(`${p.name} unarchived`); load() } catch (e) { toast(e.message) }
+  const brief = (p) => ({ id: p.id, name: p.name, age: p.age, photoUrl: p.photoUrl })
+  const toggle = (p, e) => {
+    setSel((m) => {
+      const n = new Map(m)
+      if (e?.shiftKey && lastPick.current) {
+        const a = items.findIndex((x) => x.id === lastPick.current); const b = items.findIndex((x) => x.id === p.id)
+        if (a >= 0 && b >= 0) { for (const x of items.slice(Math.min(a, b), Math.max(a, b) + 1)) n.set(x.id, brief(x)); return n }
+      }
+      if (n.has(p.id)) n.delete(p.id); else n.set(p.id, brief(p))
+      return n
+    })
+    lastPick.current = p.id
+  }
+  const pageAll = items.length > 0 && items.every((p) => sel.has(p.id))
+  const togglePage = () => setSel(pageAll ? new Map() : new Map(items.map((p) => [p.id, brief(p)])))
+  const selectEveryArchived = async () => {
+    try {
+      const all = new Map(); let pg = 1; let total = Infinity
+      while (all.size < total && pg <= 20) {
+        const d = await patientsApi.list({ search: urlSearch, status, from: dFrom, to: dTo, sort, page: pg, limit: 50 })
+        total = d.total; d.items.forEach((p) => all.set(p.id, brief(p))); if (!d.items.length) break; pg += 1
+      }
+      setSel(all)
+    } catch (e) { toast(e.message) }
+  }
+  const askUnarchive = (list) => setBulk({ type: 'unarchive', patients: list })
+  const askDelete = (list) => setBulk({ type: 'delete', patients: list })
+  const unarchive = (p) => askUnarchive([brief(p)])
+  const removeArchived = (p) => (p.status === 'archived' ? askDelete([brief(p)]) : setDeleteFor(p))
+  const afterUnarchive = (out) => {
+    const ids = out.ok.map((r) => r.id); const bad = out.failed.length
+    setBulk(null); load()
+    setSel((m) => new Map([...m].filter(([id]) => out.failed.some((f) => f.id === id))))
+    if (!ids.length) { toast(`Could not unarchive: ${out.failed[0]?.message || 'try again'}`); return }
+    const msg = bad ? `${ids.length} unarchived, ${bad} could not be changed` : `${ids.length} ${ids.length === 1 ? 'patient' : 'patients'} unarchived`
+    toast(msg, { label: 'Undo', run: () => patientsApi.bulkArchive(ids).then(load).catch((e) => toast(e.message)) })
+  }
+  const afterDelete = (out, closeIt) => {
+    load()
+    setSel((m) => new Map([...m].filter(([id]) => out.failed.some((f) => f.id === id))))
+    if (closeIt) { setBulk(null); toast(`${out.ok.length} ${out.ok.length === 1 ? 'patient' : 'patients'} deleted permanently`) }
+    else if (out.ok.length) toast(`${out.ok.length} deleted permanently`)
   }
   const pageNumbers = useMemo(() => {
     const out = []
@@ -142,10 +197,50 @@ export default function TherapistPatientsPage({ user, onLogout, betaTier }) {
           ) : (
             <>
               <table className="pm-table">
-                <thead><tr><th scope="col">Patient</th><th scope="col">Last session</th><th scope="col">Next session</th><th scope="col" className="num">Sessions</th><th scope="col"><span className="pm-sr">Actions</span></th></tr></thead>
+                <thead><tr>{selecting && <th scope="col" className="sel"><span className="pm-sr">Select</span></th>}<th scope="col">Patient</th><th scope="col">Last session</th><th scope="col">Next session</th><th scope="col" className="num">Sessions</th><th scope="col"><span className="pm-sr">Actions</span></th></tr></thead>
                 <tbody className={state.loading ? 'loading' : ''}>
+                  {selecting && (
+                    <tr className={`pm-bulk-row${sel.size ? ' on' : ''}`}>
+                      <td colSpan={6}>
+                        <div className="pm-bulk">
+                          <button type="button" role="checkbox" aria-checked={pageAll ? 'true' : sel.size ? 'mixed' : 'false'} aria-label="Select all patients on this page" className={`pm-check${sel.size ? ' on' : ''}`} onClick={togglePage}>
+                            {pageAll ? <Check size={16} aria-hidden="true" /> : sel.size ? <Minus size={16} aria-hidden="true" /> : null}
+                          </button>
+                          {!sel.size ? (
+                            <>
+                              <button type="button" className="pm-bulk-all" onClick={togglePage}>Select all</button>
+                              <span className="pm-bulk-hint">Tick patients to unarchive or delete them</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="pm-bulk-count">
+                                {sel.size >= data.total ? `All ${sel.size} ${sel.size === 1 ? 'patient' : 'patients'} selected` : pageAll ? `All ${items.length} on this page selected.` : `${sel.size} of ${items.length} selected`}
+                              </span>
+                              {sel.size >= data.total
+                                ? <button type="button" className="pm-inline-link" onClick={() => setSel(new Map())}>Clear selection</button>
+                                : pageAll && data.total > items.length
+                                  ? <button type="button" className="pm-inline-link" onClick={selectEveryArchived}>Select all {data.total} archived patients</button>
+                                  : !pageAll && <button type="button" className="pm-inline-link" onClick={togglePage}>Select all {items.length}</button>}
+                              <span className="pm-bulk-actions">
+                                <button type="button" className="pm-btn light" onClick={() => askUnarchive([...sel.values()])}><Archive size={16} aria-hidden="true" /> Unarchive</button>
+                                <button type="button" className="pm-btn danger-soft" onClick={() => askDelete([...sel.values()])}><Trash2 size={16} aria-hidden="true" /> Delete permanently</button>
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <span className="pm-sr" role="status" aria-live="polite">{sel.size ? `${sel.size} selected` : ''}</span>
+                      </td>
+                    </tr>
+                  )}
                   {items.map((p) => (
-                    <tr key={p.id}>
+                    <tr key={p.id} className={selecting && sel.has(p.id) ? 'picked' : ''}>
+                      {selecting && (
+                        <td className="sel">
+                          <button type="button" role="checkbox" aria-checked={sel.has(p.id)} aria-label={`Select ${p.name}`} className={`pm-check${sel.has(p.id) ? ' on' : ''}`} onClick={(e) => toggle(p, e)}>
+                            {sel.has(p.id) && <Check size={16} aria-hidden="true" />}
+                          </button>
+                        </td>
+                      )}
                       <td data-label="Patient">
                         <div className="pm-who">
                           <Avatar id={p.id} name={p.name} photoUrl={p.photoUrl} />
@@ -157,7 +252,7 @@ export default function TherapistPatientsPage({ user, onLogout, betaTier }) {
                       <td data-label="Sessions" className="num">{p.sessions}</td>
                       <td className="act">
                         <button type="button" className="pm-btn primary sm" onClick={() => setView({ id: p.id, summary: p })}>View</button>
-                        <MoreActionsMenu patient={p} onBook={bookSession} onMessage={setMessageFor} onArchive={setArchiveFor} onUnarchive={unarchive} onDelete={setDeleteFor} />
+                        <MoreActionsMenu patient={p} onBook={bookSession} onMessage={setMessageFor} onArchive={setArchiveFor} onUnarchive={unarchive} onDelete={removeArchived} />
                       </td>
                     </tr>
                   ))}
@@ -189,6 +284,8 @@ export default function TherapistPatientsPage({ user, onLogout, betaTier }) {
       {deleteFor && (
         <DeleteModal patient={deleteFor} onClose={() => setDeleteFor(null)} onArchiveInstead={() => { const p = deleteFor; setDeleteFor(null); setArchiveFor(p) }} onDeleted={(p) => { setDeleteFor(null); load(); toast(`${p.name} was permanently deleted.`) }} />
       )}
+      {bulk?.type === 'unarchive' && <BulkUnarchiveModal patients={bulk.patients} onClose={() => setBulk(null)} onDone={afterUnarchive} />}
+      {bulk?.type === 'delete' && <BulkDeleteModal patients={bulk.patients} onClose={() => setBulk(null)} onDone={afterDelete} />}
       {toastEl}
     </TherapistPageShell>
   )

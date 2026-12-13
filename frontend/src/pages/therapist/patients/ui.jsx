@@ -65,7 +65,7 @@ export function useToast() {
   const timer = useRef(null)
   const show = useCallback((message, action) => {
     setToast({ message, action }); clearTimeout(timer.current)
-    timer.current = setTimeout(() => setToast(null), action ? 7000 : 2600)
+    timer.current = setTimeout(() => setToast(null), action ? 8000 : 2600)
   }, [])
   useEffect(() => () => clearTimeout(timer.current), [])
   const el = toast ? (

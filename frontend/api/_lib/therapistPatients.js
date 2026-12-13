@@ -198,24 +198,29 @@ const OWNED = [
 
 export async function deletePreview(db, employee, id) {
   const p = await ownPatient(db, employee, id)
-  const [sessions, notes, awaiting, other, upcoming] = await Promise.all([
+  const [sessions, notes, awaiting, other, upcoming, unpaid, unsigned] = await Promise.all([
     db.collection('appointments').countDocuments({ patient_id: p._id, ...realBookingsOnly }),
     db.collection('therapy_notes').countDocuments({ patient_id: p._id }),
     db.collection('payments').countDocuments({ patient_id: p._id, status: 'awaiting_verification' }),
     db.collection('appointments').countDocuments({ patient_id: p._id, employee_id: { $ne: employee._id }, ...realBookingsOnly }),
     upcomingFor(db, p._id),
+    db.collection('payments').countDocuments({ patient_id: p._id, status: 'pending' }),
+    db.collection('therapy_notes').countDocuments({ patient_id: p._id, status: 'draft', voided: { $ne: true } }),
   ])
   const progress = (await Promise.all(['game_sessions', 'game_completions', 'patient_badges', 'exercise_assignments'].map((c) => db.collection(c).countDocuments({ patient_id: p._id })))).reduce((a, b) => a + b, 0)
   const blockers = []
   if (upcoming.length) blockers.push({ code: 'UPCOMING_SESSION', message: 'This patient has an upcoming session. Cancel or reschedule it first.', date: upcoming[0].session_date })
   if (awaiting) blockers.push({ code: 'PAYMENT_AWAITING', message: 'A payment for this patient is awaiting verification. Verify or reject it first.' })
+  if (unpaid) blockers.push({ code: 'PAYMENT_UNPAID', message: 'A payment for this patient is still unpaid.' })
+  if (unsigned) blockers.push({ code: 'UNSIGNED_NOTE', message: 'This patient has an unsigned SOAP note. Sign or discard it first.' })
   if (other) blockers.push({ code: 'SHARED_PATIENT', message: 'This patient also has sessions with another therapist, so they cannot be deleted from here. Archive instead.' })
   return { id: String(p._id), name: fullName(p), counts: { sessions, notes, progress }, blockers }
 }
 
-export async function deletePatient(db, employee, user, id, confirmName) {
+export async function deletePatient(db, employee, user, id, confirmName, { bulk = false } = {}) {
   const p = await ownPatient(db, employee, id)
-  if (str(confirmName).toLowerCase() !== fullName(p).toLowerCase()) throw new PatientError(400, 'CONFIRM_NAME', 'Type the patient’s full name exactly to confirm.')
+  if (bulk && statusOf(p) !== 'archived') throw new PatientError(409, 'NOT_ARCHIVED', 'Only archived patients can be deleted permanently.')
+  if (!bulk && str(confirmName).toLowerCase() !== fullName(p).toLowerCase()) throw new PatientError(400, 'CONFIRM_NAME', 'Type the patient’s full name exactly to confirm.')
   const prev = await deletePreview(db, employee, id)
   if (prev.blockers.length) throw new PatientError(409, prev.blockers[0].code, prev.blockers[0].message, { blockers: prev.blockers })
 
@@ -239,8 +244,51 @@ export async function deletePatient(db, employee, user, id, confirmName) {
       await db.collection('patients').deleteOne({ _id: p._id }, opts)
     })
   } finally { await session.endSession() }
-  await db.collection('auditlogs').insertOne({ user_id: user._id, role: user.role, action: 'patient_delete', patient_id: p._id, ip_address: 'unknown', description: 'Deleted a patient record (financial records kept anonymised).', created_at: new Date(), meta: { name_hash: crypto.createHash('sha256').update(fullName(p)).digest('hex').slice(0, 12), removed } }).catch((e) => console.error('delete audit failed:', e.message))
+  await db.collection('auditlogs').insertOne({ user_id: user._id, role: user.role, action: 'patient_delete', patient_id: p._id, branch_id: employee.branch_id || null, ip_address: 'unknown', description: 'Deleted a patient record (financial records kept anonymised).', created_at: new Date(), meta: { name_hash: crypto.createHash('sha256').update(fullName(p)).digest('hex').slice(0, 12), removed } }).catch((e) => console.error('delete audit failed:', e.message))
   return { ok: true, removed }
+}
+
+// ── bulk actions (Archived tab) ──────────────────────────────────────────────
+// Every id is re-checked against this therapist's roster on the server; one failure never stops the others.
+const cleanIds = (ids) => {
+  const list = Array.isArray(ids) ? [...new Set(ids.map(String))] : []
+  if (!list.length) throw new PatientError(400, 'NO_PATIENTS', 'Choose at least one patient.')
+  if (list.length > 100) throw new PatientError(400, 'TOO_MANY', 'Choose 100 patients or fewer at a time.')
+  return list
+}
+const failure = (id, e) => ({ id, code: e.code || 'FAILED', message: e instanceof PatientError ? e.message : 'Could not be changed.' })
+
+export async function bulkUnarchive(db, employee, ids) {
+  const ok = []; const failed = []
+  for (const id of cleanIds(ids)) {
+    try { const r = await unarchivePatient(db, employee, id); ok.push({ id, status: r.status }) } catch (e) { if (!(e instanceof PatientError)) console.error('bulk unarchive:', e.message); failed.push(failure(id, e)) }
+  }
+  return { ok, failed }
+}
+
+export async function bulkArchive(db, employee, user, ids) {
+  const ok = []; const failed = []
+  for (const id of cleanIds(ids)) {
+    try { await archivePatient(db, employee, user, id); ok.push({ id }) } catch (e) { if (!(e instanceof PatientError)) console.error('bulk archive:', e.message); failed.push(failure(id, e)) }
+  }
+  return { ok, failed }
+}
+
+export async function bulkDelete(db, employee, user, ids, confirm) {
+  if (confirm !== 'DELETE') throw new PatientError(400, 'CONFIRM', 'Type DELETE to confirm.')
+  const ok = []; const failed = []
+  for (const id of cleanIds(ids)) {
+    try {
+      await deletePatient(db, employee, user, id, null, { bulk: true })
+      ok.push({ id })
+    } catch (e) {
+      if (!(e instanceof PatientError)) console.error('bulk delete:', e.message)
+      const out = failure(id, e)
+      if (e.extra?.blockers?.length) out.message = e.extra.blockers.map((b) => b.message).join(' ')
+      failed.push(out)
+    }
+  }
+  return { ok, failed }
 }
 
 // ── add a patient ────────────────────────────────────────────────────────────

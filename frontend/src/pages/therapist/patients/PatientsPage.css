@@ -318,3 +318,35 @@ body.pm-modal-open .pao-root { display: none; }
 .pm-send-steps .done .pm-send-dot { background: #1fa37a; border: none; color: #fff; } .pm-send-steps .now .pm-send-dot { border-style: solid; border-color: #bfe6d6; }
 .pm-sendbox { text-align: center; }
 @media (prefers-reduced-motion: reduce) { .pm-ring { animation: none; } }
+
+/* ── Archived tab: select patients, unarchive, delete permanently ── */
+.pm-table th.sel, .pm-table td.sel { width: 56px; padding-left: 20px; padding-right: 0; }
+.pm-check { width: 24px; height: 24px; border-radius: 7px; border: 2px solid #c3cfca; background: #fff; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; vertical-align: middle; flex: none; }
+.pm-check.on { background: #234b3f; border-color: #234b3f; }
+.pm-check:focus-visible { outline: 3px solid rgba(43, 74, 63, .35); outline-offset: 2px; }
+.pm-table tr.pm-bulk-row:hover { background: transparent; }
+.pm-table tr.pm-bulk-row > td { padding: 0; border-bottom: 1px solid var(--line); background: #fff; }
+.pm-table tr.pm-bulk-row.on > td { background: #dcede5; }
+.pm-bulk { display: flex; align-items: center; gap: 14px; padding: 14px 20px 14px 28px; min-height: 52px; flex-wrap: wrap; }
+.pm-bulk-all { background: none; border: none; padding: 0; font: inherit; font-weight: 800; color: var(--ink); cursor: pointer; }
+.pm-bulk-hint { margin-left: auto; font-size: 14px; color: var(--muted); }
+.pm-bulk-count { font-weight: 800; color: var(--ink); }
+.pm-bulk-actions { margin-left: auto; display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.pm-bulk-actions .pm-btn { margin: 0; min-height: 44px; }
+.pm-btn.light { border: 1px solid #234b3f; }
+.pm-btn.danger-soft { background: #fdecea; color: #b42318; border: 1px solid #f4c7c2; }
+.pm-btn.danger-soft:hover { background: #fbdcd8; }
+.pm-table tbody tr.picked { background: #eef6f1; }
+.pm-bulk-list { list-style: none; margin: 0 0 14px; padding: 0; border-top: 1px solid var(--line); }
+.pm-bulk-list li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); font-weight: 700; }
+.pm-bulk-list li em { margin-left: auto; font-style: normal; font-weight: 500; color: var(--muted); font-size: 14px; }
+.pm-del-word { color: #b42318; font-weight: 800; background: none; }
+.pm-block { display: block; }
+@media (max-width: 640px) {
+  .pm-table tr { position: relative; }
+  .pm-table td.sel { position: absolute; left: 14px; top: 20px; width: auto; padding: 0; z-index: 1; }
+  .pm-table tr:has(td.sel) td[data-label='Patient'] { padding-left: 40px; }
+  .pm-table tr.picked { border: 2px solid #234b3f; border-radius: 14px; }
+  .pm-table tr.pm-bulk-row td, .pm-table tr.pm-bulk-row { padding: 0; }
+  .pm-bulk { padding: 12px 16px; } .pm-bulk-hint { margin-left: 0; width: 100%; } .pm-bulk-actions { width: 100%; margin-left: 0; } .pm-bulk-actions .pm-btn { flex: 1; justify-content: center; }
+}

@@ -1,9 +1,13 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { manilaDateKey } from '../../utils/manilaTime'
 import { useNavigate } from 'react-router-dom'
 import TherapistPageShell from './TherapistPageShell'
 import { getTherapistMenuItems } from './therapistSidebarConfig'
 import { getAuditLogs } from '../../utils/auditLog'
+import SessionCalendar from './appointments/SessionCalendar'
+import { apptApi } from './appointments/api'
+import { monthKey, shiftMonth, longDate } from './appointments/format'
+import './appointments/appointments.css'
 import './TherapistDashboard.css'
 
 // ── Icons ──────────────────────────────────────────────
@@ -105,110 +109,50 @@ const DONUT_COLORS = ['#4a6b5d', '#3b82f6', '#f59e0b', '#8b5cf6', '#e46a4b', '#0
 // ── Sub-components ─────────────────────────────────────
 function CalendarPanel({ appointments }) {
   const today = isoToday()
-  const [view, setView] = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() } })
-  const [selectedDay, setSelectedDay] = useState(new Date().getDate())
+  const [month, setMonth] = useState(monthKey(today))
+  const [selected, setSelected] = useState(today)
+  const [cal, setCal] = useState({ data: null, error: '', loading: true })
+  const loadCal = useCallback(() => {
+    let off = false
+    setCal((v) => ({ ...v, loading: true, error: '' }))
+    apptApi.calendar(month).then((data) => { if (!off) setCal({ data, error: '', loading: false }) }).catch((e) => { if (!off) setCal((v) => ({ ...v, error: e.message || 'Could not load this.', loading: false })) })
+    return () => { off = true }
+  }, [month])
+  useEffect(() => loadCal(), [loadCal])
 
-  const { year, month } = view
-  const isToday = (d) => {
-    const t = new Date()
-    return d === t.getDate() && year === t.getFullYear() && month === t.getMonth()
-  }
-
-  const firstDOW = new Date(year, month, 1).getDay()
-  const daysInMonth = new Date(year, month + 1, 0).getDate()
-
-  const active = useMemo(() => appointments.filter(a => !a.isArchived), [appointments])
-
-  const iso = (d) => `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-  const apptsForDay = (d) => active.filter(a => a.date === iso(d)).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
-
-  const monthTotal = active.filter(a => a.date.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`)).length
-
-  const goPrev = () => setView(v => v.month === 0 ? { year: v.year - 1, month: 11 } : { year: v.year, month: v.month - 1 })
-  const goNext = () => setView(v => v.month === 11 ? { year: v.year + 1, month: 0 } : { year: v.year, month: v.month + 1 })
-
-  const cells = Array.from({ length: firstDOW }, (_, i) => ({ key: `e${i}`, empty: true }))
-  for (let d = 1; d <= daysInMonth; d++) cells.push({ key: d, day: d })
-
-  const selectedAppts = selectedDay ? apptsForDay(selectedDay) : []
+  const goMonth = (d) => { const m = shiftMonth(month, d); setMonth(m); setSelected(`${m}-01`) }
+  const goToday = () => { setMonth(monthKey(today)); setSelected(today) }
+  const selectedAppts = useMemo(
+    () => appointments.filter(a => !a.isArchived && a.date === selected).sort((a, b) => (a.time || '').localeCompare(b.time || '')),
+    [appointments, selected],
+  )
 
   return (
-    <div className="th-panel th-cal-panel">
-      <div className="th-panel-head">
-        <div>
-          <h3>Session Calendar</h3>
-          <p>Tap a day to view appointments</p>
+    <div className="ap-page th-dash-cal">
+      <SessionCalendar month={month} days={cal.data?.days} loading={cal.loading} error={cal.error} selected={selected} today={today} onSelect={setSelected} onMonth={goMonth} onToday={goToday} onRetry={loadCal} />
+      <div className="th-cal-detail">
+        <div className="th-cal-detail-head">
+          <span className="th-cal-detail-date">
+            {longDate(selected)}
+            {selected === today && <span className="th-cal-today-tag">Today</span>}
+          </span>
+          <span className="th-cal-detail-count">
+            {selectedAppts.length ? `${selectedAppts.length} session${selectedAppts.length !== 1 ? 's' : ''}` : 'No sessions'}
+          </span>
         </div>
-        <div className="th-cal-nav">
-          <button className="th-cal-nav-btn" onClick={goPrev} aria-label="Previous month">&#8249;</button>
-          <span className="th-cal-month-label">{MONTH_NAMES[month]} {year}</span>
-          <button className="th-cal-nav-btn" onClick={goNext} aria-label="Next month">&#8250;</button>
-        </div>
-      </div>
-
-      <div className="th-cal-dow-row">
-        {DOW.map(d => <span key={d} className="th-cal-dow">{d}</span>)}
-      </div>
-
-      <div className="th-cal-grid">
-        {cells.map(({ key, empty, day }) =>
-          empty ? <div key={key} className="th-cal-cell th-cal-empty" /> : (
-            <button
-              key={key}
-              className={[
-                'th-cal-cell',
-                isToday(day) ? 'th-cal-today' : '',
-                day === selectedDay && !isToday(day) ? 'th-cal-selected' : '',
-                apptsForDay(day).length ? 'th-cal-has-sess' : '',
-              ].filter(Boolean).join(' ')}
-              onClick={() => setSelectedDay(day === selectedDay ? null : day)}
-              aria-label={`${MONTH_NAMES[month]} ${day} ${year}`}
-            >
-              <span className="th-cal-dn">{day}</span>
-              <span className={`th-cal-pip th-pip-${apptsForDay(day).length ? 'med' : 'low'}`} />
-            </button>
-          )
+        {selectedAppts.length > 0 ? (
+          <div className="th-cal-appt-list">
+            {selectedAppts.map((a) => (
+              <div key={a.id} className="th-cal-appt-row">
+                <span className="th-cal-appt-dot" />
+                <span className="th-cal-appt-text">{fmt12(a.time)} – {a.patientName}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="th-cal-no-detail">No appointments scheduled.</p>
         )}
       </div>
-
-      <div className="th-cal-legend-row">
-        <span className="th-cal-leg-item"><span className="th-cal-pip th-pip-low" />Available</span>
-        <span className="th-cal-leg-item"><span className="th-cal-pip th-pip-med" />Booked</span>
-        <span className="th-cal-leg-item"><span className="th-cal-pip th-pip-high" />Closed</span>
-        <span className="th-cal-leg-sep" />
-        <span className="th-cal-leg-total">
-          {monthTotal > 0
-            ? <>{MONTH_NAMES[month]} total: <strong>{monthTotal} session{monthTotal !== 1 ? 's' : ''}</strong></>
-            : <>{MONTH_NAMES[month]}: <strong>no sessions</strong></>
-          }
-        </span>
-      </div>
-
-      {selectedDay && (
-        <div className="th-cal-detail">
-          <div className="th-cal-detail-head">
-            <span className="th-cal-detail-date">
-              {MONTH_NAMES[month]} {selectedDay}, {year}
-              {isToday(selectedDay) && <span className="th-cal-today-tag">Today</span>}
-            </span>
-            <span className="th-cal-detail-count">
-              {selectedAppts.length ? `${selectedAppts.length} session${selectedAppts.length !== 1 ? 's' : ''}` : 'No sessions'}
-            </span>
-          </div>
-          {selectedAppts.length > 0 ? (
-            <div className="th-cal-appt-list">
-              {selectedAppts.map((a) => (
-                <div key={a.id} className="th-cal-appt-row">
-                  <span className="th-cal-appt-dot" />
-                  <span className="th-cal-appt-text">{fmt12(a.time)} – {a.patientName}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="th-cal-no-detail">No appointments scheduled.</p>
-          )}
-        </div>
-      )}
     </div>
   )
 }

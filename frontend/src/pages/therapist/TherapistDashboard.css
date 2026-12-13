@@ -815,3 +815,8 @@
 @media (max-width: 380px) {
   .th-kpi-grid { grid-template-columns: 1fr; }
 }
+
+/* Dashboard calendar reuses the Appointments page Session Calendar */
+.th-dash-cal { max-width: none; margin: 0; gap: 0; }
+.th-dash-cal > .ap-cal { margin: 0; }
+.th-dash-cal .th-cal-detail { margin-top: 14px; padding: 16px 22px; background: #fff; border: 1px solid #e3ede8; border-radius: 22px; }

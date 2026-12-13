@@ -226,8 +226,9 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
 
   const selectedStatus = selectedDate ? dotStatus(selectedDate) : null
   const selectedClosure = selectedDate ? serverClosures[`${viewYear}-${viewMonth}-${selectedDate}`] || null : null
-  const clinicClosed = selectedClosure?.type === 'closed'
-  const clinicHalf = selectedClosure?.type === 'half'
+  const clinicClosed = selectedClosure?.type === 'closed' && !selectedClosure.partial
+  const clinicHalf = selectedClosure?.type === 'half' && !selectedClosure.partial
+  const partialClosure = selectedClosure?.partial ? selectedClosure : null
   const REASON_WORDS = { holiday: 'Holiday', emergency: 'Emergency', weather: 'Weather', staff_training: 'Staff training', other: 'Other' }
   const reasonWord = selectedClosure ? (selectedClosure.reasonText || REASON_WORDS[selectedClosure.reasonCode] || '') : ''
   const halfWord = clinicHalf && selectedClosure.openFrom && selectedClosure.openTo
@@ -243,7 +244,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
     for (let d = selectedDate + 1; d <= totalDays; d++) {
       const dt = new Date(viewYear, viewMonth, d)
       const key = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-      if (dt.getDay() === 0 || key < startKey || serverClosures[`${viewYear}-${viewMonth}-${d}`]?.type === 'closed') continue
+      if (dt.getDay() === 0 || key < startKey || serverClosures[`${viewYear}-${viewMonth}-${d}`]?.type === 'closed' && !serverClosures[`${viewYear}-${viewMonth}-${d}`]?.partial) continue
       return dt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
     }
     return ''
@@ -442,6 +443,12 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
               <div className="day-banner closed" role="status">
                 <Ban size={18} aria-hidden="true" />
                 <span>{branchName || 'The clinic'} is closed on this date.{nextOpenLabel ? ` The next open day is ${nextOpenLabel}.` : ''}</span>
+              </div>
+            )}
+            {!selectedIsPast && partialClosure && (
+              <div className={`day-banner ${partialClosure.type === 'closed' ? 'closed' : 'half'}`} role="status">
+                {partialClosure.type === 'closed' ? <Ban size={18} aria-hidden="true" /> : <Clock size={18} aria-hidden="true" />}
+                <span>{partialClosure.branches?.join(', ') || 'A branch'} {partialClosure.type === 'closed' ? 'is closed' : 'has shortened hours'} on this date. Pick your therapist to check their branch.</span>
               </div>
             )}
             {!selectedIsPast && clinicHalf && (

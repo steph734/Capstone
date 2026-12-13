@@ -1,6 +1,6 @@
 import mongoose from 'mongoose'
 import { getDb } from '../mongo.js'
-import { branchOfEmployee, exceptionsForBranchRange, summaryOf } from '../closures.js'
+import { branchOfEmployee, exceptionsBetween, exceptionsForBranchRange, summaryOf } from '../closures.js'
 
 // GET /api/appointments/availability?year=2026&month=10[&employeeId=...]
 // Reads the `appointments` collection (and the therapist's own slot list) for the month and answers, keyed the way the calendar keys
@@ -72,6 +72,24 @@ export default async function handler(req, res) {
       const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
       const map = await exceptionsForBranchRange(db, branch, `${year}-${pad(month + 1)}-01`, `${year}-${pad(month + 1)}-${pad(last)}`)
       for (const [date, ex] of map) { const [y, m, d] = date.split('-').map(Number); closures[`${y}-${m - 1}-${d}`] = summaryOf(ex) }
+    }
+
+    // No therapist chosen yet: show every branch's closed / half day (marked partial when not all branches have it).
+    // Picking a therapist then shows that therapist's own branch.
+    if (!employeeId) {
+      const pad = (n) => String(n).padStart(2, '0')
+      const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+      const branchRows = await db.collection('branchs').find({ status: { $ne: 'Archived' }, is_archived: { $ne: true } }, { projection: { branch_name: 1 } }).toArray()
+      const branchNames = new Map(branchRows.map((b) => [String(b._id), b.branch_name]))
+      const rows = await exceptionsBetween(db, { from: `${year}-${pad(month + 1)}-01`, to: `${year}-${pad(month + 1)}-${pad(last)}` })
+      const byDay = new Map()
+      for (const r of rows) byDay.set(r.date, [...(byDay.get(r.date) || []), r])
+      for (const [date, list] of byDay) {
+        const pick = list.find((r) => r.type === 'closed') || list[0]
+        const hit = list.filter((r) => r.type === pick.type)
+        const [y, m, d] = date.split('-').map(Number)
+        closures[`${y}-${m - 1}-${d}`] = { ...summaryOf(pick), partial: new Set(hit.map((r) => String(r.branch_id))).size < branchNames.size, branches: hit.map((r) => branchNames.get(String(r.branch_id))).filter(Boolean) }
+      }
     }
 
     res.setHeader('Cache-Control', 'no-store')

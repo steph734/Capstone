@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, Plus, Filter, Eye, MoreVertical, CalendarClock, CheckCircle2, MessageSquare, Archive, ArchiveRestore, CalendarX2, RefreshCw, Send, Undo2 } from 'lucide-react'
+import { Search, Plus, Filter, Eye, MoreVertical, CalendarClock, CheckCircle2, MessageSquare, Archive, ArchiveRestore, CalendarX2, RefreshCw, Send, Undo2, Check, Minus, Trash2 } from 'lucide-react'
 import { Avatar, StatusPill, Skeleton } from './ui'
 import { DateInput } from '../patients/ui'
-import { fmt12, longDate, weekday3, dayNum, month3 } from './format'
+import { fmt12, longDate, shortDay, weekday3, dayNum, month3 } from './format'
 
 const CHIPS = ['All', 'Confirmed', 'Reschedule Requested', 'Completed', 'Cancelled']
 const chipLabel = (c) => (c === 'Reschedule Requested' ? 'Reschedule requested' : c)
@@ -27,7 +27,8 @@ function RowMoreMenu({ appt, onAction }) {
     appt.can.reschedule && { key: 'reschedule', label: 'Reschedule appointment', Icon: RefreshCw, tone: 'amber' },
     appt.can.cancelExpired && { key: 'cancelExpired', label: 'Cancel appointment', Icon: CalendarX2, tone: 'amber', divider: true },
     appt.can.archive && { key: 'archive', label: 'Archive appointment', Icon: Archive, tone: 'amber', divider: true },
-    appt.can.restore && { key: 'restore', label: 'Restore appointment', Icon: ArchiveRestore, divider: true },
+    appt.can.restore && { key: 'restore', label: 'Restore', Icon: ArchiveRestore, divider: true },
+    appt.can.restore && { key: 'deleteForever', label: 'Delete permanently', Icon: Trash2, tone: 'red' },
   ].filter(Boolean)
 
   useLayoutEffect(() => { // below the button, or above it when there is no room
@@ -78,12 +79,14 @@ function RowMoreMenu({ appt, onAction }) {
   )
 }
 
+const apptLabel = (a) => `${longDate(a.date).replace(/, \d{4}$/, '')}, ${fmt12(a.start)}`
+
 function Row({ appt, onView, onAction, waiting }) {
   return (
     <li className="ap-row">
       <span className="ap-row-time">{fmt12(appt.start)}</span>
       <Avatar id={appt.patientId || appt.id} name={appt.patientName} size={38} />
-      <span className="ap-row-who"><strong>{appt.patientName}</strong><em>{appt.service} session · {appt.minutes} min</em>{appt.reassignedFrom && <small className="ap-reassigned">New · reassigned from {appt.reassignedFrom}</small>}{appt.rescheduleState && <small className="ap-waiting">{appt.rescheduleState === 'expired' ? 'No new time was picked. Send a new request or cancel.' : 'Waiting for the guardian to pick a new time'}</small>}</span>
+      <span className="ap-row-who"><strong>{appt.patientName}</strong><em>{appt.service} session · {appt.minutes} min{appt.archivedAt ? ` · Archived ${shortDay(appt.archivedAt).replace(/^\w+, /, '')}` : ''}</em>{appt.reassignedFrom && <small className="ap-reassigned">New · reassigned from {appt.reassignedFrom}</small>}{appt.rescheduleState && <small className="ap-waiting">{appt.rescheduleState === 'expired' ? 'No new time was picked. Send a new request or cancel.' : 'Waiting for the guardian to pick a new time'}</small>}</span>
       <StatusPill status={appt.status} />
       {waiting && <span className="ap-pill grey" title="Saved on this device, not yet sent">Waiting to sync</span>}
       <span className="ap-row-btns">
@@ -94,10 +97,15 @@ function Row({ appt, onView, onAction, waiting }) {
   )
 }
 
-export default function AppointmentsList({ today, state, list, from, to, onFrom, onTo, onTab, onStatus, onSearch, search, onMore, onNew, onView, onAction, onRetry, waiting }) {
+export default function AppointmentsList({ sel, onToggle, onTogglePage, onClearSel, onSelectAll, onBulk, today, state, list, from, to, onFrom, onTo, onTab, onStatus, onSearch, search, onMore, onNew, onView, onAction, onRetry, waiting }) {
   const { tab, status } = state
+  const selecting = tab === 'archived'
+  const shownItems = list?.items || []
+  const pageAll = shownItems.length > 0 && shownItems.every((a) => sel.has(a.id))
   const groups = []
-  for (const a of list?.items || []) { const g = groups[groups.length - 1]; if (g && g.date === a.date) g.rows.push(a); else groups.push({ date: a.date, past: a.past, rows: [a] }) }
+  for (const a of list?.items || []) {
+    if (selecting) { groups.push({ date: a.date, past: a.past, rows: [a] }); continue }
+     const g = groups[groups.length - 1]; if (g && g.date === a.date) g.rows.push(a); else groups.push({ date: a.date, past: a.past, rows: [a] }) }
   const firstPastAt = groups.findIndex((g) => g.past)
   const filtered = Boolean(search || from || to || status !== 'All')
 
@@ -128,10 +136,42 @@ export default function AppointmentsList({ today, state, list, from, to, onFrom,
         <div className="ap-empty"><CalendarX2 size={30} aria-hidden="true" /><h3>{filtered ? 'No appointments match' : tab === 'archived' ? 'Nothing archived' : 'No appointments yet'}</h3><p>{filtered ? 'Try another search or status.' : tab === 'archived' ? 'Archived appointments show up here.' : 'New appointments appear here.'}</p></div>
       ) : (
         <div className="ap-groups" aria-busy={list.loading}>
+          {selecting && (
+            <div className={`ap-bulk${sel.size ? ' on' : ''}`}>
+              <button type="button" role="checkbox" aria-checked={pageAll ? 'true' : sel.size ? 'mixed' : 'false'} aria-label="Select all appointments on this page" className={`ap-check${sel.size ? ' on' : ''}`} onClick={onTogglePage}>
+                {pageAll ? <Check size={14} aria-hidden="true" /> : sel.size ? <Minus size={14} aria-hidden="true" /> : null}
+              </button>
+              {!sel.size ? (
+                <>
+                  <button type="button" className="ap-bulk-all" onClick={onTogglePage}>Select all</button>
+                  <span className="ap-bulk-hint">Tick appointments to restore or delete them</span>
+                </>
+              ) : (
+                <>
+                  <span className="ap-bulk-count">{sel.size >= list.total ? `All ${sel.size} ${sel.size === 1 ? 'appointment' : 'appointments'} selected` : pageAll ? `All ${shownItems.length} on this page selected.` : `${sel.size} of ${shownItems.length} selected`}</span>
+                  {sel.size >= list.total
+                    ? <button type="button" className="ap-link" onClick={onClearSel}>Clear selection</button>
+                    : pageAll && list.total > shownItems.length
+                      ? <button type="button" className="ap-link" onClick={onSelectAll}>Select all {list.total} archived appointments</button>
+                      : !pageAll && <button type="button" className="ap-link" onClick={onTogglePage}>Select all {shownItems.length}</button>}
+                  <span className="ap-bulk-actions">
+                    <button type="button" className="ap-btn light" onClick={() => onBulk('restore')}><ArchiveRestore size={16} aria-hidden="true" /> Restore</button>
+                    <button type="button" className="ap-btn red-soft" onClick={() => onBulk('delete')}><Trash2 size={16} aria-hidden="true" /> Delete permanently</button>
+                  </span>
+                </>
+              )}
+              <span className="ap-sr" role="status" aria-live="polite">{sel.size ? `${sel.size} selected` : ''}</span>
+            </div>
+          )}
           {groups.map((g, i) => (
-            <div key={g.date}>
-              {i === firstPastAt && firstPastAt > 0 && <p className="ap-past-label">Past</p>}
-              <div className="ap-group">
+            <div key={selecting ? g.rows[0].id : g.date}>
+              {i === firstPastAt && firstPastAt > 0 && !selecting && <p className="ap-past-label">Past</p>}
+              <div className={`ap-group${selecting ? ' ap-pick' : ''}${selecting && sel.has(g.rows[0].id) ? ' picked' : ''}`}>
+                {selecting && (
+                  <button type="button" role="checkbox" aria-checked={sel.has(g.rows[0].id)} aria-label={`Select appointment ${apptLabel(g.rows[0])}`} className={`ap-check${sel.has(g.rows[0].id) ? ' on' : ''}`} onClick={(e) => onToggle(g.rows[0], e)}>
+                    {sel.has(g.rows[0].id) && <Check size={14} aria-hidden="true" />}
+                  </button>
+                )}
                 <div className="ap-date" aria-label={longDate(g.date)}><span>{weekday3(g.date)}</span><strong>{dayNum(g.date)}</strong><span>{month3(g.date)}</span></div>
                 <ul className="ap-rows">{g.rows.map((a) => <Row key={a.id} appt={a} onView={onView} onAction={onAction} waiting={waiting?.has(a.id)} />)}</ul>
               </div>

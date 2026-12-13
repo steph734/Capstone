@@ -9,7 +9,8 @@ import { realBookingsOnly, activeSlotFilter, slotKey, acquireSlotLock, releaseSl
 import { listRequests } from './requestReview.js'
 import { sessionStart } from './sessionRecommendations.js'
 import { AVAILABILITY_SLOTS } from '../../src/utils/availabilitySlots.js'
-import { exceptionsForBranchRange } from './closures.js'
+import { exceptionsForBranchRange, closedAt } from './closures.js'
+import { getMongo } from './mongo.js'
 
 export class ApptError extends Error {
   constructor(status, code, message, extra = {}) { super(message); this.status = status; this.code = code; this.extra = extra }
@@ -131,7 +132,7 @@ export async function list(db, employee, q = {}, now = new Date()) {
   const needle = String(q.q || '').trim().slice(0, 80)
   if (needle) filter.patient_name = { $regex: escapeRe(needle), $options: 'i' }
   const docs = await db.collection('appointments').find(filter, { projection: {
-    patient_id: 1, patient_name: 1, guardian_name: 1, contact_email: 1, session_date: 1, start_time: 1, end_time: 1, session_type: 1, session_mode: 1, status: 1, is_archived: 1, completed_at: 1, condition: 1, reassigned_from: 1, reassigned_seen_at: 1,
+    patient_id: 1, patient_name: 1, guardian_name: 1, contact_email: 1, session_date: 1, start_time: 1, end_time: 1, session_type: 1, session_mode: 1, status: 1, is_archived: 1, completed_at: 1, condition: 1, reassigned_from: 1, reassigned_seen_at: 1, archived_at: 1,
   } }).toArray()
   const today = manilaKey(now)
   // The latest reschedule request of every appointment that is waiting for a new time.
@@ -147,7 +148,7 @@ export async function list(db, employee, q = {}, now = new Date()) {
     const expired = Boolean(request && (request.status === 'expired' || (request.status === 'open' && new Date(request.expires_at) <= now)))
     return {
       id: String(a._id), patientId: a.patient_id ? String(a.patient_id) : null, patientName: a.patient_name || 'Patient', guardianName: a.guardian_name || '', guardianEmail: a.contact_email || '',
-      condition: a.condition || '', date, start: a.start_time, end: a.end_time, minutes: minutesOf(a), service: serviceOf(a), status: a.status, isArchived: Boolean(a.is_archived),
+      condition: a.condition || '', date, start: a.start_time, end: a.end_time, minutes: minutesOf(a), service: serviceOf(a), status: a.status, isArchived: Boolean(a.is_archived), archivedAt: a.archived_at ? manilaKey(new Date(a.archived_at)) : null,
       past: waiting ? false : date < today, startsAt: startsAt.toISOString(),
       rescheduleState: waiting ? (expired ? 'expired' : 'open') : null,
       // Chosen by a guardian instead of a colleague, and not opened yet.
@@ -199,12 +200,73 @@ export async function archive(db, employee, user, id, now = new Date()) {
 export async function restore(db, employee, id, now = new Date()) {
   const appt = await owned(db, employee, id)
   if (!appt.is_archived) return { ok: true, already: true }
-  if (appt.status === 'Confirmed' && sessionStart(appt) > now) { // would take a slot again: it must still be free
+  if (ACTIVE.includes(appt.status) && sessionStart(appt) > now) { // an upcoming session takes its slot again: still free, clinic still open
+    if (await closedAt(db, employee._id, appt.session_date, appt.start_time, appt.end_time)) throw new ApptError(409, 'CLINIC_CLOSED', 'The clinic is closed at that time now, so this appointment cannot be restored.')
     const clash = await db.collection('appointments').findOne(activeSlotFilter(employee._id, appt.session_date, appt.start_time, now, appt._id), { projection: { _id: 1 } })
     if (clash) throw new ApptError(409, 'SLOT_TAKEN', 'That time has been booked by someone else, so this appointment cannot be restored.')
   }
   await db.collection('appointments').updateOne({ _id: appt._id }, { $set: { is_archived: false, archived_at: null, updated_at: now }, $unset: { archived_by: '' } })
   return { ok: true }
+}
+
+// ── bulk restore / delete (Archived tab) ──
+const idList = (ids) => {
+  const list = Array.isArray(ids) ? [...new Set(ids.map(String))] : []
+  if (!list.length) throw new ApptError(400, 'NO_APPOINTMENTS', 'Choose at least one appointment.')
+  if (list.length > 100) throw new ApptError(400, 'TOO_MANY', 'Choose 100 appointments or fewer at a time.')
+  return list
+}
+const problem = (id, e) => ({ id, code: e.code || 'FAILED', message: e instanceof ApptError ? e.message : 'Could not be changed.' })
+
+export async function bulkRestore(db, employee, ids, now = new Date()) {
+  const ok = []; const failed = []
+  for (const id of idList(ids)) {
+    try { await restore(db, employee, id, now); ok.push({ id }) } catch (e) { if (!(e instanceof ApptError)) console.error('bulk restore:', e.message); failed.push(problem(id, e)) }
+  }
+  return { ok, failed }
+}
+
+// Permanently removes an ARCHIVED appointment of this therapist. Payments stay (detached), clinical content never goes to the log.
+export async function deleteArchived(db, employee, id) {
+  const appt = await owned(db, employee, id)
+  if (!appt.is_archived) throw new ApptError(409, 'NOT_ARCHIVED', 'Only archived appointments can be deleted permanently.')
+  if (employee.branch_id && appt.branch_id && String(appt.branch_id) !== String(employee.branch_id)) throw new ApptError(403, 'NOT_YOUR_APPOINTMENT', 'This appointment belongs to another branch.')
+  const [notes, pay] = await Promise.all([
+    db.collection('therapy_notes').find({ appointment_id: appt._id }, { projection: { status: 1, shared_with_guardian: 1, voided: 1 } }).toArray(),
+    db.collection('payments').countDocuments({ appointment_id: appt._id, status: 'awaiting_verification' }),
+  ])
+  if (notes.some((n) => !n.voided && n.status === 'draft')) throw new ApptError(409, 'UNSIGNED_NOTE', 'It has an unsigned SOAP note.')
+  if (notes.some((n) => !n.voided && n.shared_with_guardian)) throw new ApptError(409, 'SHARED_NOTE', 'Its SOAP note is shared with a guardian.')
+  if (pay) throw new ApptError(409, 'PAYMENT_PENDING', 'A payment is waiting to be verified.')
+  const client = (await getMongo()).connection.getClient()
+  const session = client.startSession()
+  try {
+    await session.withTransaction(async () => {
+      const opts = { session }
+      const noteIds = notes.map((n) => n._id)
+      if (noteIds.length) {
+        await db.collection('soap_note_versions').deleteMany({ note_id: { $in: noteIds } }, opts)
+        await db.collection('therapy_notes').deleteMany({ _id: { $in: noteIds } }, opts)
+      }
+      await db.collection('appointment_emails').deleteMany({ appointment_id: appt._id }, opts)
+      await db.collection('reschedule_requests').deleteMany({ appointment_id: appt._id }, opts)
+      await db.collection('slot_holds').deleteMany({ appointment_id: appt._id }, opts)
+      // The finance record stays, only the link to the deleted appointment goes.
+      await db.collection('payments').updateMany({ appointment_id: appt._id }, { $set: { appointment_id: null, updated_at: new Date() } }, opts)
+      await db.collection('payment_attempts').updateMany({ appointment_id: appt._id }, { $set: { appointment_id: null } }, opts)
+      await db.collection('appointments').deleteOne({ _id: appt._id }, opts)
+    })
+  } finally { await session.endSession() }
+  return { id: String(appt._id), patientId: appt.patient_id || null }
+}
+
+export async function bulkDelete(db, employee, ids, confirm, onDeleted) {
+  if (confirm !== 'DELETE') throw new ApptError(400, 'CONFIRM', 'Type DELETE to confirm.')
+  const ok = []; const failed = []
+  for (const id of idList(ids)) {
+    try { const r = await deleteArchived(db, employee, id); ok.push({ id }); if (onDeleted) await onDeleted(r) } catch (e) { if (!(e instanceof ApptError)) console.error('bulk delete appt:', e.message); failed.push(problem(id, e)) }
+  }
+  return { ok, failed }
 }
 
 // Move a confirmed, upcoming session to another free slot. Same checks as booking: the clinic grid, the therapist's own availability for that day,

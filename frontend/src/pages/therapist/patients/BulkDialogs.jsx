@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Archive, Trash2, AlertTriangle } from 'lucide-react'
+import { Archive, AlertTriangle } from 'lucide-react'
 import { Dialog, Avatar } from './ui'
+import TypeDeleteDialog from './TypeDeleteDialog'
 import { patientsApi } from './api'
 
 const names = (list) => (list.length <= 2 ? list.map((p) => p.name).join(' and ') : `${list.slice(0, 2).map((p) => p.name).join(', ')} and ${list.length - 2} more`)
@@ -31,48 +32,20 @@ export function BulkUnarchiveModal({ patients, onClose, onDone }) {
   )
 }
 
-// Permanent delete of archived patients. DELETE must be typed (case sensitive); the server checks it again, plus every blocker.
+// Permanent delete of archived patients, through the shared type-DELETE dialog. The server checks the word and every blocker again.
 export function BulkDeleteModal({ patients, onClose, onDone }) {
-  const [typed, setTyped] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [blocked, setBlocked] = useState([])
-  const list = blocked.length ? patients.filter((p) => blocked.some((b) => b.id === p.id)) : patients
-  const go = async () => {
-    if (busy || typed !== 'DELETE') return
-    setBusy(true); setError('')
-    try {
-      const out = await patientsApi.bulkRemove(list.map((p) => p.id), typed)
-      if (out.failed.length) {
-        const byId = new Map(patients.map((p) => [p.id, p]))
-        setBlocked(out.failed.map((f) => ({ id: f.id, text: `${byId.get(f.id)?.name || 'A patient'}: ${f.message}` })))
-        setTyped(''); setBusy(false)
-        onDone(out, false)
-      } else onDone(out, true)
-    } catch (e) { setError(e.message || 'Could not delete.'); setBusy(false) }
+  const byId = new Map(patients.map((p) => [p.id, p]))
+  const confirm = async (word) => {
+    const out = await patientsApi.bulkRemove(patients.map((p) => p.id), word)
+    onDone(out, !out.failed.length)
+    return out.failed.length ? out.failed.map((f) => ({ key: f.id, text: `${byId.get(f.id)?.name || 'A patient'}: ${f.message}` })) : null
   }
   return (
-    <Dialog
-      icon={Trash2} tone="danger" title={`Delete ${list.length} ${plural(list.length)} permanently?`} subtitle="This cannot be undone." onClose={busy ? () => {} : onClose} locked={busy} labelId="pm-bulk-delete-title"
-      footer={(
-        <>
-          <button type="button" className="pm-btn light" onClick={onClose} disabled={busy} data-autofocus>Cancel</button>
-          <button type="button" className="pm-btn danger" onClick={go} disabled={busy || typed !== 'DELETE'}><Trash2 size={16} aria-hidden="true" /> {busy ? 'Deleting…' : 'Delete permanently'}</button>
-        </>
-      )}
-    >
-      <ul className="pm-bulk-list">
-        {list.map((p) => (
-          <li key={p.id}><Avatar id={p.id} name={p.name} photoUrl={p.photoUrl} size={32} /><span>{p.name}</span>{p.age != null && <em>Age {p.age}</em>}</li>
-        ))}
-      </ul>
-      {blocked.length > 0 && (
-        <div className="pm-form-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /><span>Could not delete:<br />{blocked.map((b) => <span key={b.id} className="pm-block">{b.text}</span>)}</span></div>
-      )}
-      <div className="pm-danger-box"><p><b>Everything is removed:</b> profile, sessions, SOAP notes, progress and messages. Other therapists and guardians lose access too. If you only want them out of your list, use Unarchive instead.</p></div>
-      <label className="pm-label" htmlFor="pm-bulk-delete-input">Type <code className="pm-del-word">DELETE</code> to confirm</label>
-      <input id="pm-bulk-delete-input" className="pm-input" value={typed} onChange={(e) => { setTyped(e.target.value); setError('') }} autoComplete="off" spellCheck="false" />
-      {error && <p className="pm-form-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /> {error}</p>}
-    </Dialog>
+    <TypeDeleteDialog
+      labelId="pm-bulk-delete-title" onClose={onClose} onConfirm={confirm}
+      title={(n) => `Delete ${n} ${plural(n)} permanently?`}
+      items={patients.map((p) => ({ key: p.id, node: <><Avatar id={p.id} name={p.name} photoUrl={p.photoUrl} size={32} /><span>{p.name}</span>{p.age != null && <em>Age {p.age}</em>}</> }))}
+      notice={<><b>Everything is removed:</b> profile, sessions, SOAP notes, progress and messages. Other therapists and guardians lose access too. If you only want them out of your list, use Unarchive instead.</>}
+    />
   )
 }

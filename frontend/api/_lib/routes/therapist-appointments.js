@@ -62,7 +62,18 @@ export default async function handler(req, res) {
       if (id === 'requests') return res.status(200).json(await T.requests(db, employee, req.query?.limit))
       return res.status(404).json({ error: 'Not found.' })
     }
-    if (req.method !== 'PATCH' || !id || !action) return allow(res, ['GET', 'PATCH'])
+    // Archived tab bulk actions
+    if ((req.method === 'POST' && id === 'restore' && !action) || (req.method === 'DELETE' && !id)) {
+      if (await tooManyRequests(res, `appts-bulk:${user._id || user.email}`, { max: 30, windowMs: 10 * 60 * 1000, userId: user._id })) return
+      if (req.method === 'POST') {
+        const out = await T.bulkRestore(db, employee, req.body?.appointment_ids)
+        for (const r of out.ok) await audit(db, { user, action: 'appointment_restored', ip, meta: { appointment: r.id, branch: String(employee.branch_id || '') } }).catch(() => {})
+        return res.status(200).json(out)
+      }
+      const out = await T.bulkDelete(db, employee, req.body?.appointment_ids, req.body?.confirm, (r) => audit(db, { user, action: 'appointment_deleted', patientId: null, ip, meta: { appointment: r.id, branch: String(employee.branch_id || '') } }).catch(() => {}))
+      return res.status(200).json(out)
+    }
+    if (req.method !== 'PATCH' || !id || !action) return allow(res, ['GET', 'PATCH', 'POST', 'DELETE'])
     if (await tooManyRequests(res, `appts:${user._id || user.email}`, { max: 90, windowMs: 10 * 60 * 1000, userId: user._id })) return
 
     if (!T.isOid(id)) return res.status(404).json({ error: 'Appointment not found.' })

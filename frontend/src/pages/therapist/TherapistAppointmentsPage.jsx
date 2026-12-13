@@ -20,6 +20,7 @@ import { ViewModal, CompleteModal, ArchiveModal, RecommendPrompt } from './appoi
 import { monthKey, shiftMonth, shortDay } from './appointments/format'
 import { db } from '../../offline/db'
 import { watch } from '../../offline/repo'
+import { BulkRestoreModal, BulkDeleteApptModal } from './appointments/BulkDialogs'
 import RescheduleRequestModals, { RescheduleAskModal } from './appointments/RescheduleRequestModals'
 import './appointments/appointments.css'
 
@@ -56,6 +57,10 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
   const [rec, setRec] = useState(null) // the appointment a recommendation is being written for
   const [newOpen, setNewOpen] = useState(false)
   const [newInfo, setNewInfo] = useState(null)
+  // Archived tab: picked appointments (id -> appointment), the last one clicked (Shift+click range) and the open bulk dialog.
+  const [sel, setSel] = useState(() => new Map())
+  const lastPick = useRef(null)
+  const [bulk, setBulk] = useState(null) // { type: 'restore' | 'delete', items }
 
   useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1) }, 300); return () => clearTimeout(t) }, [search]) // search runs on the server, debounced
   const showToast = useCallback((t) => { setToast(t); setTimeout(() => setToast(''), 3200) }, [])
@@ -73,6 +78,14 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
   const [reqs, loadReqs] = useLoad(() => apptApi.requests(), [])
   const [list, loadList] = useLoad(() => apptApi.list({ tab, status: status === 'All' ? '' : status, q, from, to, page, pageSize: PAGE_SIZE }), [tab, status, q, from, to, page])
 
+  useEffect(() => { setSel(new Map()); lastPick.current = null }, [tab, status, q, from, to])
+  useEffect(() => {
+    if (!sel.size) return undefined
+    const esc = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) setSel(new Map()) }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [sel.size])
+
   const refreshAll = useCallback(() => { loadSum(); loadCal(); loadDay(); loadReqs(); loadList() }, [loadSum, loadCal, loadDay, loadReqs, loadList])
   // When a change made offline has been answered by the server (applied or refused), show the real data.
   const waitingCount = useRef(0)
@@ -84,6 +97,37 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
   }, [loadReqs, loadSum])
 
   const items = list.data?.items
+  const toggleOne = (a, e) => {
+    setSel((m) => {
+      const n = new Map(m); const shown = items || []
+      if (e?.shiftKey && lastPick.current) {
+        const i = shown.findIndex((x) => x.id === lastPick.current); const j = shown.findIndex((x) => x.id === a.id)
+        if (i >= 0 && j >= 0) { for (const x of shown.slice(Math.min(i, j), Math.max(i, j) + 1)) n.set(x.id, x); return n }
+      }
+      if (n.has(a.id)) n.delete(a.id); else n.set(a.id, a)
+      return n
+    })
+    lastPick.current = a.id
+  }
+  const togglePage = () => setSel((m) => ((items || []).length && (items || []).every((a) => m.has(a.id)) ? new Map() : new Map((items || []).map((a) => [a.id, a]))))
+  const selectEvery = async () => {
+    try {
+      const d = await apptApi.list({ tab: 'archived', status: status === 'All' ? '' : status, q, from, to, page: Math.ceil((list.data?.total || 1) / 20), pageSize: 20 })
+      setSel(new Map(d.items.map((a) => [a.id, a])))
+    } catch (e) { showToast(e.message || 'Could not select them all.') }
+  }
+  const failedOnly = (out) => setSel((m) => new Map([...m].filter(([id]) => out.failed.some((f) => f.id === id))))
+  const afterRestore = (out) => {
+    setBulk(null); failedOnly(out); refreshAll()
+    const byId = new Map([...(items || []), ...sel.values()].map((a) => [a.id, a]))
+    const why = out.failed.slice(0, 2).map((f) => `${shortDay(byId.get(f.id)?.date || '')}: ${f.message}`).join(' ')
+    if (!out.ok.length) showToast(`Could not restore. ${why}`)
+    else showToast(out.failed.length ? `${out.ok.length} restored, ${out.failed.length} could not be restored. ${why}` : `${out.ok.length} ${out.ok.length === 1 ? 'appointment' : 'appointments'} restored`)
+  }
+  const afterDelete = (out, done) => {
+    failedOnly(out); refreshAll()
+    if (done) { setBulk(null); showToast(`${out.ok.length} ${out.ok.length === 1 ? 'appointment' : 'appointments'} deleted permanently`) } else if (out.ok.length) showToast(`${out.ok.length} deleted permanently`)
+  }
   const listView = list.data ? { ...list.data, loading: list.loading, error: '' } : (list.error ? { error: list.error, items: [], total: 0 } : null)
 
   const goMonth = (d) => { const m = shiftMonth(month, d); setMonth(m); setSelected(`${m}-01`) }
@@ -114,10 +158,8 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
 
   const onAction = async (key, appt) => {
     if (waiting.has(appt.id)) { showToast('This appointment has a change waiting to sync. Please wait until it is sent.'); return }
-    if (key === 'restore') {
-      try { await apptApi.restore(appt.id); showToast('Appointment restored.'); refreshAll() } catch (e) { showToast(e.message || 'Could not restore.') }
-      return
-    }
+    if (key === 'restore') { setBulk({ type: 'restore', items: [appt] }); return }
+    if (key === 'deleteForever') { setBulk({ type: 'delete', items: [appt] }); return }
     if (key === 'resendReschedule') {
       try { await apptApi.resendReschedule(appt.id); showToast('Email sent again.') } catch (e) { showToast(e.message || 'Could not send the email.') }
       return
@@ -142,6 +184,7 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
         <RequestsToReview data={reqs.data} loading={reqs.loading} error={reqs.error} onRetry={loadReqs} onOpen={(id) => setDlg({ type: 'requests', id })} />
 
         <AppointmentsList
+          sel={sel} onToggle={toggleOne} onTogglePage={togglePage} onClearSel={() => setSel(new Map())} onSelectAll={selectEvery} onBulk={(type) => setBulk({ type, items: [...sel.values()] })}
           waiting={waiting} today={today} state={{ tab, status }} list={listView} search={search} from={from} to={to}
           onFrom={(v) => { setFrom(v); setPage(1) }} onTo={(v) => { setTo(v); setPage(1) }}
           onTab={(t) => { setTab(t); setPage(1) }} onStatus={(s) => { setStatus(s); setPage(1) }} onSearch={setSearch}
@@ -172,6 +215,8 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
           onBookFirst={() => { setNewOpen(false); refreshAll() }}
         />
       )}
+      {bulk?.type === 'restore' && <BulkRestoreModal items={bulk.items} onClose={() => setBulk(null)} onDone={afterRestore} />}
+      {bulk?.type === 'delete' && <BulkDeleteApptModal items={bulk.items} onClose={() => setBulk(null)} onDone={afterDelete} />}
       <Toast text={toast} />
     </TherapistPageShell>
   )

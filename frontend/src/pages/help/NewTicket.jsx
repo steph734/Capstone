@@ -10,12 +10,12 @@ const MESSAGE_MAX = 1000
 
 function SelectField({ id, label, optional, icon: Icon, value, onChange, children, disabled }) {
   return (
-    <div className="hs-field">
-      <div className="hs-field-head"><label htmlFor={id}>{label}</label>{optional && <span>optional</span>}</div>
-      <div className="hs-select">
+    <div className="hsup-field">
+      <div className="hsup-field-head"><label htmlFor={id}>{label}</label>{optional && <span>optional</span>}</div>
+      <div className="hsup-select">
         <Icon size={18} aria-hidden="true" />
         <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>{children}</select>
-        <ChevronDown size={17} aria-hidden="true" className="hs-select-chev" />
+        <ChevronDown size={17} aria-hidden="true" className="hsup-select-chev" />
       </div>
     </div>
   )
@@ -74,44 +74,44 @@ export default function NewTicket({ role, cfg, options, replyHours, initial = {}
   }
 
   return (
-    <section className="hs-card hs-new" aria-label="New ticket">
-      <div className="hs-tabs" role="tablist" aria-label="Support">
+    <section className="hsup-card hsup-new" aria-label="New ticket">
+      <div className="hsup-tabs" role="tablist" aria-label="Support">
         <button type="button" role="tab" aria-selected="false" onClick={onCancel}>My tickets</button>
         <button type="button" role="tab" aria-selected="true" className="on">+ New ticket</button>
       </div>
-      <h2 className="hs-form-title">Tell us what is wrong</h2>
-      <p className="hs-sub">We usually reply within {replyHours} {replyHours === 1 ? 'hour' : 'hours'}.</p>
+      <h2 className="hsup-form-title">Tell us what is wrong</h2>
+      <p className="hsup-sub">We usually reply within {replyHours} {replyHours === 1 ? 'hour' : 'hours'}.</p>
 
       <form onSubmit={submit} noValidate>
-        <p className="hs-label" id="hs-about">What is it about?</p>
-        <div className="hs-chips" role="radiogroup" aria-labelledby="hs-about" aria-required="true">
+        <p className="hsup-label" id="hsup-about">What is it about?</p>
+        <div className="hsup-chips" role="radiogroup" aria-labelledby="hsup-about" aria-required="true">
           {cfg.categories.map((c) => <button key={c.id} type="button" role="radio" aria-checked={topic === c.id} className={topic === c.id ? 'on' : ''} onClick={() => setTopic(c.id)}>{c.label}</button>)}
         </div>
-        {fields.category && <p className="hs-error" role="alert">{fields.category}</p>}
+        {fields.category && <p className="hsup-error" role="alert">{fields.category}</p>}
 
         {cfg.fields.length > 0 && (
-          <div className="hs-two">
+          <div className="hsup-two">
             {cfg.fields.includes('branch') && (role === 'Owner'
               ? (
-                <SelectField id="hs-branch" label="Branch" icon={Building2} value={branchId} onChange={setBranchId}>
+                <SelectField id="hsup-branch" label="Branch" icon={Building2} value={branchId} onChange={setBranchId}>
                   <option value="">All branches</option>
                   {(options?.branches || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </SelectField>
               ) : (
-                <div className="hs-field">
-                  <div className="hs-field-head"><label htmlFor="hs-branch-ro">Branch</label></div>
-                  <div className="hs-select ro"><Building2 size={18} aria-hidden="true" /><input id="hs-branch-ro" readOnly value={options?.branch?.name || 'Your branch'} /></div>
+                <div className="hsup-field">
+                  <div className="hsup-field-head"><label htmlFor="hsup-branch-ro">Branch</label></div>
+                  <div className="hsup-select ro"><Building2 size={18} aria-hidden="true" /><input id="hsup-branch-ro" readOnly value={options?.branch?.name || 'Your branch'} /></div>
                 </div>
               ))}
             {cfg.fields.includes('patient') && (
-              <SelectField id="hs-patient" label="Patient" optional icon={Users} value={patientId} onChange={setPatientId}>
+              <SelectField id="hsup-patient" label="Patient" optional icon={Users} value={patientId} onChange={setPatientId}>
                 <option value="">No patient</option>
                 {(options?.patients || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </SelectField>
             )}
             {cfg.fields.includes('appointment') && (
-              <div className="hs-full">
-                <SelectField id="hs-appt" label="Related appointment" optional icon={CalendarDays} value={appointmentId} onChange={setAppointmentId}>
+              <div className="hsup-full">
+                <SelectField id="hsup-appt" label="Related appointment" optional icon={CalendarDays} value={appointmentId} onChange={setAppointmentId}>
                   <option value="">No appointment</option>
                   {(options?.appointments || []).map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
                 </SelectField>
@@ -120,16 +120,16 @@ export default function NewTicket({ role, cfg, options, replyHours, initial = {}
           </div>
         )}
 
-        <div className="hs-field">
-          <label htmlFor="hs-subject" className="hs-label">Subject</label>
-          <input id="hs-subject" className={`hs-input${fields.subject ? ' bad' : ''}`} value={subject} maxLength={SUBJECT_MAX} onChange={(e) => setSubject(e.target.value)} aria-invalid={Boolean(fields.subject)} />
-          {fields.subject && <p className="hs-error" role="alert">{fields.subject}</p>}
+        <div className="hsup-field">
+          <label htmlFor="hsup-subject" className="hsup-label">Subject</label>
+          <input id="hsup-subject" className={`hsup-input${fields.subject ? ' bad' : ''}`} value={subject} maxLength={SUBJECT_MAX} onChange={(e) => setSubject(e.target.value)} aria-invalid={Boolean(fields.subject)} />
+          {fields.subject && <p className="hsup-error" role="alert">{fields.subject}</p>}
         </div>
 
         {cfg.urgency && (
           <>
-            <p className="hs-label" id="hs-urgent">How urgent is it?</p>
-            <div className="hs-urgency" role="radiogroup" aria-labelledby="hs-urgent">
+            <p className="hsup-label" id="hsup-urgent">How urgent is it?</p>
+            <div className="hsup-urgency" role="radiogroup" aria-labelledby="hsup-urgent">
               {URGENCY_OPTIONS.map((u) => (
                 <button key={u.id} type="button" role="radio" aria-checked={urgency === u.id} className={urgency === u.id ? 'on' : ''} onClick={() => setUrgency(u.id)}>
                   <i aria-hidden="true" /><span><b>{u.title}</b><small>{u.sub}</small></span>
@@ -139,15 +139,15 @@ export default function NewTicket({ role, cfg, options, replyHours, initial = {}
           </>
         )}
 
-        <div className="hs-field">
-          <div className="hs-field-head"><label htmlFor="hs-message" className="hs-label">What happened?</label><span className="hs-counter" aria-live="polite">{message.length} / {MESSAGE_MAX}</span></div>
-          <textarea id="hs-message" className={`hs-input area${fields.message ? ' bad' : ''}`} rows={5} maxLength={MESSAGE_MAX} value={message} onChange={(e) => setMessage(e.target.value)} aria-invalid={Boolean(fields.message)} />
-          {fields.message && <p className="hs-error" role="alert">{fields.message}</p>}
+        <div className="hsup-field">
+          <div className="hsup-field-head"><label htmlFor="hsup-message" className="hsup-label">What happened?</label><span className="hsup-counter" aria-live="polite">{message.length} / {MESSAGE_MAX}</span></div>
+          <textarea id="hsup-message" className={`hsup-input area${fields.message ? ' bad' : ''}`} rows={5} maxLength={MESSAGE_MAX} value={message} onChange={(e) => setMessage(e.target.value)} aria-invalid={Boolean(fields.message)} />
+          {fields.message && <p className="hsup-error" role="alert">{fields.message}</p>}
         </div>
 
-        <p className="hs-label">Screenshot <span className="hs-opt">(optional)</span></p>
+        <p className="hsup-label">Screenshot <span className="hsup-opt">(optional)</span></p>
         <div
-          className={`hs-drop${drag ? ' drag' : ''}`}
+          className={`hsup-drop${drag ? ' drag' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files) }}
         >
@@ -155,22 +155,22 @@ export default function NewTicket({ role, cfg, options, replyHours, initial = {}
           <input ref={input} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf" onChange={(e) => addFiles(e.target.files)} aria-label="Add a file" />
         </div>
         {files.length > 0 && (
-          <ul className="hs-files">
+          <ul className="hsup-files">
             {files.map((f, i) => (
               <li key={`${f.name}-${i}`}><FileText size={16} aria-hidden="true" /><span>{f.name}</span><small>{sizeText(f.size)}</small>
                 <button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`}><X size={15} aria-hidden="true" /></button></li>
             ))}
           </ul>
         )}
-        {fileError && <p className="hs-error" role="alert">{fileError}</p>}
-        <p className="hs-hint">PNG, JPG, WebP or PDF. Up to {MAX_FILES} files, 5 MB each.</p>
+        {fileError && <p className="hsup-error" role="alert">{fileError}</p>}
+        <p className="hsup-hint">PNG, JPG, WebP or PDF. Up to {MAX_FILES} files, 5 MB each.</p>
 
-        <p className="hs-infoline"><Info size={17} aria-hidden="true" />{cfg.info}</p>
-        {error && <p className="hs-error big" role="alert">{error}</p>}
-        <div className="hs-actions">
-          <button type="button" className="hs-btn line" onClick={onCancel} disabled={busy}>Cancel</button>
-          <button type="submit" className="hs-btn dark grow" disabled={!ready || busy} aria-busy={busy}>
-            {busy ? <><span className="hs-spin" aria-hidden="true" /> Sending…</> : <><Send size={17} aria-hidden="true" /> Send ticket</>}
+        <p className="hsup-infoline"><Info size={17} aria-hidden="true" />{cfg.info}</p>
+        {error && <p className="hsup-error big" role="alert">{error}</p>}
+        <div className="hsup-actions">
+          <button type="button" className="hsup-btn line" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="hsup-btn dark grow" disabled={!ready || busy} aria-busy={busy}>
+            {busy ? <><span className="hsup-spin" aria-hidden="true" /> Sending…</> : <><Send size={17} aria-hidden="true" /> Send ticket</>}
           </button>
         </div>
       </form>

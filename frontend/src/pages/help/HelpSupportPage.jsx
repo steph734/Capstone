@@ -7,7 +7,6 @@ import { getOwnerMenuItems } from '../owner/ownerSidebarConfig'
 import { getTherapistMenuItems } from '../therapist/therapistSidebarConfig'
 import PatientSidebar from '../../components/PatientSidebar'
 import NotificationBell from '../../components/NotificationBell'
-import SyncStatus from '../../offline/SyncStatus'
 import '../PageWithSidebar.css'
 import '../admin/AdminPages.css'
 import './help.css'
@@ -24,7 +23,7 @@ const FALLBACK = { support: { online: true, replyHours: 4 }, topics: [], tip: ''
 function Related({ items, onOpen }) {
   if (!items.length) return null
   return (
-    <section className="hs-card hs-related" aria-label="Pao found related help">
+    <section className="hsup-card hsup-related" aria-label="Pao found related help">
       <h2><img src="/pao.png" alt="" width="28" height="30" /> Pao found related help</h2>
       <ul>{items.map((r) => <li key={`${r.kind}-${r.title}`}><button type="button" onClick={() => onOpen(r.ref)}>{r.title}</button></li>)}</ul>
     </section>
@@ -33,7 +32,7 @@ function Related({ items, onOpen }) {
 
 function Next({ hours }) {
   return (
-    <section className="hs-card hs-next" aria-label="What happens next">
+    <section className="hsup-card hsup-next" aria-label="What happens next">
       <h2>What happens next</h2>
       <ol>
         <li><b>We read your ticket.</b> It goes straight to our support team.</li>
@@ -77,13 +76,13 @@ function Body({ user, role }) {
   const tip = <TipCard text={data.config.tip} />
 
   return (
-    <div className="hs">
+    <div className="hsup">
       {view === 'list' && <TopCards cfg={cfg} support={data.config.support} onNew={() => go({ new: '1' })} />}
       {view === 'detail' && (
-        <button type="button" className="hs-back page" onClick={toList}><ChevronLeft size={16} aria-hidden="true" /> Back to My tickets</button>
+        <button type="button" className="hsup-back page" onClick={toList}><ChevronLeft size={16} aria-hidden="true" /> Back to My tickets</button>
       )}
-      <div className="hs-grid">
-        <div className="hs-main">
+      <div className="hsup-grid">
+        <div className="hsup-main">
           {view === 'list' && (
             <>
               <TicketsPanel cfg={cfg} owner={owner} refreshKey={refreshKey} onOpen={(id) => go({ ticket: id })} onNew={() => go({ new: '1' })} />
@@ -97,7 +96,7 @@ function Body({ user, role }) {
           )}
           {view === 'detail' && <TicketDetail id={ticketId} role={role} onBack={toList} onLoaded={setDetail} showToast={showToast} />}
         </div>
-        <aside className="hs-aside">
+        <aside className="hsup-aside">
           {view === 'list' && <>{cfg.contact && <ContactCard contact={data.config.contact} />}{topics}{tip}</>}
           {view === 'new' && <><Related items={related} onOpen={setGuide} />{tip}<Next hours={hours} /></>}
           {view === 'detail' && <>{detail && <TicketSide ticket={detail} role={role} replyHours={hours} />}{!detail && topics}</>}
@@ -116,7 +115,7 @@ export default function HelpSupportPage({ user, onLogout, betaTier }) {
   const [open, setOpen] = useState(false)
 
   if (role === 'Owner') {
-    return <OwnerPageShell user={user} onLogout={onLogout} title="Help & Support" subtitle={cfg.subtitle} menuItems={getOwnerMenuItems(betaTier)} betaTier={betaTier} bare><Body user={user} role={role} /></OwnerPageShell>
+    return <OwnerPageShell user={user} onLogout={onLogout} title="Help & Support" subtitle={cfg.subtitle} menuItems={getOwnerMenuItems(betaTier)} betaTier={betaTier} className="hsup-shell" bare><Body user={user} role={role} /></OwnerPageShell>
   }
   if (role === 'Therapist') {
     return <TherapistPageShell user={user} onLogout={onLogout} title="Help & Support" subtitle={cfg.subtitle} menuItems={getTherapistMenuItems(betaTier)} bare><Body user={user} role={role} /></TherapistPageShell>
@@ -129,8 +128,7 @@ export default function HelpSupportPage({ user, onLogout, betaTier }) {
         <div className="page-header admin-page-header">
           <div><h1>Help &amp; Support</h1><p>{cfg.subtitle}</p></div>
           <div className="admin-header-right">
-            <span className="admin-header-extras"><SyncStatus /></span>
-            <NotificationBell email={user?.email} />
+                        <NotificationBell email={user?.email} />
             <div className="admin-header-badge"><img src={user?.avatar || '/therapy-pro-logo.png'} alt="" /><span>{user?.name || 'Patient'}</span></div>
           </div>
         </div>

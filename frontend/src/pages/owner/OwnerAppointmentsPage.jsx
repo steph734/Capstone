@@ -6,6 +6,7 @@ import { getOwnerMenuItems } from './ownerSidebarConfig'
 import { authFetch } from '../../utils/session'
 import './OwnerAppointmentsPage.css'
 import { PaymentQueuePanel, VerifyPaymentModal } from './PaymentCheck'
+import OwnerSessionCalendar from './calendar/OwnerSessionCalendar'
 import { flowApi } from '../../utils/bookingFlowApi'
 import { STAGE_LABELS } from '../../../api/_lib/bookingFlowRules'
 
@@ -167,6 +168,7 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
   const [reviewedList, setReviewedList] = useState([])
   const [filterSheet, setFilterSheet] = useState(false) // phones: branch and date live in a bottom sheet
   const [modal, setModal] = useState(null) // null | { id } : id = the payment to open (null = the list)
+  const [notice, setNotice] = useState(null) // the green banner after the calendar changed a day
   const [params, setParams] = useSearchParams()
   const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1)
   const setPage = (n) => setParams((old) => { const next = new URLSearchParams(old); if (n <= 1) next.delete('page'); else next.set('page', String(n)); return next }, { replace: false })
@@ -181,6 +183,11 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
     if (id) setQueue((q) => q.filter((r) => r.id !== id))
     await Promise.all([loadQueue(), load(true)])
   }
+
+  // The Session calendar changed a day: show the banner and read the table again (new Reschedule Requested statuses).
+  const calendarChanged = (n) => { setNotice(n); load(true); window.scrollTo?.({ top: 0, behavior: 'smooth' }) }
+  const viewRequests = (date) => { setStatusFilter('Reschedule Requested'); setDatePreset('custom'); setDateFrom(date); setDateTo(date); setNotice(null); setTimeout(() => document.querySelector('.oa-tabs-row')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50) }
+  const openFromCalendar = (id) => { const found = appointments.find((a) => a.id === id); if (found) setViewing(found) }
 
   const applyPreset = (p) => {
     setDatePreset(p)
@@ -253,6 +260,15 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
       icon={<CalendarIcon />}
       menuItems={getOwnerMenuItems(betaTier)}
     >
+      {notice && (
+        <div className="oc-banner" role="status">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+          <span>{notice.message}</span>
+          {notice.requests && <button type="button" onClick={() => viewRequests(notice.date)}>View requests</button>}
+          <button type="button" className="oc-bx" onClick={() => setNotice(null)} aria-label="Dismiss">&#10005;</button>
+        </div>
+      )}
+
       {/* KPI Cards: each one applies its filter */}
       <div className="oa-kpi-grid">
         {[
@@ -269,6 +285,8 @@ export default function OwnerAppointmentsPage({ user, onLogout, betaTier }) {
           </button>
         ))}
       </div>
+
+      <OwnerSessionCalendar onChanged={calendarChanged} onOpenAppointment={openFromCalendar} />
 
       <PaymentQueuePanel items={queue} reviewed={reviewedList} onReview={(id) => setModal({ id })} onSeeAll={(id) => setModal({ id: id || null })} />
 

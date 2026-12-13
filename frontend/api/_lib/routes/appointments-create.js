@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { getDb } from '../mongo.js'
 import { insertPaymentWithRef } from '../paymentRef.js'
 import { ensureIndexes } from '../paymentAttempts.js'
+import { closedAt, CLINIC_CLOSED } from '../closures.js'
 import { createBookingRecords, activeSlotFilter, markAvailability, expireStaleHolds, str, parseSlot, asObjectId, outsideWeeklyHours, OUTSIDE_HOURS } from '../bookingCore.js'
 
 // POST /api/appointments/create: a pay-at-clinic (cash) booking.
@@ -46,6 +47,7 @@ export default async function handler(req, res) {
 
     const asked = parseSlot(session.timeSlot)
     if (asked.start !== '00:00' && await outsideWeeklyHours(db, asObjectId(therapist.id), new Date(Date.UTC(Number(session.year), Number(session.month), Number(session.day))), asked.start, asked.end)) return res.status(409).json(OUTSIDE_HOURS)
+    if (asked.start !== '00:00' && await closedAt(db, asObjectId(therapist.id), new Date(Date.UTC(Number(session.year), Number(session.month), Number(session.day))), asked.start, asked.end)) return res.status(409).json(CLINIC_CLOSED)
 
     const { appointmentId, patientId, appointmentDoc } = await createBookingRecords(db, body, key ? { booking_key: key } : {})
 

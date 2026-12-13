@@ -25,6 +25,7 @@ const subLine = (o) => [`${o.service} session`, o.place].filter(Boolean).join(' 
 
 // info: { guardianName, patientName, therapistName, service, place, original: {date,start,end}, reasonCode, message, link, daysLeft? }
 export function requestEmail(info) {
+  if (info.reasonCode === 'clinic_closed') return closureRequestEmail(info)
   const patient = first(info.patientName) || 'your child'
   const subject = `Please choose a new time for ${patient}'s session on ${fmtDate(info.original.date, { month: 'short', day: 'numeric' })}`
   const because = BECAUSE[info.reasonCode] || ''
@@ -77,4 +78,20 @@ export function therapistEmail(info) {
     ? `The guardian did not pick a new time for ${info.patientName} (was ${when(info.original)}). Open Appointments to send a new request or cancel.`
     : `A new time was picked for ${info.patientName}: ${when(info.next)} (was ${when(info.original)}).`
   return { subject: info.kind === 'expired' ? `Reschedule request expired: ${info.patientName}` : `New time picked: ${info.patientName}`, html: shell(`<p>Hi ${esc(first(info.therapistName))},</p><p>${esc(line)}</p>`), plain: line }
+}
+
+// The clinic closed (or shortened) a day: the booking stays, the guardian picks a new time. Booking details and the reason only.
+function closureRequestEmail(info) {
+  const patient = first(info.patientName) || 'your child'
+  const day = fmtDate(info.original.date, { weekday: 'short', month: 'short', day: 'numeric' })
+  const subject = `Your appointment on ${day} needs a new time`
+  const lead = info.closureText || 'The clinic changed its hours for that day.'
+  const reason = info.reasonLabel ? `Reason: ${info.reasonLabel}${info.message ? `. ${info.message}` : ''}` : ''
+  const reminder = info.daysLeft ? `<p><b>Reminder:</b> ${info.daysLeft === 1 ? 'only 1 day is' : `${info.daysLeft} days are`} left to choose.</p>` : ''
+  const closing = `Your payment carries over, there is no extra charge. ${info.daysLeft ? '' : 'Please choose within 7 days. '}The link opens after you sign in.`
+  return {
+    subject: info.daysLeft ? `Reminder: ${subject}` : subject,
+    html: shell(`<p>Hi ${esc(first(info.guardianName) || 'there')},</p>${reminder}<p>${esc(lead)} ${esc(patient)}'s session needs a new time. We are sorry for the change.</p>${reason ? `<p>${esc(reason)}</p>` : ''}${box('ORIGINAL APPOINTMENT', when(info.original), subLine(info))}${button(info.link, 'Choose a new time')}<p style="font-size:13px;color:#5f7a70;">${closing}</p>`),
+    plain: [`Hi ${first(info.guardianName) || 'there'},`, '', `${lead} ${patient}'s session needs a new time.`, reason, `Original appointment: ${when(info.original)} (${subLine(info)})`, '', `Choose a new time: ${info.link}`, closing, '', CLINIC_LINE].join('\n'),
+  }
 }

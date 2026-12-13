@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import { getDb } from '../mongo.js'
 import { hasWeeklyHours, insideWeeklyHours, dayOfDate } from '../weeklyHours.js'
 import { AVAILABILITY_SLOTS } from '../../../src/utils/availabilitySlots.js'
+import { exceptionFor, overlapsClosed, summaryOf } from '../closures.js'
 
 // GET /api/appointments/therapist-slots?employeeId=...&date=YYYY-MM-DD -> the
 // same-day time slots that therapist confirmed after clocking in (see
@@ -45,7 +46,14 @@ export default async function handler(req, res) {
       else if (hours.find((d) => d.day === dayOfDate(day))?.off !== false) slots = []
       else if (date === today) slots = AVAILABILITY_SLOTS.map((s) => ({ start: s.start, end: s.end, status: 'available' })).filter(inside)
     }
-    return res.status(200).json({ date, slots })
+    // A clinic closure or half day for this branch and date: no slot in the closed hours (even when the therapist has not answered yet).
+    const closure = await exceptionFor(db, employeeId, date)
+    if (closure) {
+      const open = (s) => !overlapsClosed(closure, s.start, s.end)
+      if (slots) slots = slots.filter(open)
+      else if (closure.type === 'closed') slots = [] // a closed day offers nothing, even before the therapist answers
+    }
+    return res.status(200).json({ date, slots, closure: summaryOf(closure) })
   } catch (err) {
     console.error('appointments/therapist-slots error:', err)
     return res.status(500).json({ error: err.message || 'Could not load availability.' })

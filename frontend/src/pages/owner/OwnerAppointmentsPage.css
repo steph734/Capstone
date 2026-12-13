@@ -654,3 +654,7 @@
   .oa-pg-mobile { display: block; text-align: center; flex: 1 1 auto; }
   .oa-pg { width: 42px; height: 42px; }
 }
+
+/* Session calendar row sits under the stat cards; the table header stays on one line. */
+.oa-appts-table th { white-space: nowrap; }
+.oa-shell .oc-row { max-width: 100%; }

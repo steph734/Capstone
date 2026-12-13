@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import { getDb } from '../mongo.js'
+import { branchOfEmployee, exceptionsForBranchRange, summaryOf } from '../closures.js'
 
 // GET /api/appointments/availability?year=2026&month=10[&employeeId=...]
 // Reads the `appointments` collection (and the therapist's own slot list) for the month and answers, keyed the way the calendar keys
@@ -61,8 +62,18 @@ export default async function handler(req, res) {
         .map((d) => { const [y, m, dd] = String(d.date).split('-').map(Number); return `${y}-${m - 1}-${dd}` })
     }
 
+    // The clinic's closed and half days for this therapist's branch ("Y-M-D" like the other lists).
+    const closures = {}
+    if (employeeId) {
+      const branch = await branchOfEmployee(db, employeeId)
+      const pad = (n) => String(n).padStart(2, '0')
+      const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+      const map = await exceptionsForBranchRange(db, branch, `${year}-${pad(month + 1)}-01`, `${year}-${pad(month + 1)}-${pad(last)}`)
+      for (const [date, ex] of map) { const [y, m, d] = date.split('-').map(Number); closures[`${y}-${m - 1}-${d}`] = summaryOf(ex) }
+    }
+
     res.setHeader('Cache-Control', 'no-store')
-    return res.status(200).json({ booked, full })
+    return res.status(200).json({ booked, full, closures })
   } catch (err) {
     console.error('appointments/availability error:', err)
     return res.status(500).json({ error: err.message || 'Could not load availability.' })

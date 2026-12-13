@@ -13,11 +13,12 @@ import { notify, publicBase } from './sessionRecommendations.js'
 import { notifyOwners } from './paymentNotifications.js'
 import { clinicForEmployee } from './clinicAddress.js'
 import { audit } from './noteAccess.js'
+import { overlapsClosed, exceptionsForBranchRange } from './closures.js'
 import { requestEmail, confirmedEmail, therapistEmail, assignedEmail, icsFor, fmtDate, fmtClock } from './rescheduleEmails.js'
 
 export const STATUS = 'Reschedule Requested'
 export const COLL = 'reschedule_requests'
-export const REASONS = { emergency: 'Emergency', illness: 'Illness', schedule_conflict: 'Schedule conflict', room_unavailable: 'Room or equipment unavailable', other: 'Other' }
+export const REASONS = { emergency: 'Emergency', illness: 'Illness', schedule_conflict: 'Schedule conflict', room_unavailable: 'Room or equipment unavailable', other: 'Other', clinic_closed: 'The clinic is closed or has shorter hours' }
 export const MESSAGE_MAX = 300
 export const EXPIRY_DAYS = 7
 export const REMIND_DAYS = [3, 1]
@@ -54,7 +55,7 @@ export function canRequest(appt, now = new Date()) {
 
 // The open slots of one therapist for each day. Pure, so the rules are easy to test.
 //   appts: other bookings of the therapist { day, start_time, end_time, payment_state, hold_expires_at }   records: day -> availability record
-export function openSlotsByDay({ days, appts, records, weekly, minutes = 60, now = new Date() }) {
+export function openSlotsByDay({ days, appts, records, weekly, minutes = 60, now = new Date(), exceptions = new Map() }) {
   const out = {}
   const today = manilaKey(now)
   for (const day of days) {
@@ -63,7 +64,7 @@ export function openSlotsByDay({ days, appts, records, weekly, minutes = 60, now
     const base = record?.status === 'confirmed' ? (record.slots || []).filter((s) => s.status === 'available') : AVAILABILITY_SLOTS
     const live = appts.filter((a) => a.day === day && (a.payment_state !== 'awaiting_payment' || (a.hold_expires_at && new Date(a.hold_expires_at) > now)))
     out[day] = base
-      .filter((s) => toMin(s.end) - toMin(s.start) >= minutes && startAt(day, s.start) > now && insideWeeklyHours(weekly, dayDate(day), s.start, s.end))
+      .filter((s) => toMin(s.end) - toMin(s.start) >= minutes && startAt(day, s.start) > now && insideWeeklyHours(weekly, dayDate(day), s.start, s.end) && !overlapsClosed(exceptions.get(day), s.start, s.end))
       .map((s) => ({ start: s.start, end: s.end, taken: live.some((a) => toMin(a.start_time) < toMin(s.end) && toMin(s.start) < toMin(a.end_time)) }))
   }
   return out
@@ -100,11 +101,13 @@ async function candidates(db, appt) {
 }
 
 async function slotsFor(db, appt, days, now, employeeId = appt.employee_id) {
-  const [rows, records, employee, leaves] = await Promise.all([
+  const branchId = (await db.collection('employees').findOne({ _id: employeeId }, { projection: { branch_id: 1 } }))?.branch_id
+  const [rows, records, employee, leaves, exceptions] = await Promise.all([
     db.collection('appointments').find({ employee_id: employeeId, session_date: { $gte: dayDate(days[0]), $lte: dayDate(days[days.length - 1]) }, status: { $in: ['Pending', 'Confirmed'] }, is_archived: { $ne: true }, _id: { $ne: appt._id } }, { projection: { session_date: 1, start_time: 1, end_time: 1, payment_state: 1, hold_expires_at: 1 } }).toArray(),
     db.collection('therapist_availability').find({ therapist: employeeId, date: { $gte: days[0], $lte: days[days.length - 1] }, is_archived: { $ne: true } }).toArray(),
     db.collection('employees').findOne({ _id: employeeId }, { projection: { availability: 1 } }),
     db.collection('leave_request').find({ employee: employeeId, status: 'approved', is_archived: { $ne: true } }).toArray(),
+    exceptionsForBranchRange(db, branchId, days[0], days[days.length - 1]),
   ])
   const byDay = new Map(records.map((r) => [r.date, r]))
   // Approved leave closes the day, like a skipped day.
@@ -113,11 +116,11 @@ async function slotsFor(db, appt, days, now, employeeId = appt.employee_id) {
     for (const day of days) if (day >= from && day <= to) byDay.set(day, { date: day, status: 'skipped' })
   }
   const minutes = Math.max(15, toMin(appt.end_time) - toMin(appt.start_time)) || 60
-  return openSlotsByDay({ days, appts: rows.map((r) => ({ ...r, day: dateKeyOf(r.session_date) })), records: byDay, weekly: employee?.availability, minutes, now })
+  return openSlotsByDay({ days, appts: rows.map((r) => ({ ...r, day: dateKeyOf(r.session_date) })), records: byDay, weekly: employee?.availability, minutes, now, exceptions })
 }
 
 // Everything the emails and screens need about one appointment. The address is the guardian email on file, never one from a request.
-async function context(db, appt) {
+export async function context(db, appt) {
   const [patient, employee, clinic] = await Promise.all([
     appt.patient_id ? db.collection('patients').findOne({ _id: appt.patient_id }, { projection: { email: 1, guardian_first_name: 1, guardian_last_name: 1 } }) : null,
     appt.employee_id ? db.collection('employees').findOne({ _id: appt.employee_id }, { projection: { first_name: 1, last_name: 1, email: 1, position: 1, specialty: 1 } }) : null,
@@ -134,12 +137,12 @@ const originalOf = (r) => ({ date: r.original_date, start: r.original_start, end
 const log = (db, user, action, appt, ip, meta = {}) => audit(db, { user, role: user?.role || 'System', action, patientId: appt?.patient_id || null, ip, meta: { appointment: String(appt?._id || ''), ...meta } }).catch(() => {})
 
 // A new token every send, so an older link stops working. Returns 'sent' | 'failed' | 'no_email'.
-async function sendRequestMail(db, request, appt, { daysLeft = 0, send = sendEmail } = {}) {
+export async function sendRequestMail(db, request, appt, { daysLeft = 0, send = sendEmail } = {}) {
   const c = await context(db, appt)
   if (!c.guardianEmail) return 'no_email'
   const token = randomBytes(32).toString('hex')
   await db.collection(COLL).updateOne({ _id: request._id }, { $set: { token_hash: hashToken(token) } })
-  const mail = requestEmail({ ...c, original: originalOf(request), reasonCode: request.reason_code, message: request.message, daysLeft, link: `${publicBase()}/dashboard?reschedule=${request._id}&t=${token}` })
+  const mail = requestEmail({ ...c, original: originalOf(request), reasonCode: request.reason_code, message: request.message, closureText: request.closure_text, reasonLabel: request.reason_label, daysLeft, link: `${publicBase()}/dashboard?reschedule=${request._id}&t=${token}` })
   let status = 'sent'
   try { await send({ to: c.guardianEmail, toName: c.guardianName || undefined, ...mail }) } catch (err) { console.error('reschedule email failed:', err.message); status = 'failed' }
   await db.collection(COLL).updateOne({ _id: request._id }, { $set: { email_status: status, email_sent_at: status === 'sent' ? new Date() : null } })
@@ -398,7 +401,7 @@ export async function guardianConfirm(db, user, requestId, { date, start, therap
   const label = AVAILABILITY_SLOTS.find((x) => x.start === slot.start)?.label || `${slot.start} - ${slot.end}`
   const before = await context(db, appt) // the original therapist, before anything changes
   const changes = {
-    status: 'Confirmed', session_date: dayDate(date), start_time: slot.start, end_time: slot.end, time_slot_label: label,
+    status: r.previous_status || 'Confirmed', session_date: dayDate(date), start_time: slot.start, end_time: slot.end, time_slot_label: label,
     rescheduled_at: now, rescheduled_by: user.email, rescheduled_from: { date: r.original_date, start: r.original_start, end: r.original_end },
     original_session_date: dayDate(r.original_date), original_start_time: r.original_start, original_end_time: r.original_end, original_employee_id: appt.employee_id || null,
     reschedule_token_hash: null, updated_at: now,

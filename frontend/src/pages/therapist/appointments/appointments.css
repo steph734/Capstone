@@ -212,3 +212,10 @@
 .ap-pill.resched { background: #FFF1DD; color: #9A4A06; white-space: nowrap; }
 .ap-row-who .ap-waiting { font-size: 12.5px; font-weight: 700; color: #9A4A06; }
 .ap-row-who .ap-reassigned { font-size: 12.5px; font-weight: 700; color: #A4500F; }
+
+/* Half day: a blue dot, half filled. Past days keep their dot, dimmed. */
+.dot.half { box-sizing: border-box; border: 1.5px solid #2563eb; background: linear-gradient(90deg, #2563eb 50%, transparent 50%); }
+.ap-legend .dot.half { width: 9px; height: 9px; }
+.ap-day.sel .dot.half { border-color: #fff; background: linear-gradient(90deg, #fff 50%, transparent 50%); }
+.ap-day.past .dot { opacity: .45; }
+.ap-day:focus-visible { outline-offset: -2px; }

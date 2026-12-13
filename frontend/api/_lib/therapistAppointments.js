@@ -9,6 +9,7 @@ import { realBookingsOnly, activeSlotFilter, slotKey, acquireSlotLock, releaseSl
 import { listRequests } from './requestReview.js'
 import { sessionStart } from './sessionRecommendations.js'
 import { AVAILABILITY_SLOTS } from '../../src/utils/availabilitySlots.js'
+import { exceptionsForBranchRange } from './closures.js'
 
 export class ApptError extends Error {
   constructor(status, code, message, extra = {}) { super(message); this.status = status; this.code = code; this.extra = extra }
@@ -56,12 +57,13 @@ export async function calendar(db, employee, month) {
   const [y, m] = month.split('-').map(Number)
   const first = `${month}-01`
   const last = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
-  const [appts, records] = await Promise.all([
+  const [appts, records, exceptions] = await Promise.all([
     db.collection('appointments').aggregate([
       { $match: { ...mine(employee), is_archived: { $ne: true }, status: { $in: ['Confirmed', 'Pending', 'Completed'] }, session_date: { $gte: dayDate(first), $lte: dayDate(last) } } },
       { $group: { _id: '$session_date', count: { $sum: 1 }, active: { $sum: { $cond: [{ $in: ['$status', ACTIVE] }, 1, 0] } } } },
     ]).toArray(),
     db.collection('therapist_availability').find({ therapist: employee._id, date: { $gte: first, $lte: last }, is_archived: { $ne: true } }, { projection: { date: 1, status: 1 } }).toArray(),
+    exceptionsForBranchRange(db, employee.branch_id, first, last),
   ])
   const byDay = new Map(appts.map((a) => [dateKeyOf(a._id), a]))
   const skipped = new Set(records.filter((r) => r.status === 'skipped').map((r) => r.date))
@@ -71,7 +73,8 @@ export async function calendar(db, employee, month) {
     const a = byDay.get(key)
     const closedDay = CLOSED_WEEKDAYS.includes(dayDate(key).getUTCDay()) || skipped.has(key)
     // Any day with an appointment on it (confirmed, pending or completed) shows as Booked, even on a closed weekday: the therapist must be able to see and open it.
-    const state = a?.count ? 'booked' : closedDay ? 'closed' : 'available'
+    const ex = exceptions.get(key)
+    const state = ex?.type === 'closed' ? 'closed' : a?.count ? 'booked' : closedDay ? 'closed' : ex?.type === 'half_day' ? 'half' : 'available'
     days[key] = { state, count: a?.count || 0 }
   }
   return { month, days }

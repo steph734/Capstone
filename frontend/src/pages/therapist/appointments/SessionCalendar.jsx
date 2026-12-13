@@ -1,16 +1,31 @@
+import { useRef } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Skeleton } from './ui'
 import { monthTitle, longDate } from './format'
 
 const WEEK = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
-const STATE_WORD = { available: 'available', booked: 'booked', closed: 'closed' }
+const STATE_WORD = { available: 'available', booked: 'booked', half: 'half day', closed: 'closed' }
+const addDays = (key, n) => new Date(new Date(`${key}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10)
 
-// Always visible (no show / hide toggle). Dots: green = available, amber = booked, red = closed.
-export default function SessionCalendar({ month, days, loading, error, selected, today, onSelect, onMonth, onToday, onRetry }) {
+// Always visible (no show / hide toggle). Dots: green = available, amber = booked, blue half = half day, red = closed.
+// Shared by the therapist and the owner Appointments pages. `showCount` adds the appointment count to the screen reader label (therapist page).
+export default function SessionCalendar({ month, days, loading, error, selected, today, onSelect, onMonth, onToday, onRetry, showCount = true }) {
+  const grid = useRef(null)
   const [y, m] = month.split('-').map(Number)
   const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay()
   const total = new Date(Date.UTC(y, m, 0)).getUTCDate()
   const cells = [...Array(first).fill(null), ...Array.from({ length: total }, (_, i) => i + 1)]
+
+  // Arrow keys move between the days of this month, Enter / Space select (the buttons do that natively).
+  const onKeyDown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]
+    const here = e.target?.dataset?.day
+    if (!step || !here) return
+    e.preventDefault()
+    const next = addDays(here, step)
+    if (next.slice(0, 7) !== month) return
+    grid.current?.querySelector(`[data-day="${next}"]`)?.focus()
+  }
 
   return (
     <section className="ap-card ap-cal" aria-label="Session calendar">
@@ -19,6 +34,7 @@ export default function SessionCalendar({ month, days, loading, error, selected,
         <ul className="ap-legend" aria-label="Legend">
           <li><i className="dot available" aria-hidden="true" /> Available</li>
           <li><i className="dot booked" aria-hidden="true" /> Booked</li>
+          <li><i className="dot half" aria-hidden="true" /> Half day</li>
           <li><i className="dot closed" aria-hidden="true" /> Closed</li>
         </ul>
       </div>
@@ -29,7 +45,7 @@ export default function SessionCalendar({ month, days, loading, error, selected,
         <button type="button" className="ap-btn light sm" onClick={onToday}>Today</button>
       </div>
       {error && <p className="ap-inline-error" role="alert">{error} <button type="button" className="ap-link" onClick={onRetry}>Retry</button></p>}
-      <div className="ap-grid" role="grid" aria-label={monthTitle(month)}>
+      <div className="ap-grid" role="grid" aria-label={monthTitle(month)} ref={grid} onKeyDown={onKeyDown}>
         {WEEK.map((w) => <span key={w} className="ap-wd" role="columnheader">{w}</span>)}
         {cells.map((d, i) => {
           if (!d) return <span key={`e${i}`} />
@@ -37,10 +53,11 @@ export default function SessionCalendar({ month, days, loading, error, selected,
           const info = days?.[key]
           const state = info?.state || 'available'
           const count = info?.count || 0
-          const label = `${longDate(key).replace(/, \d{4}$/, '')}, ${count} ${count === 1 ? 'appointment' : 'appointments'}, ${STATE_WORD[state]}`
+          const label = `${longDate(key).replace(/, \d{4}$/, '')}${showCount ? `, ${count} ${count === 1 ? 'appointment' : 'appointments'}` : ''}, ${STATE_WORD[state] || state}`
           return (
             <button
-              key={key} type="button" role="gridcell" aria-label={label} aria-pressed={selected === key} aria-current={today === key ? 'date' : undefined}
+              key={key} type="button" role="gridcell" data-day={key} aria-label={label} aria-pressed={selected === key} aria-current={today === key ? 'date' : undefined}
+              tabIndex={selected === key || (!selected && today === key) || (!selected && today.slice(0, 7) !== month && d === 1) ? 0 : -1}
               className={`ap-day${selected === key ? ' sel' : ''}${today === key ? ' today' : ''}${key < today ? ' past' : ''}`} onClick={() => onSelect(key)}
             >
               <span className="n">{d}</span>

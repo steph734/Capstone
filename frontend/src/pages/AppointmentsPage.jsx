@@ -104,17 +104,18 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
      the month or the therapist changes, so the calendar always reflects the real appointments table. */
   const [serverBooked, setServerBooked] = useState([])
   const [serverFull, setServerFull] = useState([])
+  const [serverClosures, setServerClosures] = useState({})
   const [availabilityError, setAvailabilityError] = useState(false)
   useEffect(() => {
     let cancelled = false
     setAvailabilityError(false)
     fetchBookedDates(viewYear, viewMonth, selectedTherapist)
-      .then(({ booked, full }) => { if (!cancelled) { setServerBooked(booked); setServerFull(full) } })
+      .then(({ booked, full, closures }) => { if (!cancelled) { setServerBooked(booked); setServerFull(full); setServerClosures(closures || {}) } })
       .catch((err) => {
         if (cancelled) return
         // A broken availability call must not look like "nothing is booked": say so instead.
         console.error('Could not load booked dates:', err)
-        setServerBooked([]); setServerFull([])
+        setServerBooked([]); setServerFull([]); setServerClosures({})
         setAvailabilityError(true)
       })
     return () => { cancelled = true }
@@ -123,8 +124,8 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
   /* Every day starts "available"; it turns "booked" when the appointments table has a live booking that day, and "closed"
      when the chosen therapist has no slot left. */
   const availability = useMemo(
-    () => buildAvailability(viewYear, viewMonth, serverBooked, serverFull),
-    [viewYear, viewMonth, serverBooked, serverFull]
+    () => buildAvailability(viewYear, viewMonth, serverBooked, serverFull, serverClosures),
+    [viewYear, viewMonth, serverBooked, serverFull, serverClosures]
   )
 
   // A previously picked time slot may not apply once the selected date
@@ -156,13 +157,14 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
         const body = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`)
         if (cancelled) return
+        const closureNote = body.closure ? `${body.closure.type === 'closed' ? 'The clinic is closed on this day.' : body.closure.hours}${body.closure.reasonCode ? ` Reason: ${String(body.closure.reasonCode).replace('_', ' ').replace(/^./, (c) => c.toUpperCase())}.` : ''}${body.closure.reasonText ? ` ${body.closure.reasonText}` : ''} ` : ''
         if (Array.isArray(body.slots)) {
           setOpenSlots(body.slots)
-          setSlotsNote(
+          setSlotsNote(closureNote + (
             body.slots.length
               ? 'Slots this therapist hasn’t opened up for this day are marked Not Available.'
-              : "This therapist hasn't opened any slots for this day yet — all marked Not Available."
-          )
+              : (body.closure ? 'All times are marked Not Available.' : "This therapist hasn't opened any slots for this day yet — all marked Not Available.")
+          ))
         } else {
           setOpenSlots(null)
           setSlotsNote(

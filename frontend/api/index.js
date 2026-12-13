@@ -162,6 +162,7 @@ import branchesList from './_lib/routes/branches-list.js'
 import adminDashboard from './_lib/routes/admin-dashboard.js'
 import ownerPatients from './_lib/routes/owner-patients.js'
 import ownerAppointments from './_lib/routes/owner-appointments.js'
+import ownerCalendar from './_lib/routes/owner-calendar.js'
 import ownerDashboard from './_lib/routes/owner-dashboard.js'
 import {
   expensesCollection, expensesSummary, expensesPreviousBill, expenseItem, expenseMarkPaid, expenseVoid, expenseNextRent, expenseAttachments, expenseAttachmentFile, vendorsRoute,
@@ -515,6 +516,10 @@ app.all('/api/branches', branchesList)
 app.all('/api/admin/dashboard', adminDashboard)
 app.all('/api/owner/patients', ownerPatients)
 app.all('/api/owner/appointments', ownerAppointments)
+app.all('/api/owner/calendar/exceptions/reopen', ownerCalendar)
+app.all('/api/owner/calendar/exceptions', ownerCalendar)
+app.all('/api/owner/calendar/day', ownerCalendar)
+app.all('/api/owner/calendar', ownerCalendar)
 app.all('/api/owner/dashboard', ownerDashboard)
 // Owner finance: expenses + vendors (static segments are registered before /:id)
 app.all('/api/owner/expenses/summary', expensesSummary)

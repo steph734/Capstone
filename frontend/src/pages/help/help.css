@@ -355,3 +355,8 @@
 
 /* The "Online" sync pill would stack above the branch selector in this header; the page has its own support status card. */
 .hsup-shell .admin-header-extras button[aria-live="polite"] { display: none; }
+
+/* Native dropdown lists: white background, black text (the browser was drawing them dark). */
+.hsup-select select, .hsup-input { color-scheme: light; }
+.hsup-select select { color: #111; background-color: transparent; }
+.hsup-select select option, .hsup-select select optgroup { background-color: #fff; color: #111; }

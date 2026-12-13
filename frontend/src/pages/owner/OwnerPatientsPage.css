@@ -626,3 +626,25 @@
   .op-pg-mobile { display: block; text-align: center; }
   .op-pg { width: 44px; height: 44px; }
 }
+
+/* Web view: a compact card. A header row (small avatar, name, status), one flat three-column list of details, no inner scroll.
+   Phones keep the centred layout above. */
+@media (min-width: 641px) {
+  .op-profile-modal { max-width: 640px; border-radius: 18px; }
+  .op-profile-hero { flex-direction: row; align-items: center; gap: 14px; padding: 20px 64px 18px 24px; background: #f6faf8; text-align: left; border-bottom: 1px solid #edf3f0; }
+  .op-profile-avatar { width: 56px; height: 56px; border-width: 2px; box-shadow: none; flex: none; }
+  .op-profile-id { flex: 1; min-width: 0; }
+  .op-profile-name { margin: 0; font-size: 18px; }
+  .op-profile-meta { font-size: 13px; }
+  .op-profile-close { top: 18px; right: 18px; background: transparent; }
+  .op-profile-close:hover { background: #e8f0ec; }
+  .op-profile-body { max-height: none; overflow: visible; padding: 18px 24px 4px; }
+  .op-section-title { display: none; }
+  .op-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; }
+  .op-detail-row { padding: 0; background: none; border-radius: 0; gap: 3px; min-width: 0; }
+  .op-detail-lbl { font-size: 11px; letter-spacing: 0.5px; }
+  .op-detail-val { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .op-detail-wide { grid-column: span 2; }
+  .op-notes-box { margin: 18px 0 0; padding: 0; background: none; font-size: 12.5px; color: #8a9a92; line-height: 1.5; }
+  .op-modal-footer { padding: 12px 24px 18px; border-top: none; }
+}

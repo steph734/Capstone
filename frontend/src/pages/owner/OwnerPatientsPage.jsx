@@ -45,8 +45,10 @@ function ProfileModal({ patient, onClose }) {
         <div className="op-profile-hero">
           <button className="op-profile-close" onClick={onClose} aria-label="Close">✕</button>
           <Avatar patient={patient} className="op-profile-avatar" size={88} />
-          <h2 className="op-profile-name">{patient.name}</h2>
-          <p className="op-profile-meta">{patient.age != null ? `Age ${patient.age}` : 'Age not recorded'}{patient.condition ? <> &nbsp;·&nbsp; {patient.condition}</> : null}</p>
+          <div className="op-profile-id">
+            <h2 className="op-profile-name">{patient.name}</h2>
+            <p className="op-profile-meta">{patient.age != null ? `Age ${patient.age}` : 'Age not recorded'}{patient.condition ? <> &nbsp;·&nbsp; {patient.condition}</> : null}</p>
+          </div>
           <span className={`op-pill ${sc.cls}`}>{patient.status}</span>
         </div>
 
@@ -85,13 +87,10 @@ function ProfileModal({ patient, onClose }) {
               <span className="op-detail-lbl">Next Session</span>
               <span className="op-detail-val">{fmtDate(patient.nextSession)}</span>
             </div>
-          </div>
-
-          <div className="op-detail-grid" style={{ marginTop: 12 }}>
             <div className="op-detail-row"><span className="op-detail-lbl">Email</span><span className="op-detail-val">{patient.email || '—'}</span></div>
-            <div className="op-detail-row"><span className="op-detail-lbl">Address</span><span className="op-detail-val">{patient.address || '—'}</span></div>
+            <div className="op-detail-row op-detail-wide"><span className="op-detail-lbl">Address</span><span className="op-detail-val">{patient.address || '—'}</span></div>
           </div>
-          <p className="op-notes-box" style={{ marginTop: 16 }}>Clinical notes are encrypted and only visible to the assigned therapist.</p>
+          <p className="op-notes-box">Clinical notes are encrypted and only visible to the assigned therapist.</p>
         </div>
 
         <div className="op-modal-footer">

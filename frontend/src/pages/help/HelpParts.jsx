@@ -18,7 +18,7 @@ export function TopCards({ cfg, support, onNew }) {
   return (
     <div className="hs-top">
       <section className="hs-ask" aria-label="Ask Pao">
-        <img src="/pao.png" alt="" width="96" height="104" />
+        <img src="/pao.png" alt="" width="104" height="112" />
         <div>
           <h2>Need a quick answer? Ask Pao</h2>
           <p className="hs-ask-text">{cfg.paoText}</p>

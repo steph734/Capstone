@@ -1,7 +1,7 @@
 // Help & Support: everything that differs between the Owner, Therapist and Patient pages lives here (section 2 of the
 // brief). The page itself is ONE component (HelpSupportPage). Popular topics, the FAQ, reply time, online status and the
 // contact details come from the server (GET /api/support/config), so the clinic can change them without a code change.
-import { Bug, CalendarDays, CircleDollarSign, FileText, HelpCircle, UserRound, Users } from 'lucide-react'
+import { Building2, Bug, CalendarDays, CircleDollarSign, FileText, Gamepad2, HelpCircle, UserRound, Users } from 'lucide-react'
 
 const OWNER_CATEGORIES = [
   { id: 'billing', label: 'Billing' }, { id: 'appointments', label: 'Appointments' }, { id: 'account', label: 'Account' },
@@ -54,7 +54,8 @@ const ICONS = {
   billing: [CircleDollarSign, 'orange'], payment: [CircleDollarSign, 'orange'],
   appointments: [CalendarDays, 'blue'], schedule: [CalendarDays, 'blue'], booking: [CalendarDays, 'blue'],
   soap: [FileText, 'orange'], patients: [Users, 'green'], staff: [Users, 'green'],
-  account: [UserRound, 'green'], bug: [Bug, 'violet'], technical: [Bug, 'violet'], other: [HelpCircle, 'grey'], question: [HelpCircle, 'grey'],
+  account: [UserRound, 'green'], bug: [FileText, 'green'], technical: [Bug, 'violet'], other: [HelpCircle, 'grey'], question: [HelpCircle, 'blue'],
+  game_request: [Gamepad2, 'violet'], branch: [Building2, 'green'],
 }
 export const iconFor = (t) => ICONS[t.topic] || ICONS[t.category] || ICONS.other
 

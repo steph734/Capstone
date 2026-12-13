@@ -79,8 +79,8 @@ function Body({ user, role }) {
   return (
     <div className="hs">
       {view === 'list' && <TopCards cfg={cfg} support={data.config.support} onNew={() => go({ new: '1' })} />}
-      {view !== 'list' && (
-        <button type="button" className="hs-back page" onClick={toList}><ChevronLeft size={16} aria-hidden="true" /> My tickets</button>
+      {view === 'detail' && (
+        <button type="button" className="hs-back page" onClick={toList}><ChevronLeft size={16} aria-hidden="true" /> Back to My tickets</button>
       )}
       <div className="hs-grid">
         <div className="hs-main">
@@ -116,10 +116,10 @@ export default function HelpSupportPage({ user, onLogout, betaTier }) {
   const [open, setOpen] = useState(false)
 
   if (role === 'Owner') {
-    return <OwnerPageShell user={user} onLogout={onLogout} title="Help & Support" subtitle={cfg.subtitle} menuItems={getOwnerMenuItems(betaTier)} betaTier={betaTier}><Body user={user} role={role} /></OwnerPageShell>
+    return <OwnerPageShell user={user} onLogout={onLogout} title="Help & Support" subtitle={cfg.subtitle} menuItems={getOwnerMenuItems(betaTier)} betaTier={betaTier} bare><Body user={user} role={role} /></OwnerPageShell>
   }
   if (role === 'Therapist') {
-    return <TherapistPageShell user={user} onLogout={onLogout} title="Help & Support" subtitle={cfg.subtitle} menuItems={getTherapistMenuItems(betaTier)}><Body user={user} role={role} /></TherapistPageShell>
+    return <TherapistPageShell user={user} onLogout={onLogout} title="Help & Support" subtitle={cfg.subtitle} menuItems={getTherapistMenuItems(betaTier)} bare><Body user={user} role={role} /></TherapistPageShell>
   }
   return (
     <div className="page-with-sidebar admin-page-shell">

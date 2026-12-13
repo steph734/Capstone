@@ -65,7 +65,7 @@ export default function TicketsPanel({ cfg, owner, onOpen, onNew, refreshKey }) 
                   <span className={`hs-tile ${tone}`} aria-hidden="true"><Icon size={20} /></span>
                   <span className="hs-row-main">
                     <span className="hs-row-subject"><span>{t.subject}</span>{t.unread && <i className="hs-dot" aria-hidden="true" />}</span>
-                    <span className="hs-row-meta">#{t.display_no} · {categoryLabel(t)}{owner && t.branch_name ? ` · ${t.branch_name}` : ''} · Updated {timeAgo(t.last_message_at || t.created_at)}</span>
+                    <span className="hs-row-meta"><span>#{t.display_no} · {categoryLabel(t)}</span>{owner && t.branch_name && <span className="hs-m-branch"> · {t.branch_name}</span>}<span> · <span className="hs-m-upd">Updated </span>{timeAgo(t.last_message_at || t.created_at)}</span></span>
                     {t.unread && <span className="hs-row-new">New reply from support</span>}
                   </span>
                   <StatusChip status={t.display_status} />

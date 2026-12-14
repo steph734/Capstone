@@ -19,6 +19,10 @@ const sessionRecommendationSchema = new mongoose.Schema(
     status: { type: String, enum: ['Sent', 'Booked', 'Expired', 'Cancelled'], default: 'Sent', required: true },
     booked_appointment_id: { type: ObjectId, default: null },
     expires_at: { type: Date, required: true },
+    book_within: { type: String, enum: ['1w', '2w', '1m', null], default: null },
+    public_token: { type: String, default: null }, // the non-guessable id used in the email link
+    branch_id: { type: ObjectId, default: null },
+    snoozed_until: { type: Date, default: null }, // "Remind me later" hides the card for 3 days
   },
   { collection: 'session_recommendations', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } }
 )

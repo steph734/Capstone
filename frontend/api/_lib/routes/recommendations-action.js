@@ -3,8 +3,13 @@ import { getMongo } from '../mongo.js'
 import { requireSession } from '../session.js'
 import { audit } from '../noteAccess.js'
 import { insideWeeklyHours } from '../weeklyHours.js'
-import { exceptionFor, overlapsClosed } from '../closures.js'
+import { exceptionFor, overlapsClosed, closedAt, CLINIC_CLOSED, summaryOf } from '../closures.js'
+import { ObjectId } from 'mongodb'
 import { insertPaymentWithRef } from '../paymentRef.js'
+import { expireStaleHolds, acquireSlotLock, releaseSlotLock, releaseHold, markAvailability, slotKey, activeSlotFilter } from '../bookingCore.js'
+import { newToken } from '../paymentAttempts.js'
+import { HOLD_MS as BOOKING_HOLD_MS, ONLINE_AMOUNT_PESOS } from '../pricing.js'
+import { monthCalendar } from '../recommendationBooking.js'
 import {
   HOLD_MS, DEFAULT_SLOTS, oid, dayKey, dayDate, manilaToday, expireStale, isGuardianOf, notify,
   fmtLongDate, fmt12, slotLabel, LIVE_STATUSES,
@@ -103,8 +108,8 @@ export default async function handler(req, res) {
   const action = String(req.params?.action || '')
   const _id = oid(String(req.params?.id || ''))
   if (!_id) return res.status(400).json({ error: 'Invalid recommendation id.' })
-  if (!['slots', 'hold', 'book'].includes(action)) return res.status(404).json({ error: 'Not found.' })
-  const wantMethod = action === 'slots' ? 'GET' : 'POST'
+  if (!['slots', 'hold', 'book', 'calendar', 'start', 'snooze', 'dismiss'].includes(action)) return res.status(404).json({ error: 'Not found.' })
+  const wantMethod = action === 'slots' || action === 'calendar' ? 'GET' : 'POST'
   if (req.method !== wantMethod) {
     res.setHeader('Allow', wantMethod)
     return res.status(405).json({ error: 'Method not allowed' })
@@ -116,18 +121,45 @@ export default async function handler(req, res) {
     if (!ctx) return
     const { db, user, ip } = ctx
 
+    // "Remind me later" and "Dismiss" work on the card itself, so they need no open slot.
+    if (action === 'snooze' || action === 'dismiss') {
+      const cur = await db.collection('session_recommendations').findOne({ _id })
+      if (!cur || !(await isGuardianOf(db, user, cur.patient_id))) return res.status(404).json({ error: 'Recommendation not found.' })
+      if (cur.status !== 'Sent') return res.status(409).json({ error: 'This recommendation is no longer open.' })
+      if (action === 'snooze') await db.collection('session_recommendations').updateOne({ _id }, { $set: { snoozed_until: new Date(Date.now() + 3 * 24 * 3600 * 1000), updated_at: new Date() } })
+      else await db.collection('session_recommendations').updateOne({ _id }, { $set: { status: 'Cancelled', dismissed_by_guardian: true, updated_at: new Date() } })
+      return res.status(200).json({ ok: true })
+    }
+
     const rec = await loadOpenRecommendation(db, user, res, _id)
     if (!rec) return
+    await expireStaleHolds(db).catch((e) => console.error('expireStaleHolds failed:', e.message))
+
+    if (action === 'calendar') {
+      const month = str(req.query.month)
+      if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: 'month must be YYYY-MM.' })
+      return res.status(200).json(await monthCalendar(db, rec, month))
+    }
 
     if (action === 'slots') {
       const date = str(req.query.date)
       if (!DATE_RE.test(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD.' })
-      return res.status(200).json({ date, slots: await freeSlots(db, rec, date) })
+      const free = await freeSlots(db, rec, date)
+      const closure = await exceptionFor(db, rec.therapist_id, date)
+      const freeStarts = new Set(free.map((s) => s.start))
+      const nowManila = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(11, 16)
+      // Every clinic slot, so the picker can grey out the ones that are taken.
+      const all = DEFAULT_SLOTS.filter((s) => !overlapsClosed(closure, s.start, s.end)).map((s) => ({ ...s, taken: !freeStarts.has(s.start) && !(date === manilaToday() && s.start <= nowManila) }))
+      return res.status(200).json({ date, slots: free, all, amount: ONLINE_AMOUNT_PESOS, closure: closure ? { type: closure.type, hours: summaryOf(closure).hours } : null })
     }
 
     const date = str(req.body?.date)
     const start = str(req.body?.start)
     if (!DATE_RE.test(date) || !/^\d{2}:\d{2}$/.test(start)) return res.status(400).json({ error: 'Choose a date and a time.' })
+    if (action === 'start') { // this guardian's own unpaid hold must not block the slot they are choosing again
+      const mine = await db.collection('appointments').find({ recommendation_id: rec._id, booked_by: user._id, payment_state: 'awaiting_payment' }).toArray()
+      for (const old of mine) await releaseHold(db, old, 'expired').catch((e) => console.error('release own hold failed:', e.message))
+    }
     const slot = (await freeSlots(db, rec, date)).find((s) => s.start === start)
     if (!slot) return res.status(409).json({ error: 'That time was just taken. Please pick another.' })
 
@@ -135,6 +167,46 @@ export default async function handler(req, res) {
       const heldUntil = await placeHold(db, rec, date, start)
       if (!heldUntil) return res.status(409).json({ error: 'That time was just taken. Please pick another.' })
       return res.status(200).json({ ok: true, heldUntil })
+    }
+
+    // ── start: reserve the time as an UNPAID hold (the existing GCash / Maya checkout then takes over with this booking id) ──
+    if (action === 'start') {
+      const nowS = new Date()
+      const source = await db.collection('appointments').findOne({ _id: rec.appointment_id })
+      if (!source) return res.status(409).json({ error: 'The original session could not be found.' })
+      if (await closedAt(db, rec.therapist_id, dayDate(date), slot.start, slot.end)) return res.status(409).json(CLINIC_CLOSED)
+      const probe = activeSlotFilter(rec.therapist_id, dayDate(date), slot.start, nowS)
+      if (await db.collection('appointments').findOne(probe)) return res.status(409).json({ error: 'That time was just taken. Please pick another.', code: 'SLOT_NO_LONGER_AVAILABLE' })
+      const appointmentId = new ObjectId()
+      const key = slotKey(rec.therapist_id, dayDate(date), slot.start)
+      if (!(await acquireSlotLock(db, key, appointmentId, BOOKING_HOLD_MS, nowS))) return res.status(409).json({ error: 'That time was just taken. Please pick another.', code: 'SLOT_NO_LONGER_AVAILABLE' })
+      const { token, hash } = newToken()
+      const holdExpiresAt = new Date(nowS.getTime() + BOOKING_HOLD_MS)
+      const doc = {
+        _id: appointmentId, employee_id: rec.therapist_id, patient_id: rec.patient_id, payment_id: null, booked_by: user._id,
+        patient_name: source.patient_name || null, patient_photo_id: source.patient_photo_id || null, patient_photo_url: source.patient_photo_url || null,
+        therapist_name: source.therapist_name || null, therapist_role: source.therapist_role || null,
+        guardian_name: source.guardian_name || null, contact_number: source.contact_number || null, contact_email: source.contact_email || null,
+        session_date: dayDate(date), start_time: slot.start, end_time: slot.end, time_slot_label: slot.label,
+        session_mode: rec.session_mode, session_type: rec.session_type, condition: source.condition || null,
+        status: 'Pending', payment_state: 'awaiting_payment', hold_expires_at: holdExpiresAt, access_token_hash: hash, cancelled_reason: null,
+        session_fee: ONLINE_AMOUNT_PESOS, service_charge: 0, total_due: ONLINE_AMOUNT_PESOS, payment_method: null,
+        source: 'recommendation', recommendation_id: rec._id, booking_key: `rec-${rec._id}-${date}-${slot.start}-${crypto.randomBytes(4).toString('hex')}`,
+        completed_at: null, completed_by: null, completion_remarks: null, created_at: nowS, updated_at: nowS, is_archived: false, archived_at: null,
+      }
+      try {
+        await db.collection('appointments').insertOne(doc)
+      } catch (err) {
+        await releaseSlotLock(db, key, appointmentId)
+        throw err
+      }
+      await markAvailability(db, doc, true)
+      const emp = await db.collection('employees').findOne({ _id: rec.therapist_id }, { projection: { branch_id: 1 } })
+      const branch = emp?.branch_id ? await db.collection('branchs').findOne({ _id: emp.branch_id }, { projection: { branch_name: 1 } }).catch(() => null) : null
+      return res.status(201).json({
+        bookingId: String(appointmentId), accessToken: token, holdExpiresAt, amount: ONLINE_AMOUNT_PESOS, date, start: slot.start, end: slot.end, label: slot.label,
+        therapistName: source.therapist_name || '', patientName: source.patient_name || '', branchName: branch?.branch_name || '',
+      })
     }
 
     // ── book ──

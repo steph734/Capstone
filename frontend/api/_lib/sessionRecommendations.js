@@ -6,6 +6,14 @@ export const SESSION_TYPES = ['Cognitive', 'Speech', 'Occupational']
 export const SESSION_MODES = ['In-Person', 'Online']
 export const SEND_VIA = ['chat', 'email', 'in_app']
 export const RECOMMENDATION_TTL_MS = 3 * 24 * 60 * 60 * 1000
+export const BOOK_WITHIN_DAYS = { '1w': 7, '2w': 14, '1m': 30 }
+export const DEFAULT_BOOK_WITHIN = '2w'
+// null = no deadline. The recommendation is kept for a year so it never lingers forever.
+export function expiryFor(bookWithin, now = new Date()) {
+  const days = BOOK_WITHIN_DAYS[bookWithin]
+  return new Date(now.getTime() + (days || 365) * 24 * 60 * 60 * 1000)
+}
+export const SERVICE_LABEL = { Cognitive: 'Cognitive Therapy', Speech: 'Speech Therapy', Occupational: 'Occupational Therapy' }
 export const HOLD_MS = 30 * 60 * 1000
 export const DEFAULT_SESSION_FEE = 300 // same fee the booking page charges (BookAppointmentPage SESSION_FEE)
 export const LIVE_STATUSES = ['Confirmed', 'Pending']
@@ -139,6 +147,9 @@ export function serializeRecommendation(r, extra = {}) {
     sentVia: r.sent_via || [],
     status: r.status,
     bookedAppointmentId: r.booked_appointment_id ? String(r.booked_appointment_id) : null,
+    bookWithin: r.book_within || null,
+    serviceLabel: SERVICE_LABEL[r.session_type] || r.session_type,
+    snoozedUntil: r.snoozed_until || null,
     expiresAt: r.expires_at,
     createdAt: r.created_at,
     ...extra,

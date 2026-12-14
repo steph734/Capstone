@@ -1,11 +1,13 @@
 import { getMongo } from '../mongo.js'
 import { requireSession } from '../session.js'
 import { audit, employeeFor } from '../noteAccess.js'
+import crypto from 'crypto'
 import { sendEmail } from '../brevo.js'
+import { recommendationEmail, recommendationSubject } from '../recommendationEmail.js'
 import { getStreamServerClient, upsertStreamUser, patientStreamId, therapistStreamId } from '../stream/serverClient.js'
 import { canonicalPatientId } from '../stream/identity.js'
 import {
-  SESSION_TYPES, SESSION_MODES, SEND_VIA, RECOMMENDATION_TTL_MS, DEFAULT_SESSION_FEE,
+  SESSION_TYPES, SESSION_MODES, SEND_VIA, BOOK_WITHIN_DAYS, DEFAULT_BOOK_WITHIN, SERVICE_LABEL, expiryFor, DEFAULT_SESSION_FEE,
   oid, esc, publicBase, notify, hasUpcoming, hasOpenRecommendation, expireStale,
   ensureRecommendationIndexes, serializeRecommendation,
 } from '../sessionRecommendations.js'
@@ -33,7 +35,8 @@ export default async function handler(req, res) {
     await expireStale(db).catch((err) => console.error('expireStale:', err.message))
 
     if (req.method === 'GET') {
-      const rows = await db.collection('session_recommendations').find({ therapist_id: employee._id }).sort({ created_at: -1 }).limit(200).toArray()
+      const appt = oid(String(req.query?.appointmentId || ''))
+      const rows = await db.collection('session_recommendations').find({ therapist_id: employee._id, ...(appt ? { appointment_id: appt } : {}) }).sort({ created_at: -1 }).limit(200).toArray()
       return res.status(200).json({ recommendations: rows.map((r) => serializeRecommendation(r)) })
     }
 
@@ -44,6 +47,8 @@ export default async function handler(req, res) {
     const sessionMode = String(body.sessionMode || '')
     const durationMinutes = Number(body.durationMinutes)
     const message = String(body.message || '').trim()
+    const bookWithin = body.bookWithin === undefined ? DEFAULT_BOOK_WITHIN : (body.bookWithin === null || body.bookWithin === 'none' ? null : String(body.bookWithin))
+    if (bookWithin !== null && !BOOK_WITHIN_DAYS[bookWithin]) return res.status(400).json({ error: 'Choose how soon the parent should book.' })
     const sendVia = [...new Set((Array.isArray(body.sendVia) ? body.sendVia : []).filter((v) => SEND_VIA.includes(v)))]
 
     if (!appointmentId) return res.status(400).json({ error: 'Choose the completed session to follow up on.' })
@@ -62,11 +67,15 @@ export default async function handler(req, res) {
     }
     if (appt.status !== 'Completed') return res.status(409).json({ error: 'Mark the session as completed first.' })
     if (!appt.patient_id) return res.status(409).json({ error: 'This session has no patient record to recommend for.' })
-    if (await hasOpenRecommendation(db, appt.patient_id)) {
-      return res.status(409).json({ error: 'This patient already has an open session recommendation.' })
-    }
-    if (await hasUpcoming(db, appt.patient_id)) {
-      return res.status(409).json({ error: 'This patient already has an upcoming appointment.' })
+    // One open recommendation per appointment: sending again UPDATES it (and tells the parent again).
+    const existing = await db.collection('session_recommendations').findOne({ appointment_id: appointmentId, status: 'Sent' })
+    if (!existing) {
+      if (await hasOpenRecommendation(db, appt.patient_id)) {
+        return res.status(409).json({ error: 'This patient already has an open session recommendation.' })
+      }
+      if (await hasUpcoming(db, appt.patient_id)) {
+        return res.status(409).json({ error: 'This patient already has an upcoming appointment.' })
+      }
     }
 
     // The parent's login account (notifications, and the Stream chat identity, hang off it).
@@ -80,17 +89,32 @@ export default async function handler(req, res) {
     const sessionFee = DEFAULT_SESSION_FEE
 
     const now = new Date()
-    const ins = await db.collection('session_recommendations').insertOne({
-      appointment_id: appointmentId, patient_id: appt.patient_id, therapist_id: employee._id,
+    const expiresAt = expiryFor(bookWithin, now)
+    const token = existing?.public_token || crypto.randomBytes(18).toString('base64url')
+    const base = {
       guardian_user_id: guardianUser?._id || null, session_type: sessionType, session_mode: sessionMode,
-      duration_minutes: durationMinutes, session_fee: sessionFee, message, sent_via: sendVia,
-      status: 'Sent', booked_appointment_id: null,
-      expires_at: new Date(now.getTime() + RECOMMENDATION_TTL_MS), created_at: now, updated_at: now,
-    })
-    const recId = ins.insertedId
-    const link = `/appointments/recommendation/${recId}`
+      duration_minutes: durationMinutes, session_fee: sessionFee, message, sent_via: sendVia, expires_at: expiresAt, updated_at: now,
+    }
+    const extras = { book_within: bookWithin, public_token: token, branch_id: employee.branch_id || null, snoozed_until: null }
+    let recId
+    if (existing) {
+      recId = existing._id
+      await db.collection('session_recommendations').updateOne({ _id: recId }, { $set: base }).catch(() => {})
+      await db.collection('session_recommendations').updateOne({ _id: recId }, { $set: extras }).catch((e) => console.error('recommendation extras:', e.message))
+    } else {
+      const doc = { appointment_id: appointmentId, patient_id: appt.patient_id, therapist_id: employee._id, ...base, status: 'Sent', booked_appointment_id: null, created_at: now }
+      try {
+        recId = (await db.collection('session_recommendations').insertOne({ ...doc, ...extras })).insertedId
+      } catch (err) {
+        if (err.code !== 121) throw err // an older, stricter collection validator: save without the new fields
+        recId = (await db.collection('session_recommendations').insertOne(doc)).insertedId
+      }
+    }
+    const link = `/dashboard?recommendation=${token}`
+    const branchDoc = employee.branch_id ? await db.collection('branchs').findOne({ _id: employee.branch_id }, { projection: { branch_name: 1, address: 1, city: 1 } }).catch(() => null) : null
+    const branchLine = branchDoc?.branch_name ? `${branchDoc.branch_name}${branchDoc.city ? ` · ${branchDoc.city}` : ''}` : ''
     const firstName = String(appt.patient_name || 'your child').split(/\s+/)[0]
-    const pickBy = new Date(now.getTime() + RECOMMENDATION_TTL_MS).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })
+    const pickBy = bookWithin ? expiresAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }) : null
 
     const delivered = []
     const failed = {}
@@ -99,7 +123,7 @@ export default async function handler(req, res) {
       if (guardianEmail) {
         await notify(db, {
           email: guardianEmail, type: 'session_recommendation', title: 'Another therapy session recommended',
-          body: `${therapistName} recommends another session for ${firstName}. Pick a date by ${pickBy}.`, link, requestId: recId,
+          body: `${therapistName} recommends another session for ${firstName}.${pickBy ? ` Pick a date by ${pickBy}.` : ''}`, link, requestId: recId,
         })
         delivered.push('in_app')
       } else failed.in_app = 'No parent account found.'
@@ -110,24 +134,17 @@ export default async function handler(req, res) {
         if (!appt.contact_email && !guardianEmail) throw new Error('No parent email on file.')
         const to = appt.contact_email || guardianEmail
         const url = `${publicBase()}${link}`
-        const greet = appt.guardian_name ? `Good day, ${esc(appt.guardian_name)}!` : 'Good day!'
-        const html = `<!doctype html><html><body style="margin:0;background:#f5faf8;font-family:Arial,Helvetica,sans-serif;color:#2c4a3e;">
-<div style="max-width:520px;margin:0 auto;padding:32px 16px;"><div style="background:#fff;border:1px solid #e8f5f0;border-radius:16px;overflow:hidden;">
-<div style="background:#2c4a3e;color:#fff;padding:16px 24px;"><div style="font-size:18px;font-weight:700;">TherapyPro</div><div style="font-size:12px;opacity:.85;">${esc(firstName)}'s progress and next session</div></div>
-<div style="padding:24px;"><p style="margin:0 0 12px;font-size:14px;">${greet}</p>
-<p style="margin:0 0 12px;font-size:14px;line-height:1.55;">${esc(message)}</p>
-<p style="margin:0 0 18px;font-size:14px;line-height:1.55;">${esc(therapistName)} recommends <b>another therapy session</b> (${esc(sessionType)} · ${esc(sessionMode)} · ${durationMinutes} min).</p>
-<a href="${esc(url)}" style="display:block;text-align:center;background:#e0508f;color:#fff;text-decoration:none;font-weight:700;padding:14px;border-radius:10px;font-size:15px;">Set next therapy session</a>
-<p style="margin:14px 0 0;text-align:center;font-size:12px;color:#6b7c75;">Opens TherapyPro. Please pick a date by ${esc(pickBy)}.</p></div></div></div></body></html>`
-        await sendEmail({
-          to, toName: appt.guardian_name || undefined,
-          subject: `${firstName}'s progress and next session`, html,
-          plain: `${message}\n\n${therapistName} recommends another therapy session. Set it here: ${url}\nPlease pick a date by ${pickBy}.`,
+        const { html, plain } = recommendationEmail({
+          guardianName: appt.guardian_name, therapistName, firstName, message, serviceLabel: SERVICE_LABEL[sessionType] || sessionType,
+          mode: sessionMode, durationMinutes, bookWithin, branchLine, url,
         })
+        await sendEmail({ to, toName: appt.guardian_name || undefined, subject: recommendationSubject({ therapistName, firstName }), html, plain })
+        await db.collection('session_recommendations').updateOne({ _id: recId }, { $set: { email_status: 'sent', sent_at: new Date() } }).catch(() => {})
         delivered.push('email')
       } catch (err) {
         console.error('recommendation email failed:', err.message)
         failed.email = err.message
+        await db.collection('session_recommendations').updateOne({ _id: recId }, { $set: { email_status: 'failed' } }).catch(() => {})
       }
     }
 
@@ -149,7 +166,7 @@ export default async function handler(req, res) {
             title: 'Another therapy session recommended',
             from: `${therapistName}${therapistRole ? `, ${therapistRole}` : ''}`,
             session_type: sessionType, session_mode: sessionMode, duration_minutes: durationMinutes,
-            session_fee: sessionFee, expires_at: new Date(now.getTime() + RECOMMENDATION_TTL_MS).toISOString(), link,
+            session_fee: sessionFee, expires_at: expiresAt.toISOString(), link,
           }],
         })
         delivered.push('chat')
@@ -161,7 +178,7 @@ export default async function handler(req, res) {
 
     if (!delivered.length) {
       // Nothing reached the parent — don't leave an open recommendation that blocks a retry.
-      await db.collection('session_recommendations').updateOne({ _id: recId }, { $set: { status: 'Cancelled', updated_at: new Date() } })
+      if (!existing) await db.collection('session_recommendations').updateOne({ _id: recId }, { $set: { status: 'Cancelled', updated_at: new Date() } })
       return res.status(502).json({ error: `Could not send the recommendation: ${Object.values(failed).join(' ')}`, failed })
     }
     await db.collection('session_recommendations').updateOne({ _id: recId }, { $set: { sent_via: delivered, updated_at: new Date() } })

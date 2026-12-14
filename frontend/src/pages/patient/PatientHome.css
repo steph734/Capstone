@@ -241,3 +241,26 @@ body:has(.ph-page) .pao-root:not(:has(.pao-panel)) { display: none; }
   .ph-timeline span { font-size: 11.5px; }
   .ph-actions .pf-btn { flex: 1 1 140px; }
 }
+
+/* ── recommended next session (from the therapist) ── */
+.ph-rec { border: 1px solid #cfe3d9; background: linear-gradient(180deg, #f3faf6, #fff); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.ph-rec-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ph-rec-chip { background: #dcf5e4; color: #15803d; border-radius: 999px; font-size: 12px; font-weight: 800; padding: 4px 12px; }
+.ph-rec-time { font-size: 12.5px; color: #6b7c75; flex: 1; }
+.ph-rec-menu { position: relative; }
+.ph-rec-more { width: 32px; height: 32px; min-height: 0; border-radius: 10px; border: 1px solid #e3ede8; background: #fff; color: #1e3a31; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.ph-rec-pop { position: absolute; right: 0; top: 38px; z-index: 20; background: #fff; border: 1px solid #e3ede8; border-radius: 12px; box-shadow: 0 12px 32px rgba(20, 50, 40, .18); padding: 6px; min-width: 220px; }
+.ph-rec-pop button { width: 100%; text-align: left; background: none; border: none; font: inherit; font-weight: 700; color: #1e3a31; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+.ph-rec-pop button:hover { background: #f3f7f5; }
+.ph-rec-who { display: flex; align-items: center; gap: 14px; }
+.ph-rec-av { width: 52px; height: 52px; border-radius: 50%; background: #2f7a63; color: #fff; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ph-rec-who h3 { margin: 0; font-size: 22px; color: #14302a; } .ph-rec-who p { margin: 2px 0 0; font-size: 14px; color: #5b7469; }
+.ph-rec-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; font-weight: 700; color: #2f5a4b; }
+.ph-rec-facts li { display: inline-flex; align-items: center; gap: 6px; }
+.ph-rec-quote { margin: 0; padding: 12px 14px; background: #fff; border: 1px solid #e3ede8; border-radius: 12px; font-size: 14px; line-height: 1.5; color: #1e3a31; overflow-wrap: anywhere; }
+.ph-rec-expired { margin: 0; font-size: 13.5px; font-weight: 700; color: #a15a07; }
+.ph-rec-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.ph-rec-actions .pf-btn.primary { flex: 1 1 220px; justify-content: center; text-decoration: none; }
+.ph-rec-flag { background: #fff1d6; color: #8a4a06; border-radius: 999px; font-size: 12px; font-weight: 800; padding: 4px 12px; margin-left: auto; }
+.ph-appt-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ph-appt-head h2 { margin: 0; }

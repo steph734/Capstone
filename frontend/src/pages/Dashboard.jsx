@@ -1,6 +1,6 @@
 // Patient Home (/dashboard). Everything comes from GET /api/patient/home for the signed-in patient.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Bell, Calendar, Check, Clock, FileText, Gamepad2, Info, MapPin, NotebookPen, Play, Upload as UploadIcon } from 'lucide-react'
 import GettingStarted, { Cheer, HomeTherapy, PAO } from './patient/GettingStarted'
 import ClinicCard from './patient/ClinicCard'
@@ -14,6 +14,8 @@ import { authFetch, getSessionToken } from '../utils/session'
 import { flowApi } from '../utils/bookingFlowApi'
 import { formatClock } from '../utils/availabilitySlots'
 import SectionBoundary from '../components/SectionBoundary'
+import RecommendationCard from './patient/RecommendationCard'
+import RecommendationBook from './patient/RecommendationBook'
 import './PageWithSidebar.css'
 import './admin/AdminPages.css'
 import './patient/PatientHome.css'
@@ -65,13 +67,16 @@ function Timeline({ stage }) {
   )
 }
 
-export function AppointmentCard({ a, onDetails, onUpload, onHowBooking }) {
+const RecFlag = ({ rec }) => (rec ? <span className="ph-rec-flag">1 new recommendation</span> : null)
+
+export function AppointmentCard({ a, onDetails, onUpload, onHowBooking, rec, recActions }) {
   const navigate = useNavigate()
   if (!a) {
     return (
       <section className="pf-card ph-appt" aria-label="Upcoming appointment">
-        <h2>Upcoming appointment</h2>
-        <div className="ph-none">
+        <div className="ph-appt-head"><h2>Upcoming appointment</h2><RecFlag rec={rec} /></div>
+        {rec && <RecommendationCard rec={rec} {...recActions} />}
+        {!rec && <div className="ph-none">
           <img src={PAO} alt="" width="90" height="114" />
           <h3>No session booked yet</h3>
           <p>Pick a service, day and time. Your slot is held while we check your GCash or Maya payment.</p>
@@ -79,7 +84,7 @@ export function AppointmentCard({ a, onDetails, onUpload, onHowBooking }) {
             <button type="button" className="pf-btn primary" data-writes onClick={() => navigate('/appointments')}><Calendar size={16} aria-hidden="true" /> Book a session</button>
             {onHowBooking && <button type="button" className="pf-btn" onClick={onHowBooking}>How booking works</button>}
           </div>
-        </div>
+        </div>}
       </section>
     )
   }
@@ -90,7 +95,7 @@ export function AppointmentCard({ a, onDetails, onUpload, onHowBooking }) {
   const when = `${formatClock(a.start)}${a.end ? ` to ${formatClock(a.end)}` : ''}${a.mode ? `, ${String(a.mode).toLowerCase()} session` : ''}`
   return (
     <section className="pf-card ph-appt" aria-label="Upcoming appointment">
-      <h2>Upcoming appointment</h2>
+      <div className="ph-appt-head"><h2>Upcoming appointment</h2><RecFlag rec={rec} /></div>
       <div className="ph-booked">
         <div className="ph-date" aria-hidden="true"><small>{tile.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short' }).toUpperCase()}</small><b>{d}</b><small>{tile.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })}</small></div>
         <div className="ph-booked-info">
@@ -108,6 +113,7 @@ export function AppointmentCard({ a, onDetails, onUpload, onHowBooking }) {
         {a.stage !== 'payment_rejected' && a.stage !== 'reschedule_requested' && <button type="button" className="pf-btn" onClick={toTherapist} title="Message your therapist to move this session">Reschedule</button>}
       </div>
       {a.more > 0 && <Link className="ph-more" to="/appointments">+{a.more} more</Link>}
+      {rec && <RecommendationCard rec={rec} {...recActions} />}
     </section>
   )
 }
@@ -183,6 +189,9 @@ export default function Dashboard({ onLogout, user, betaTier }) {
   const [busy, setBusy] = useState(false)
   const [cheer, setCheer] = useState(null) // XP just awarded for finishing Getting started
   const claiming = useRef(false)
+  const [params, setParams] = useSearchParams()
+  const [recs, setRecs] = useState([])
+  const [bookRec, setBookRec] = useState(null) // the recommendation being booked (its id or e-mail token)
 
   // Never a skeleton forever: a request that hangs (bad network, a stuck function) ends in an error with Retry, and an
   // answer without the expected shape is an error too, not a blank page.
@@ -216,6 +225,23 @@ export default function Dashboard({ onLogout, user, betaTier }) {
       .catch((e) => console.warn('getting started:', e.message))
       .finally(() => { claiming.current = false })
   }, [allDone, load])
+
+  // Recommendations from the therapist. "Remind me later" hides one for 3 days; an expired one is not listed here.
+  const loadRecs = useCallback(() => authFetch('/api/recommendations/mine').then((r) => setRecs(r.recommendations || [])).catch(() => {}), [])
+  useEffect(() => { loadRecs() }, [loadRecs])
+  // The e-mail button opens /dashboard?recommendation=<token>: after sign in, the booking window opens.
+  const linked = params.get('recommendation')
+  useEffect(() => {
+    if (!linked) return
+    setBookRec({ token: linked })
+    setParams((p) => { p.delete('recommendation'); return p }, { replace: true })
+  }, [linked]) // eslint-disable-line react-hooks/exhaustive-deps
+  const visibleRec = recs.find((r) => !r.snoozedUntil || new Date(r.snoozedUntil) < new Date()) || null
+  const recActions = {
+    onBook: (r) => setBookRec({ id: r.id }),
+    onSnooze: (r) => authFetch(`/api/recommendations/${r.id}/snooze`, { method: 'POST', body: {} }).then(() => { setToast('We will remind you in 3 days.'); loadRecs() }).catch((e) => setToast(e.message)),
+    onDismiss: (r) => authFetch(`/api/recommendations/${r.id}/dismiss`, { method: 'POST', body: {} }).then(() => { setToast('Recommendation dismissed.'); loadRecs() }).catch((e) => setToast(e.message)),
+  }
 
   const a = data?.appointment
   const cancel = async () => {
@@ -283,7 +309,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
                 <OurServices services={d.services} clinicName={d.clinicName || d.branch?.name} yourPlan={d.therapyPlan || []} />
 
                 <div className="ph-cols">
-                  <AppointmentCard a={d.appointment} onHowBooking={() => setDialog('how')} onDetails={() => setDialog('details')} onUpload={() => setDialog('upload')} />
+                  <AppointmentCard rec={visibleRec} recActions={recActions} a={d.appointment} onHowBooking={() => setDialog('how')} onDetails={() => setDialog('details')} onUpload={() => setDialog('upload')} />
                   <ClinicCard clinic={d.branch} />
                   <div className="ph-right">
                     <section className="pf-card" aria-label="Notes from your therapist">
@@ -324,6 +350,7 @@ export default function Dashboard({ onLogout, user, betaTier }) {
       </main>
 
       {cheer && <Cheer xp={cheer} onClose={() => setCheer(null)} />}
+      {bookRec && <RecommendationBook target={bookRec} onClose={() => setBookRec(null)} onBooked={() => { setBookRec(null); setToast('Payment submitted. We will confirm your session once the clinic checks it.'); load(true); loadRecs() }} />}
       {dialog === 'details' && a && (
         <Dialog title="Appointment details" onClose={() => setDialog(null)} footer={<><Link className="pf-btn" to="/appointments">Open Appointments</Link>{(a.stage === 'awaiting_payment' || a.stage === 'awaiting_payment_check') && <button type="button" className="pf-btn" data-writes onClick={() => setDialog('cancel')}>Cancel request</button>}{a.stage === 'confirmed' && <button type="button" className="pf-btn" onClick={calendar}>Add to calendar</button>}<button type="button" className="pf-btn primary" onClick={() => setDialog(null)}>Close</button></>}>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

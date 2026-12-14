@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, Plus, Filter, Eye, MoreVertical, CalendarClock, CheckCircle2, MessageSquare, Archive, ArchiveRestore, CalendarX2, RefreshCw, Send, Undo2, Check, Minus, Trash2 } from 'lucide-react'
+import { Search, Plus, Filter, Eye, MoreVertical, CalendarClock, CheckCircle2, MessageSquare, Archive, ArchiveRestore, CalendarX2, RefreshCw, Send, Undo2, Check, Minus, Trash2, Star } from 'lucide-react'
 import { Avatar, StatusPill, Skeleton } from './ui'
 import { DateInput } from '../patients/ui'
 import { fmt12, longDate, shortDay, weekday3, dayNum, month3 } from './format'
@@ -24,6 +24,7 @@ function RowMoreMenu({ appt, onAction }) {
     appt.can.newReschedule && { key: 'reschedule', label: 'Send a new request', Icon: CalendarClock, tone: 'amber' },
     appt.can.cancelReschedule && { key: 'cancelReschedule', label: 'Cancel request', Icon: Undo2 },
     appt.can.message && { key: 'message', label: 'Message guardian', Icon: MessageSquare },
+    appt.can.recommend && { key: 'recommend', label: 'Recommend another session', Icon: Star },
     appt.can.reschedule && { key: 'reschedule', label: 'Reschedule appointment', Icon: RefreshCw, tone: 'amber' },
     appt.can.cancelExpired && { key: 'cancelExpired', label: 'Cancel appointment', Icon: CalendarX2, tone: 'amber', divider: true },
     appt.can.archive && { key: 'archive', label: 'Archive appointment', Icon: Archive, tone: 'amber', divider: true },

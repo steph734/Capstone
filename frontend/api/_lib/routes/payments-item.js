@@ -17,6 +17,7 @@ import { requireSession } from '../session.js'
 import { employeeFor } from '../noteAccess.js'
 import { tooManyRequests } from '../rateLimit.js'
 import { loadAttempt, tokenOf } from '../bookingAccess.js'
+import { markRecommendationBooked } from '../recommendationBooking.js'
 import { refreshCardAttempt, attemptView, submitQr, friendlyFailure, markFailed, tokenMatches, PAYMENT_MESSAGES } from '../paymentAttempts.js'
 import { releaseHold } from '../bookingCore.js'
 import { confirmSent, submitProof, loadReceipt, PROOF_MESSAGES } from '../paymentProof.js'
@@ -80,6 +81,7 @@ export default async function handler(req, res) {
       let receivedByTherapist = Boolean(out.replay) // a replay was already delivered the first time
       let emailQueued = false
       if (!out.replay) {
+        await markRecommendationBooked(db, appointment).catch((e) => console.error('recommendation link failed:', e.message))
         // Best effort: a failed notice never undoes the stored proof.
         const t = await notifyOwners(db, appointment, { changed: out.changed }) // the Owner checks the payment first
         receivedByTherapist = Boolean(t.inApp)

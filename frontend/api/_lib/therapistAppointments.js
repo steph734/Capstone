@@ -164,6 +164,7 @@ export async function list(db, employee, q = {}, now = new Date()) {
         newReschedule: waiting && expired,
         cancelExpired: waiting && expired,
         restore: Boolean(a.is_archived),
+        recommend: !a.is_archived && a.status === 'Completed' && Boolean(a.patient_id),
       },
     }
   })

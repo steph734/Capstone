@@ -158,6 +158,7 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
 
   const onAction = async (key, appt) => {
     if (waiting.has(appt.id)) { showToast('This appointment has a change waiting to sync. Please wait until it is sent.'); return }
+    if (key === 'recommend') { setRec(appt); return }
     if (key === 'restore') { setBulk({ type: 'restore', items: [appt] }); return }
     if (key === 'deleteForever') { setBulk({ type: 'delete', items: [appt] }); return }
     if (key === 'resendReschedule') {
@@ -203,7 +204,7 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
       {rec && (
         <RecommendSessionModal
           patient={{ name: rec.patientName, guardian: rec.guardianName, lastSessionLabel: `${shortDay(rec.date)} · Completed` }}
-          appointmentId={rec.id} defaultType={rec.service} onClose={() => setRec(null)}
+          appointmentId={rec.id} therapistName={user?.name || user?.fullName} defaultType={rec.service} onClose={() => setRec(null)}
           onSent={() => { setRec(null); showToast('Recommendation sent to the parent') }}
         />
       )}

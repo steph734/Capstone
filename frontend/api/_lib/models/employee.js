@@ -57,7 +57,8 @@ const employeeSchema = new mongoose.Schema(
     // Add New Staff step 3: the hire uploads their own documents (api/_lib/staffOnboarding.js). Missing on hires
     // created before that flow. invited | uploading | documents_received | needs_reupload | active
     onboarding_status: { type: String, enum: ['invited', 'uploading', 'documents_received', 'needs_reupload', 'active'] },
-    documents_status: { type: String }, // pending | received | approved
+    documents_status: { type: String }, // pending | received | approved | complete
+    documents_uploaded_by: { type: String, enum: ['employee', 'owner'] }, // missing = employee
     invite_sent_at: { type: Date },
     first_signed_in_at: { type: Date },
     documents_submitted_at: { type: Date },

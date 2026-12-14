@@ -11,6 +11,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // Philippine mobile: 0917 555 0142, 09175550142 or +63 917 555 0142.
 const PH_PHONE_RE = /^(?:\+?63|0)9\d{9}$/
 
+// Login sent (or owed) but never used: they still have to sign in and set their own password.
+export const isInvited = (emp, user) => Boolean(user?.must_change_password && !emp.first_signed_in_at && (emp.invite_sent_at || emp.documents_uploaded_by === 'owner'))
+
 // Lowercase, accent-free text for sorting and searching.
 export const fold = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 export const manilaDay = (d) => { const t = new Date(d); return d && !Number.isNaN(t.getTime()) ? t.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) : null }
@@ -43,7 +46,7 @@ export function applicationStatus(emp, docs) {
 }
 
 // One row of the Employee list.
-export function staffRow(emp, { branchName = '', caseload = 0, verified = true } = {}) {
+export function staffRow(emp, { branchName = '', caseload = 0, verified = true, invited = false } = {}) {
   const first = String(emp.first_name || '').trim()
   const last = [emp.middle_name, emp.last_name].filter(Boolean).join(' ').trim()
   const pending = !verified
@@ -64,7 +67,7 @@ export function staffRow(emp, { branchName = '', caseload = 0, verified = true }
     phone: formatPhone(emp.phone),
     duty,
     // What the chip shows: Archived and Terminated win over everything, then Pending setup.
-    status: archived ? 'Archived' : emp.status === 'terminated' ? 'Terminated' : pending ? 'Pending setup' : duty,
+    status: archived ? 'Archived' : emp.status === 'terminated' ? 'Terminated' : invited ? 'Invited' : pending ? 'Pending setup' : duty,
     archived,
     terminated: emp.status === 'terminated',
     caseload,

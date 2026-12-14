@@ -10,8 +10,7 @@
 //   POST  /api/staff/applications/:id/request-upload  { type, note }            ask for a new upload of one document
 //   POST  /api/staff/applications/:id/remind                                    remind about missing documents (once a day)
 //
-// Documents are never written here. The owner can read them (10-minute signed links) and ask for a new upload; only the
-// staff member's own account (and a Super Admin) can upload, replace or delete a file.
+// Documents are not written here: the owner adds or replaces them through /api/owner/staff/:id/documents/:type.
 import { ObjectId } from 'mongodb'
 import { getMongo, getDb } from '../mongo.js'
 import { requireSession } from '../session.js'
@@ -20,7 +19,7 @@ import {
   DOC_TYPES, DOC_LABELS, LEGACY_DOC_KEY, STATUS, toId, httpError, auditStaff, fullName, assertCanManage, issueInvite, docsFor, appBase, deleteFile,
 } from '../staffOnboarding.js'
 import { sendAccountReadyEmail, sendReuploadRequestEmail, sendDocumentsReminderEmail, sendEmailChangedEmail } from '../staffOnboardingEmails.js'
-import { staffRow, staffCounts, queryStaff, orderApplications, applicationStatus, validateStaffEdit, manilaDay, staffDependents, staffDeleteVerdict } from '../staffDirectory.js'
+import { staffRow, staffCounts, queryStaff, orderApplications, applicationStatus, validateStaffEdit, manilaDay, staffDependents, staffDeleteVerdict, isInvited } from '../staffDirectory.js'
 
 const DECIDERS = ['Owner', 'Super Admin', 'Manager']
 const EDITORS = ['Owner', 'Super Admin']
@@ -80,13 +79,14 @@ async function loadAll(db, scope) {
 
   const userIds = approved.map((e) => e.user_id).filter(Boolean)
   const [users, appts] = await Promise.all([
-    userIds.length ? db.collection('users').find({ _id: { $in: userIds } }, { projection: { is_verified: 1 } }).toArray() : [],
+    userIds.length ? db.collection('users').find({ _id: { $in: userIds } }, { projection: { is_verified: 1, must_change_password: 1 } }).toArray() : [],
     approved.length ? db.collection('appointments').find(
       { employee_id: { $in: approved.map((e) => e._id) }, patient_id: { $ne: null }, is_archived: { $ne: true }, session_date: { $gte: new Date(Date.now() - ACTIVE_WINDOW_MS) } },
       { projection: { employee_id: 1, patient_id: 1, status: 1 } },
     ).toArray() : [],
   ])
   const verified = new Map(users.map((u) => [String(u._id), Boolean(u.is_verified)]))
+  const byId = new Map(users.map((u) => [String(u._id), u]))
   const caseload = new Map()
   for (const a of appts) {
     if (CANCELLED.has(String(a.status || '').toLowerCase())) continue
@@ -94,7 +94,7 @@ async function loadAll(db, scope) {
     if (!caseload.has(k)) caseload.set(k, new Set())
     caseload.get(k).add(String(a.patient_id))
   }
-  const rows = approved.map((e) => staffRow(e, { branchName: branchName.get(String(e.branch_id)) || '', caseload: caseload.get(String(e._id))?.size || 0, verified: verified.get(String(e.user_id)) ?? true }))
+  const rows = approved.map((e) => staffRow(e, { branchName: branchName.get(String(e.branch_id)) || '', caseload: caseload.get(String(e._id))?.size || 0, verified: verified.get(String(e.user_id)) ?? true, invited: isInvited(e, byId.get(String(e.user_id))) }))
   return { employees, approved, applicants, rows, branches: branches.map((b) => ({ id: String(b._id), name: b.branch_name })).filter((b) => b.name), branchName }
 }
 
@@ -123,9 +123,9 @@ async function rowFor(db, empId) {
   const e = await db.collection('employees').findOne({ _id: empId })
   const [branch, user] = await Promise.all([
     db.collection('branchs').findOne({ _id: e.branch_id }, { projection: { branch_name: 1 } }),
-    db.collection('users').findOne({ _id: e.user_id }, { projection: { is_verified: 1 } }),
+    db.collection('users').findOne({ _id: e.user_id }, { projection: { is_verified: 1, must_change_password: 1 } }),
   ])
-  return staffRow(e, { branchName: branch?.branch_name || '', caseload: await activePatients(db, e._id), verified: user?.is_verified ?? true })
+  return staffRow(e, { branchName: branch?.branch_name || '', caseload: await activePatients(db, e._id), verified: user?.is_verified ?? true, invited: isInvited(e, user) })
 }
 
 export const staffItem = route(async (req, res, db) => {
@@ -249,11 +249,12 @@ export const staffDocuments = route(async (req, res, db) => {
     const state = !has ? 'Missing' : r?.status === 'replace_requested' ? 'Needs re-upload' : employee.approved_at ? 'Verified' : 'Pending'
     return {
       type, label: DOC_LABELS[type], status: state, uploadedAt: r?.uploaded_at ? manilaDay(r.uploaded_at) : employee.created_at && has ? manilaDay(employee.created_at) : null,
+      uploadedBy: r?.file_key ? (r.uploaded_by_role && r.uploaded_by_role !== 'Therapist' ? 'Owner' : employee.first_name) : null,
       view: has ? (r?.file_key ? { method: 'POST', path: `/api/owner/staff/${employee._id}/documents/${type}/view` } : { method: 'GET', path: `/api/employees/${employee._id}/documents/${LEGACY_DOC_KEY[type]}/file` }) : null,
     }
   })
   res.setHeader('Cache-Control', 'no-store')
-  return res.json({ documents, locked: true })
+  return res.json({ documents, canUpload: EDITORS.includes(t.ctx.user.role) })
 })
 
 // ── Applications ("For review") ───────────────────────────────────────────────

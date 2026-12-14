@@ -10,7 +10,7 @@ import { saveLocal } from '../../offline/repo'
 import { apiGet, apiPost, apiPostForm, apiPatch, apiDelete, API_BASE, openSignedFile } from '../../utils/api'
 import StaffDirectory from './staff/StaffDirectory'
 import { UserRound } from 'lucide-react'
-import StaffDocumentsStep, { ONBOARDING_CHIPS, documentsPhase, documentsHint } from './StaffDocumentsStep'
+import StaffDocumentsStep, { ONBOARDING_CHIPS, documentsPhase, documentsHint, useDraftDocs } from './StaffDocumentsStep'
 import { generateUniqueId } from '../../utils/idGenerator'
 import ScanIdModal from '../../components/ScanIdModal'
 import AttendanceConfirmModal from '../../components/AttendanceConfirmModal'
@@ -1650,6 +1650,11 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
   const [branches, setBranches] = useState([])
   const [branchId, setBranchId] = useState('')
   const [branchesLoading, setBranchesLoading] = useState(true)
+  // Who uploads the documents. 'owner': the files are drafts until "Add staff and send login".
+  const [docsBy, setDocsBy] = useState('employee')
+  const [draftId] = useState(() => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 14)}`))
+  const drafts = useDraftDocs(draftId, branchId)
+  const ownerMode = docsBy === 'owner' && !staffId
   const [photo, setPhoto] = useState(null)
   const [photoPreview, setPhotoPreview] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -1706,16 +1711,16 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
     !!form.specialty && form.prcNumber.trim() && String(form.experience).trim() && !!form.licenseExpiry
       && !!branchId,
     // The Owner cannot go past Documents until all 4 files are in (the server checks again on finish).
-    !!staffId && documentsPhase(docView) === 'received',
-    !!staffId && documentsPhase(docView) === 'received',
+    ownerMode ? drafts.count === 4 : !!staffId && documentsPhase(docView) === 'received',
+    ownerMode ? drafts.count === 4 : !!staffId && documentsPhase(docView) === 'received',
   ]
 
   const next = () => setStep((s) => Math.min(s + 1, WIZARD_STEPS.length - 1))
   const back = () => setStep((s) => Math.max(s - 1, 0))
 
-  const nextLabel = submitting ? 'Saving…' : ['Next', 'Next', 'Next', 'Add Staff'][step]
+  const nextLabel = submitting ? 'Saving…' : ['Next', 'Next', 'Next', ownerMode ? 'Add staff and send login' : 'Add Staff'][step]
   const firstName = form.name.trim().split(/\s+/)[0] || ''
-  const hint = step === 2 ? documentsHint(docView, firstName) : null
+  const hint = step === 2 ? documentsHint(docView, firstName, ownerMode ? drafts.count : null) : null
 
   // Step 3 "Send login and request documents": create the hire (no documents; the account stays 'Invited'),
   // then email the one-time sign-in link. Clicking again after a failed email only re-sends.
@@ -1736,6 +1741,14 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
     setSubmitError('')
     setSubmitting(true)
     try {
+      if (ownerMode) {
+        const data = await postHire(form.email.trim(), { documentsBy: 'owner', draftId })
+        const id = data.employee?._id
+        onFinished?.({ ...form, mongoEmployeeId: id, employee: data.employee })
+        onSuccess({ name: form.name.trim(), email: form.email.trim().toLowerCase(), ownerMode: true, emailSent: data.emailSent, staffId: id })
+        onClose()
+        return
+      }
       const data = await apiPost(`/api/owner/staff/${staffId}/finish`, {})
       onFinished?.({ ...form, mongoEmployeeId: staffId, employee: data.employee })
       onSuccess({ name: form.name.trim(), email: docView?.staff?.email || form.email.trim(), finished: true })
@@ -1747,20 +1760,19 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
     }
   }
 
-  const createHire = async (inviteEmail) => {
-    {
-      setForm((f) => ({ ...f, email: inviteEmail }))
-      const today = new Date()
+  // Creates the staff record. `extra` says who uploads the documents (and which drafts to attach).
+  const postHire = async (inviteEmail, extra) => {
+      const hiredAtDay = new Date()
       // The DB requires `position` and `hired_at` but the wizard doesn't ask for
       // them separately — the therapy specialty doubles as the position, and
       // the hire date defaults to today (the day they're added).
-      const hiredAt = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+      const hiredAt = `${hiredAtDay.getFullYear()}-${String(hiredAtDay.getMonth() + 1).padStart(2, '0')}-${String(hiredAtDay.getDate()).padStart(2, '0')}`
 
       const formData = new FormData()
       const fields = {
         name: form.name.trim(),
         email: inviteEmail,
-        selfUpload: 'true',
+        ...extra,
         phoneCode: form.phoneCode,
         phone: form.phone,
         dob: form.dob,
@@ -1786,7 +1798,13 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
       if (profile && profile.size > MAX_UPLOAD_BYTES) throw new Error('The profile photo is too large. Use a smaller photo.')
       if (profile) formData.append('photo', profile)
 
-      const data = await apiPostForm('/api/employees', formData)
+      return apiPostForm('/api/employees', formData)
+  }
+
+  const createHire = async (inviteEmail) => {
+      setForm((f) => ({ ...f, email: inviteEmail }))
+      const data = await postHire(inviteEmail, { selfUpload: 'true', ...(drafts.count ? { draftId } : {}) })
+      const hiredAt = data.employee?.hired_at || ''
 
       onAdd({
         name: form.name.trim(),
@@ -1814,12 +1832,11 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
         onboardingStatus: 'invited',
       })
       return data.employee?._id
-    }
   }
 
   return (
     <div className="os-modal-backdrop" onClick={onClose}>
-      <div className="os-modal os-modal-wizard" onClick={(e) => e.stopPropagation()}>
+      <div className={`os-modal os-modal-wizard${step >= 2 ? ' os-modal-wide' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="os-modal-header">
           <div className="os-wizard-title">
             <span className="os-wizard-title-icon"><PeopleIcon /></span>
@@ -2014,12 +2031,31 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
                 role={form.specialty || 'Therapist'}
                 branch={form.branch}
                 onSendLogin={sendLogin}
+                docsBy={docsBy}
+                onDocsBy={setDocsBy}
+                drafts={drafts}
               />
               {submitError && <p className="os-form-error">{submitError}</p>}
             </>
           )}
 
-          {step === 3 && (
+          {step === 3 && ownerMode && (
+            <div className="os-wizard-single os-review">
+              <ReviewCard title="Personal information" onEdit={() => setStep(0)} rows={[['Full name', form.name], ['Email', form.email], ['Phone', form.phone ? `${form.phoneCode} ${form.phone}` : ''], ['Address', form.address]]} />
+              <ReviewCard title="Professional information" onEdit={() => setStep(1)} rows={[['Specialty', form.specialty], ['Branch', form.branch], ['Employment', form.employment], ['PRC number', form.prcNumber]]} />
+              <section className="os-review-card">
+                <header><h5>Documents</h5><span className="sds-chip sds-chip-green">Uploaded by you, {drafts.count} of 4</span><button type="button" className="os-review-edit" onClick={() => setStep(2)} aria-label="Edit documents">Edit</button></header>
+                <ul>{[['ptr', 'Professional License (PTR)'], ['prc', 'PRC License'], ['diploma', 'Diploma / Certificate'], ['valid_id', 'Valid ID']].map(([t, l]) => <li key={t}><span aria-hidden="true">✓</span><b>{l}</b><small>{drafts.rows[t]?.doc?.name}</small></li>)}</ul>
+              </section>
+              <div className="os-doc-note">
+                <ShieldIcon />
+                <p><b>Login email only.</b> {firstName || 'They'} receive{firstName ? 's' : ''} a temporary password that expires in 48 hours and must be changed on first sign-in. No documents are requested, and the password is never shown to you.</p>
+              </div>
+              {submitError && <p className="os-form-error">{submitError}</p>}
+            </div>
+          )}
+
+          {step === 3 && !ownerMode && (
             <div className="os-wizard-single">
               <h4 className="os-wizard-section">Review &amp; Add</h4>
               <div className="os-detail-grid">
@@ -2063,10 +2099,26 @@ function AddStaffModal({ onClose, onAdd, onSuccess, onFinished, existingIds = []
   )
 }
 
+function ReviewCard({ title, rows, onEdit }) {
+  return (
+    <section className="os-review-card">
+      <header><h5>{title}</h5><button type="button" className="os-review-edit" onClick={onEdit} aria-label={`Edit ${title.toLowerCase()}`}>Edit</button></header>
+      <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl>
+    </section>
+  )
+}
+
 /* ── Add Staff Success Modal ───────────────────────────────── */
 // Shown on its own, after the wizard modal has closed, so the confirmation
 // reads as a distinct step rather than another page of the same form.
-function AddStaffSuccessModal({ name, email, onClose }) {
+function AddStaffSuccessModal({ name, email, ownerMode, emailSent, staffId, onClose }) {
+  const [sent, setSent] = useState(emailSent !== false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const resend = async () => {
+    setBusy(true); setError('')
+    try { await apiPost(`/api/owner/staff/${staffId}/invite`, {}); setSent(true) } catch (err) { setError(err.message || 'Could not send the email.') } finally { setBusy(false) }
+  }
   return (
     <div className="os-modal-backdrop" onClick={onClose}>
       <div className="os-modal os-modal-success" onClick={(e) => e.stopPropagation()}>
@@ -2077,9 +2129,13 @@ function AddStaffSuccessModal({ name, email, onClose }) {
             <p>
               <strong>{name}</strong> is now on your staff list and the account is active.
             </p>
-            <p>
-              An email was sent to <strong>{email}</strong> saying the account is ready. No password was shown or sent.
-            </p>
+            {!ownerMode && <p>An email was sent to <strong>{email}</strong> saying the account is ready. No password was shown or sent.</p>}
+            {ownerMode && sent && <p>We emailed the login to <strong>{email}</strong>. The temporary password is only in that email and expires in 48 hours.</p>}
+            {ownerMode && !sent && (
+              <p role="alert">The staff record and documents were saved, but the login email to <strong>{email}</strong> could not be sent.
+                {' '}<button type="button" className="os-btn-cancel" onClick={resend} disabled={busy}>{busy ? 'Sending…' : 'Resend login'}</button></p>
+            )}
+            {error && <p className="os-form-error">{error}</p>}
           </div>
         </div>
         <div className="os-modal-footer os-wizard-footer" style={{ justifyContent: 'flex-end' }}>
@@ -2489,7 +2545,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
       emp ? mapEmployeeDoc({ ...emp, branch_id: { branch_name: form.branch }, user_id: { is_verified: true } }) : { id, mongoEmployeeId: id, name: form.name, email: form.email, specialty: form.specialty, branch: form.branch, status: 'On Duty', archived: false, documents: {} },
       ...prev.filter((s) => s.mongoEmployeeId !== id),
     ])
-    logStaff('✅', `Reviewed documents and added ${form.name} as ${form.specialty || 'staff'} (${branchLabel(form.branch)})`, id)
+    logStaff('✅', `Added ${form.name} as ${form.specialty || 'staff'} (${branchLabel(form.branch)})`, id)
     setDirKey((k) => k + 1)
   }
 
@@ -2856,6 +2912,9 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         <AddStaffSuccessModal
           name={addSuccess.name}
           email={addSuccess.email}
+          ownerMode={addSuccess.ownerMode}
+          emailSent={addSuccess.emailSent}
+          staffId={addSuccess.staffId}
           onClose={() => setAddSuccess(null)}
         />
       )}

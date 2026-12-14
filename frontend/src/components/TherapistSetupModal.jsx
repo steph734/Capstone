@@ -36,7 +36,7 @@ function Icon({ name, size = 18, strokeWidth = 2 }) {
 }
 
 // ── Shared shell: "Step N of 3" + dots + label, X with a "Leave setup?" check ──────────────────────────────────────
-function Shell({ step, wide, onLeave, children }) {
+function Shell({ step, wide, single, onLeave, children }) {
   const [leaving, setLeaving] = useState(false)
   const cardRef = useRef(null)
 
@@ -60,8 +60,8 @@ function Shell({ step, wide, onLeave, children }) {
     <div className="ts-backdrop">
       <div ref={cardRef} className={`ts-card ${wide ? 'ts-card-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="ts-title">
         <div className="ts-top">
-          <span className="ts-stepno">Step {step + 1} of 3</span>
-          <span className="ts-dots" aria-hidden="true">
+          {!single && <span className="ts-stepno">Step {step + 1} of 3</span>}
+          <span className="ts-dots" aria-hidden="true" hidden={single}>
             {[0, 1, 2].map((i) => <i key={i} className={i < step ? 'done' : i === step ? 'cur' : ''} />)}
           </span>
           {step > 0 && <span className="ts-steplabel">{STEP_LABELS[step]}</span>}
@@ -257,7 +257,7 @@ export default function TherapistSetupModal({ user, onLogout, onComplete }) {
   const step = !data ? 0 : data.step === 'password' ? 0 : data.step === 'documents' ? 1 : 2
 
   return (
-    <Shell step={step} wide={step > 0} onLeave={onLogout}>
+    <Shell step={step} wide={step > 0} single={data?.password_only} onLeave={onLogout}>
       {!data && !error && <p className="ts-lead" id="ts-title">Loading…</p>}
       {error && !data && (
         <>

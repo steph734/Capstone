@@ -15,6 +15,8 @@ import { Branch } from '../models/branch.js'
 import { sendApplicationReceivedEmail } from '../employeeEmails.js'
 import { requireSession } from '../session.js'
 import { BRANCH_STAFF, branchScope } from '../branchScope.js'
+import { DOC_TYPES, assertCanManage, appBase, attachDrafts, auditStaff, findDrafts } from '../staffOnboarding.js'
+import { sendStaffLogin } from '../staffLogin.js'
 
 const DOC_KEYS = ['ptr', 'prc', 'diploma', 'id']
 const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'])
@@ -75,7 +77,7 @@ async function handleList(req, res, scope = null) {
   return res.json({ employees })
 }
 
-async function handleCreate(req, res) {
+async function handleCreate(req, res, ctx) {
   await runUpload(req, res)
 
   const body = req.body || {}
@@ -88,6 +90,9 @@ async function handleCreate(req, res) {
   // Add New Staff step 3: the hire uploads their own documents after signing in with a one-time link, so none are
   // sent here. The account stays 'Invited' (setup modal only) until the Owner finishes "Review & add".
   const selfUpload = String(body.selfUpload || '') === 'true'
+  // "I will upload them": the four files are already stored as this owner's drafts; the account is created active.
+  const byOwner = String(body.documentsBy || '') === 'owner'
+  const draftId = String(body.draftId || '')
 
   if (!fullName || !email || !branchId || !position || !hiredAt || Number.isNaN(hiredAt.getTime()) || !employeeId) {
     return res.status(400).json({ error: 'Name, email, branch, position, hire date, and employee ID are required.' })
@@ -104,6 +109,12 @@ async function handleCreate(req, res) {
 
   const clash = await User.findOne({ email }).lean()
   if (clash) return res.status(409).json({ error: 'That email is already registered.' })
+  if (selfUpload || byOwner) await assertCanManage(mongoose.connection.db, ctx.user, { branch_id: branch._id })
+  const drafts = draftId ? await findDrafts(mongoose.connection.db, { draftId, ownerId: ctx.user._id }) : []
+  if (byOwner) {
+    if (!DOC_TYPES.every((t) => drafts.some((d) => d.type === t))) return res.status(409).json({ error: 'Upload all 4 documents first. Uploads are kept for 24 hours.' })
+    return createByOwner(req, res, ctx, { body, fullName, email, branch, position, hiredAt, employeeId, drafts })
+  }
 
   let user
   try {
@@ -132,40 +143,11 @@ async function handleCreate(req, res) {
     throw err
   }
 
-  const { first_name, middle_name, last_name } = splitName(fullName)
   const doc = {
     user_id: user._id,
-    branch_id: branch._id,
-    first_name,
-    middle_name,
-    last_name,
-    position,
-    hired_at: hiredAt,
-    email,
+    ...employeeFields({ body, fullName, email, branch, position, hiredAt, employeeId }),
     status: 'for_review',
-    ...(selfUpload ? { onboarding_status: 'invited', documents_status: 'pending' } : {}),
-  }
-
-  if (body.phoneCode && body.phone) doc.phone = { country_code: String(body.phoneCode), number: String(body.phone) }
-  if (body.dob) {
-    const d = new Date(body.dob)
-    if (!Number.isNaN(d.getTime())) doc.dob = d
-  }
-  if (body.gender) doc.gender = GENDER_MAP[body.gender] || String(body.gender).toLowerCase()
-  if (body.address) doc.address = String(body.address).trim()
-  if (body.emergencyContact) doc.emergency_contact = String(body.emergencyContact).trim()
-  if (body.emergencyCode && body.emergencyPhone) doc.emergency_phone = `${body.emergencyCode} ${body.emergencyPhone}`
-  if (body.specialty) doc.specialty = String(body.specialty).trim()
-  doc.employee_id = employeeId
-  if (body.prcNumber) doc.prc_number = String(body.prcNumber).trim()
-  if (body.experience !== undefined && body.experience !== '') {
-    const n = Number(body.experience)
-    if (!Number.isNaN(n)) doc.experience = n
-  }
-  if (body.employment) doc.employment_type = EMPLOYMENT_MAP[body.employment] || String(body.employment).toLowerCase()
-  if (body.licenseExpiry) {
-    const d = new Date(body.licenseExpiry)
-    if (!Number.isNaN(d.getTime())) doc.license_expiry = d
+    ...(selfUpload ? { onboarding_status: 'invited', documents_status: 'pending', documents_uploaded_by: 'employee' } : {}),
   }
 
   const files = req.files || {}
@@ -224,6 +206,9 @@ async function handleCreate(req, res) {
     return res.status(500).json({ error: 'Could not save the uploaded documents. Please try again.' })
   }
 
+  // Documents the owner had already uploaded before switching to "they upload them": only the rest are asked for.
+  if (selfUpload && drafts.length) await attachDrafts(mongoose.connection.db, { drafts, employeeId: employee._id, owner: ctx.user, verified: false })
+
   // Self-upload hires get the sign-in link from POST /api/owner/staff/:id/invite next (no "application received" mail).
   if (selfUpload) return res.status(201).json({ success: true, employee, user: user.toSafeJSON() })
 
@@ -243,6 +228,86 @@ async function handleCreate(req, res) {
   return res.status(201).json({ success: true, employee, user: user.toSafeJSON() })
 }
 
+// The employee record's own fields, from the wizard's form.
+function employeeFields({ body, fullName, email, branch, position, hiredAt, employeeId }) {
+  const { first_name, middle_name, last_name } = splitName(fullName)
+  const doc = { branch_id: branch._id, first_name, middle_name, last_name, position, hired_at: hiredAt, email, employee_id: employeeId }
+  if (body.phoneCode && body.phone) doc.phone = { country_code: String(body.phoneCode), number: String(body.phone) }
+  if (body.dob) {
+    const d = new Date(body.dob)
+    if (!Number.isNaN(d.getTime())) doc.dob = d
+  }
+  if (body.gender) doc.gender = GENDER_MAP[body.gender] || String(body.gender).toLowerCase()
+  if (body.address) doc.address = String(body.address).trim()
+  if (body.emergencyContact) doc.emergency_contact = String(body.emergencyContact).trim()
+  if (body.emergencyCode && body.emergencyPhone) doc.emergency_phone = `${body.emergencyCode} ${body.emergencyPhone}`
+  if (body.specialty) doc.specialty = String(body.specialty).trim()
+  if (body.prcNumber) doc.prc_number = String(body.prcNumber).trim()
+  if (body.experience !== undefined && body.experience !== '') {
+    const n = Number(body.experience)
+    if (!Number.isNaN(n)) doc.experience = n
+  }
+  if (body.employment) doc.employment_type = EMPLOYMENT_MAP[body.employment] || String(body.employment).toLowerCase()
+  if (body.licenseExpiry) {
+    const d = new Date(body.licenseExpiry)
+    if (!Number.isNaN(d.getTime())) doc.license_expiry = d
+  }
+  return doc
+}
+
+// Owner uploaded the documents: user, employee and the 4 documents are written in one transaction, then the
+// login-only e-mail is sent. A failed e-mail keeps the record (the Staff list offers "Resend login").
+async function createByOwner(req, res, ctx, input) {
+  const db = mongoose.connection.db
+  const { fullName, email, drafts } = input
+  const employeeObjectId = new mongoose.Types.ObjectId()
+  const fields = employeeFields(input)
+  const username = await uniqueUsername(email.split('@')[0])
+  // A random password nobody sees; the real temporary one is made when the e-mail is sent.
+  const password = await bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10)
+
+  const photoFile = req.files?.photo?.[0]
+  if (photoFile) {
+    const fileId = new mongoose.Types.ObjectId()
+    const bucket = new mongoose.mongo.GridFSBucket(db, { bucketName: 'staff_documents' })
+    await new Promise((resolve, reject) => {
+      const up = bucket.openUploadStreamWithId(fileId, photoFile.originalname, { metadata: { contentType: photoFile.mimetype } })
+      up.on('error', reject); up.on('finish', resolve); up.end(photoFile.buffer)
+    })
+    fields.profile_picture = { storage_key: fileId.toString(), url: `/api/employees/${employeeObjectId}/photo`, uploaded_at: new Date() }
+  }
+
+  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_added_with_documents', staffId: employeeObjectId, description: `Added ${fullName} with the 4 documents uploaded by the owner.` })
+
+  const session = await mongoose.connection.getClient().startSession()
+  let user
+  try {
+    await session.withTransaction(async () => {
+      const now = new Date()
+      const users = await User.create([{ full_name: fullName, username, email, role: 'Therapist', password, is_verified: true, status: 'Active' }], { session })
+      user = users[0]
+      await db.collection('users').updateOne({ _id: user._id }, { $set: { must_change_password: true } }, { session })
+      await Employee.create([{ _id: employeeObjectId, user_id: user._id, ...fields, status: 'active', onboarding_status: 'active', documents_status: 'complete', documents_uploaded_by: 'owner', approved_at: now }], { session })
+      await attachDrafts(db, { drafts, employeeId: employeeObjectId, owner: ctx.user, verified: true, session })
+    })
+  } catch (err) {
+    if (err?.code === 11000) return res.status(409).json({ error: 'That email or username is already registered.' })
+    throw err
+  } finally {
+    await session.endSession()
+  }
+
+  let emailSent = true
+  try {
+    const record = await db.collection('employees').findOne({ _id: employeeObjectId })
+    await sendStaffLogin(db, { employee: record, user: { _id: user._id, must_change_password: true }, email, createdBy: ctx.user._id, base: appBase(req) })
+  } catch (err) {
+    console.error('staff login email failed:', err.message)
+    emailSent = false
+  }
+  return res.status(201).json({ success: true, employee: await Employee.findById(employeeObjectId).lean(), emailSent })
+}
+
 export default async function handler(req, res) {
   try {
     await getMongo()
@@ -250,7 +315,7 @@ export default async function handler(req, res) {
     const ctx = await requireSession(req, res, { roles: req.method === 'GET' ? BRANCH_STAFF : ['Owner', 'Super Admin'] })
     if (!ctx) return
     if (req.method === 'GET') return await handleList(req, res, branchScope(ctx.user, req))
-    if (req.method === 'POST') return await handleCreate(req, res)
+    if (req.method === 'POST') return await handleCreate(req, res, ctx)
     res.setHeader('Allow', 'GET, POST')
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (err) {

@@ -5,7 +5,10 @@
 //   GET  /api/owner/staff/:id/documents                       status, invite info and the 4 documents (no file URLs)
 //   POST /api/owner/staff/:id/documents/:type/view            a 10-minute signed URL for one file (audited)
 //   POST /api/owner/staff/:id/documents/:type/request-replace { reason }
-//   POST /api/owner/staff/:id/documents/:type                 fallback: "Upload on their behalf" (multipart `file`, audited)
+//   POST /api/owner/staff/:id/documents/:type                 the Owner adds or replaces a file (multipart `file`, audited)
+//   POST|DELETE /api/owner/staff-drafts/:draftId/documents/:type        Add New Staff "I will upload them"
+//   POST /api/owner/staff-drafts/:draftId/documents/:type/view
+//   DELETE /api/owner/staff-drafts/:draftId                   discard every draft
 //   POST /api/owner/staff/:id/finish                          step 4: activate the account
 // New hire (signed in, users.status = 'Invited')
 //   GET  /api/me/onboarding                                   what the setup modal shows
@@ -22,11 +25,12 @@ import { getMongo, getDb } from '../mongo.js'
 import { requireSession, createSession, getClientIp } from '../session.js'
 import { blockingFor, downtimeBody } from '../downtime.js'
 import {
-  DOC_TYPES, DOC_LABELS, STATUS, toId, httpError, hashToken, validateUpload, saveDocument, streamFile, signFileUrl, readFileToken,
+  DOC_TYPES, DOC_LABELS, LEGACY_DOC_KEY, STATUS, toId, httpError, hashToken, validateUpload, saveDocument, streamFile, signFileUrl, readFileToken,
   ensureIndexes, auditStaff, fullName, assertCanManage, ownersFor, notify, issueInvite, docsFor, allUploaded, appBase,
-  issueTempPassword, recordFirstSignIn,
+  recordFirstSignIn, DRAFT_ID_RE, cleanupDrafts, findDrafts, saveDraft, removeDrafts,
 } from '../staffOnboarding.js'
-import { sendStaffInviteEmail, sendReuploadRequestEmail, sendDocumentsReceivedEmail, sendNewLinkRequestedEmail, sendAccountReadyEmail } from '../staffOnboardingEmails.js'
+import { sendStaffLogin } from '../staffLogin.js'
+import { sendReuploadRequestEmail, sendDocumentsReceivedEmail, sendNewLinkRequestedEmail, sendAccountReadyEmail } from '../staffOnboardingEmails.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const OWNER_ROLES = ['Owner', 'Super Admin']
@@ -94,6 +98,7 @@ async function ownerView(db, employee) {
     staff: { id: String(employee._id), name: fullName(employee), first_name: employee.first_name, email: user?.email || employee.email, role: employee.specialty || employee.position || 'Therapist', branch: branch?.branch_name || '' },
     onboarding_status: employee.onboarding_status || null,
     documents_status: employee.documents_status || null,
+    documents_uploaded_by: employee.documents_uploaded_by || 'employee',
     first_signed_in_at: employee.first_signed_in_at || null,
     submitted_at: employee.documents_submitted_at || null,
     invite: inviteView(invite),
@@ -109,9 +114,11 @@ export const ownerInvite = route(async (req, res, db) => {
   const t = await ownerTarget(req, res, db)
   if (!t) return
   const { ctx, employee } = t
-  if (employee.onboarding_status === STATUS.ACTIVE || employee.approved_at) throw httpError(409, 'This staff member is already active.')
   const user = await db.collection('users').findOne({ _id: employee.user_id })
   if (!user) throw httpError(404, 'This staff member has no account.')
+  // An added staff member can get the login again only while they have not set their own password.
+  const added = Boolean(employee.approved_at) || employee.onboarding_status === STATUS.ACTIVE
+  if (added && !user.must_change_password) throw httpError(409, 'This staff member is already active.')
 
   // The Owner may correct the address before the hire has signed in.
   let email = String(req.body?.email || user.email).trim().toLowerCase()
@@ -124,26 +131,20 @@ export const ownerInvite = route(async (req, res, db) => {
   }
 
   const earlier = await db.collection('staff_invites').countDocuments({ staff_id: employee._id })
-  const { token, invite } = await issueInvite(db, { employee, userId: user._id, email, createdBy: ctx.user._id })
   const name = fullName(employee)
-  const { branchName } = await ownersFor(db, employee)
-  const setStatus = employee.first_signed_in_at ? {} : { onboarding_status: STATUS.INVITED, documents_status: 'pending' }
-  await db.collection('employees').updateOne({ _id: employee._id }, { $set: { ...setStatus, invite_sent_at: invite.created_at, updated_at: new Date() } })
+  if (!added && !employee.first_signed_in_at) await db.collection('employees').updateOne({ _id: employee._id }, { $set: { onboarding_status: STATUS.INVITED, documents_status: 'pending' } })
 
-  // Until the hire has chosen a password, every send / resend carries a NEW temporary password (the previous one stops
-  // working). It is only placed in the email; the Owner, the API response and the logs never see it.
-  const tempPassword = user.must_change_password ? await issueTempPassword(db, user._id) : null
-
+  let sent
   try {
-    await sendStaffInviteEmail({ email, name, tempPassword, loginUrl: `${appBase(req)}/login`, link: `${appBase(req)}/staff-invite?token=${encodeURIComponent(token)}`, expiresAt: invite.expires_at, ownerName: ctx.user.full_name, branchName, role: employee.specialty || employee.position })
+    sent = await sendStaffLogin(db, { employee, user, email, createdBy: ctx.user._id, base: appBase(req) })
   } catch (err) {
     // The new link is already the only valid one; say so instead of pretending it was delivered.
-    console.error('staff invite email failed:', err.message)
+    console.error('staff login email failed:', err.message)
     await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_invite_email_failed', staffId: employee._id, description: `Could not email the sign-in link to ${name} (${email}).` })
     throw httpError(502, 'We could not send the email. Check the address and try Resend login.')
   }
   const resent = earlier > 0
-  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: resent ? 'staff_invite_resent' : 'staff_invite_sent', staffId: employee._id, description: `${resent ? 'Resent' : 'Sent'} login details to ${name} (${email}): one-time sign-in link${tempPassword ? ' and a new temporary password (not shown)' : ''}; older links${tempPassword ? ' and passwords' : ''} invalidated.` })
+  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: resent ? 'staff_invite_resent' : 'staff_invite_sent', staffId: employee._id, description: `${resent ? 'Resent' : 'Sent'} login details to ${name} (${email}): one-time sign-in link${sent.hasTempPassword ? ' and a new temporary password (not shown)' : ''}; older links${sent.hasTempPassword ? ' and passwords' : ''} invalidated.` })
   return res.json({ ok: true, resent, ...(await ownerView(db, await db.collection('employees').findOne({ _id: employee._id }))) })
 })
 
@@ -191,19 +192,20 @@ export const ownerUploadOnBehalf = route(async (req, res, db) => {
   const t = await ownerTarget(req, res, db)
   if (!t) return
   const { ctx, employee } = t
-  // Documents belong to the staff member. The Owner can read them and ask for a new upload, never write them.
-  // Only a Super Admin (support cases) may upload on someone's behalf, and that is audited below.
-  if (ctx.user.role !== 'Super Admin') {
-    await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'denied', staffId: employee._id, description: `Blocked: ${ctx.user.role} tried to upload a ${DOC_LABELS[type]} for ${fullName(employee)}.` }).catch(() => {})
-    throw httpError(403, 'Only the staff member can upload their documents.', 'FORBIDDEN')
-  }
-  if (employee.onboarding_status === STATUS.ACTIVE) throw httpError(409, 'This staff member is already active.')
+  // The Owner (or Super Admin) may add or replace a document for any staff member of their clinic; each one is audited.
+  const added = Boolean(employee.approved_at) || employee.onboarding_status === STATUS.ACTIVE
   const file = await readFile(req, res)
   const mime = validateUpload(file)
+  const hadLegacy = Boolean(employee.documents?.[LEGACY_DOC_KEY[type]])
   const { replaced } = await saveDocument(db, { employee, type, file, mime, uploader: ctx.user })
+  await db.collection('staff_documents').updateOne({ staff_id: employee._id, type }, { $set: { review: 'verified_by_owner', verified_by: ctx.user._id, verified_at: new Date() } })
+  if (replaced || hadLegacy) {
+    const holder = await db.collection('users').findOne({ _id: employee.user_id }, { projection: { email: 1 } })
+    await notify(db, [holder?.email], { title: 'Your documents were updated', body: 'The clinic owner replaced a document on your staff record.', link: '/profile' })
+  }
   const docs = await docsFor(db, employee._id)
-  if (allUploaded(docs)) await db.collection('employees').updateOne({ _id: employee._id }, { $set: { onboarding_status: STATUS.RECEIVED, documents_status: 'received', documents_submitted_at: new Date() } })
-  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_document_uploaded_by_owner', staffId: employee._id, description: `${replaced ? 'Replaced' : 'Uploaded'} ${fullName(employee)}'s ${DOC_LABELS[type]} on their behalf (${file.originalname}, ${file.size} bytes).`, meta: { type, size: file.size, mime } })
+  if (!added && allUploaded(docs)) await db.collection('employees').updateOne({ _id: employee._id }, { $set: { onboarding_status: STATUS.RECEIVED, documents_status: 'received', documents_submitted_at: new Date() } })
+  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_document_uploaded_by_owner', staffId: employee._id, description: `${replaced ? 'Replaced' : 'Uploaded'} ${fullName(employee)}'s ${DOC_LABELS[type]} (${file.size} bytes).`, meta: { type, size: file.size, mime } })
   return res.json(await ownerView(db, await db.collection('employees').findOne({ _id: employee._id })))
 })
 
@@ -239,6 +241,55 @@ export const staffFile = route(async (req, res) => {
   const p = readFileToken(req.params.token)
   if (!p) return res.status(403).json({ error: 'This file link has expired. Open the document again from TherapyPro.' })
   return streamFile(p.f, res)
+})
+
+// ── Drafts: the Owner uploads before the staff record exists ──────────────────
+
+async function draftTarget(req, res, db) {
+  const ctx = await requireSession(req, res, { roles: OWNER_ROLES })
+  if (!ctx) return null
+  const draftId = String(req.params.draftId || '')
+  if (!DRAFT_ID_RE.test(draftId)) throw httpError(400, 'Invalid upload id.')
+  return { ctx, draftId }
+}
+
+export const draftDocument = route(async (req, res, db) => {
+  if (!['POST', 'DELETE'].includes(req.method)) { res.setHeader('Allow', 'POST, DELETE'); return res.status(405).json({ error: 'Method not allowed' }) }
+  const type = docType(req)
+  const t = await draftTarget(req, res, db)
+  if (!t) return
+  const { ctx, draftId } = t
+  if (req.method === 'DELETE') {
+    await removeDrafts(db, { draftId, ownerId: ctx.user._id, type })
+    return res.json({ ok: true })
+  }
+  const branchId = toId(req.query?.branchId)
+  if (!branchId) throw httpError(400, 'Choose a branch first.')
+  await assertCanManage(db, ctx.user, { branch_id: branchId })
+  await cleanupDrafts(db).catch((err) => console.error('draft cleanup failed:', err.message))
+  const file = await readFile(req, res)
+  const mime = validateUpload(file)
+  const row = await saveDraft(db, { draftId, owner: ctx.user, branchId, type, file, mime })
+  await auditStaff(db, { user: ctx.user, ip: ctx.ip, action: 'staff_document_uploaded_by_owner', description: `Uploaded a ${DOC_LABELS[type]} for a new staff member (${file.size} bytes).`, meta: { type, size: file.size, mime } })
+  return res.json({ ok: true, document: { type, file_name: row.file_name, size: row.size } })
+})
+
+export const draftDocumentView = route(async (req, res, db) => {
+  if (!only('POST', req, res)) return
+  const type = docType(req)
+  const t = await draftTarget(req, res, db)
+  if (!t) return
+  const row = (await findDrafts(db, { draftId: t.draftId, ownerId: t.ctx.user._id })).find((d) => d.type === type)
+  if (!row) throw httpError(404, 'This document has not been uploaded yet.')
+  return res.json(signFileUrl(row.file_key, t.draftId))
+})
+
+export const draftDiscard = route(async (req, res, db) => {
+  if (!only('DELETE', req, res)) return
+  const t = await draftTarget(req, res, db)
+  if (!t) return
+  await removeDrafts(db, { draftId: t.draftId, ownerId: t.ctx.user._id })
+  return res.json({ ok: true })
 })
 
 // ── Invite link (public) ──────────────────────────────────────────────────────
@@ -323,6 +374,7 @@ export const meOnboarding = route(async (req, res, db) => {
     required: true,
     step: ctx.user.must_change_password ? 'password' : submitted ? 'done' : 'documents',
     name: ctx.user.full_name, first_name: employee.first_name,
+    password_only: ctx.user.status !== 'Invited', // nothing to upload, only the new password
     owner_name: owners.owners[0]?.full_name || 'The clinic owner', branch: owners.branchName,
     onboarding_status: status,
     documents: docs.map(({ has_file, ...d }) => d),

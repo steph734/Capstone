@@ -494,6 +494,9 @@ app.all('/api/owner/staff/:id/documents/:type/view', staffOnboarding.ownerDocume
 app.all('/api/owner/staff/:id/documents/:type/request-replace', staffOnboarding.ownerRequestReplace)
 app.all('/api/owner/staff/:id/documents/:type', staffOnboarding.ownerUploadOnBehalf)
 app.all('/api/owner/staff/:id/finish', staffOnboarding.ownerFinish)
+app.all('/api/owner/staff-drafts/:draftId/documents/:type/view', staffOnboarding.draftDocumentView)
+app.all('/api/owner/staff-drafts/:draftId/documents/:type', staffOnboarding.draftDocument)
+app.all('/api/owner/staff-drafts/:draftId', staffOnboarding.draftDiscard)
 app.all('/api/me/onboarding', staffOnboarding.meOnboarding)
 app.all('/api/me/onboarding/password', staffOnboarding.meOnboardingPassword)
 app.all('/api/me/documents/submit', staffOnboarding.meDocumentsSubmit) // before /:type

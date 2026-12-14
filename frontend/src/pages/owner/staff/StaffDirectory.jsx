@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Archive, ArrowUpDown, CalendarDays, Check, ChevronDown, Eye, FileText, Filter, Lock, Pencil, Plus, RotateCcw, Search, Trash2, TriangleAlert, X } from 'lucide-react'
+import { Archive, ArrowUpDown, CalendarDays, Check, ChevronDown, Eye, FileText, Filter, Lock, Mail, Pencil, Plus, RotateCcw, Search, Trash2, TriangleAlert, X } from 'lucide-react'
 import { authFetch } from '../../../utils/session'
 import { openSignedFile, API_BASE } from '../../../utils/api'
+import { uploadDocument, DOC_ACCEPT } from '../../../utils/docUpload'
 import {
   PAGE_SIZE, DEFAULT_SORT, SORT_OPTIONS, PRESETS, SPECIALTIES, EMPLOYMENT_TYPES, presetRange, dateLabel, rangeError, manilaToday, fmtDay, maskId,
   Pagination, useMedia, usePopover, Modal, useToast, StaffAvatar,
@@ -11,8 +12,8 @@ import { ApplicationsPanel, ApplicationsModal } from './StaffApplications'
 import './StaffDirectory.css'
 
 const TABS = [['All', 'All'], ['Active', 'Active'], ['For review', 'For review'], ['Terminated', 'Terminated'], ['Archived', 'Archived']]
-const STATUS_CHIP = { 'On duty': 'sd-chip-green', 'On leave': 'sd-chip-blue', 'Pending setup': 'sd-chip-amber', Inactive: 'sd-chip-grey', Archived: 'sd-chip-grey', Terminated: 'sd-chip-grey' }
-const DOT = { 'On duty': 'green', 'Pending setup': 'amber', 'On leave': 'blue' }
+const STATUS_CHIP = { 'On duty': 'sd-chip-green', 'On leave': 'sd-chip-blue', 'Pending setup': 'sd-chip-amber', Invited: 'sd-chip-amber', Inactive: 'sd-chip-grey', Archived: 'sd-chip-grey', Terminated: 'sd-chip-grey' }
+const DOT = { 'On duty': 'green', 'Pending setup': 'amber', Invited: 'amber', 'On leave': 'blue' }
 const avatarSrc = (s) => (s.avatar ? `${API_BASE}${s.avatar}` : null)
 
 // ── Dropdowns ────────────────────────────────────────────────────────────────
@@ -115,9 +116,16 @@ function ViewModal({ staff, initialTab = 'info', onClose, onEdit }) {
   const [docs, setDocs] = useState({ loading: false, error: '', items: null })
   const loadDocs = () => {
     setDocs({ loading: true, error: '', items: null })
-    authFetch(`/api/staff/${staff.id}/documents`).then((d) => setDocs({ loading: false, error: '', items: d.documents })).catch((err) => setDocs({ loading: false, error: err.message || "Couldn't load documents", items: null }))
+    authFetch(`/api/staff/${staff.id}/documents`).then((d) => setDocs({ loading: false, error: '', items: d.documents, canUpload: d.canUpload })).catch((err) => setDocs({ loading: false, error: err.message || "Couldn't load documents", items: null }))
   }
   useEffect(() => { if (tab === 'docs' && !docs.items && !docs.loading) loadDocs() }, [tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The owner can add or replace any document; the staff member is told when one of theirs is replaced.
+  const [sending, setSending] = useState('')
+  const [upError, setUpError] = useState('')
+  const upload = async (type, file) => {
+    setSending(type); setUpError('')
+    try { await uploadDocument(`/api/owner/staff/${staff.id}/documents/${type}`, file); loadDocs() } catch (err) { setUpError(err.message) } finally { setSending('') }
+  }
   const rows = [
     ['Employment', [['Branch', staff.branch], ['Date hired', staff.dateHired ? fmtDay(staff.dateHired) : '—'], ['Employment', staff.employment], ['Employee ID', staff.employeeId], ['Caseload', `${staff.caseload} ${staff.caseload === 1 ? 'patient' : 'patients'}`]]],
     ['Contact', [['Email', staff.email], ['Phone', staff.phone]]],
@@ -142,7 +150,8 @@ function ViewModal({ staff, initialTab = 'info', onClose, onEdit }) {
           </section>
         )) : (
           <section>
-            <p className="sd-lock-note"><Lock size={14} aria-hidden="true" />Documents are uploaded by the therapist. The owner can view them but cannot edit, replace or delete them.</p>
+            <p className="sd-lock-note"><Lock size={14} aria-hidden="true" />Documents are private. Every view and upload is recorded in the Audit Logs.</p>
+            {upError && <p className="sd-error" role="alert">{upError}</p>}
             {docs.loading && <div aria-busy="true"><div className="sd-skel sd-skel-row" /><div className="sd-skel sd-skel-row" /></div>}
             {docs.error && <div className="sd-inline-state"><p>{docs.error}</p><button type="button" className="sd-btn-outline" onClick={loadDocs}>Retry</button></div>}
             {docs.items && (
@@ -150,9 +159,15 @@ function ViewModal({ staff, initialTab = 'info', onClose, onEdit }) {
                 {docs.items.map((d) => (
                   <li key={d.type} className="sd-doc wide">
                     <span className="sd-doc-icon" aria-hidden="true"><FileText size={16} /></span>
-                    <span className="sd-doc-text"><b>{d.label}</b><small>{d.uploadedAt ? `Uploaded ${fmtDay(d.uploadedAt)}` : 'Not uploaded'}</small></span>
+                    <span className="sd-doc-text"><b>{d.label}</b><small>{d.uploadedAt ? `Uploaded${d.uploadedBy ? ` by ${d.uploadedBy},` : ''} ${fmtDay(d.uploadedAt)}` : 'Not uploaded'}</small></span>
                     <span className={`sd-chip ${d.status === 'Verified' ? 'sd-chip-green' : 'sd-chip-amber'}`}>{d.status}</span>
                     {d.view ? <button type="button" className="sd-icon-btn" aria-label={`View ${d.label}`} title="View" onClick={() => openSignedFile(d.view.path, d.view.method)}><Eye size={16} aria-hidden="true" /></button> : <span className="sd-icon-btn ghost" aria-hidden="true" />}
+                    {docs.canUpload && (
+                      <label className="sd-btn-outline sd-doc-up">
+                        {sending === d.type ? 'Uploading…' : d.view ? 'Replace' : 'Upload'}
+                        <input type="file" className="sr-only" accept={DOC_ACCEPT} disabled={Boolean(sending)} aria-label={`${d.view ? 'Replace' : 'Upload'} ${d.label}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) upload(d.type, f) }} />
+                      </label>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -247,7 +262,7 @@ function EditModal({ staff, branches, onClose, onSaved, onViewDocs }) {
         {warn && <p className="sd-note warn" role="status">{staff.firstName || first} has {staff.caseload} active {staff.caseload === 1 ? 'patient' : 'patients'}. Their appointments stay assigned until you reassign them.</p>}
         <div className="sd-lock-row">
           <Lock size={16} aria-hidden="true" />
-          <div><b>Documents</b><small>Managed by the therapist. Read-only for the owner.</small></div>
+          <div><b>Documents</b><small>View, replace or add them on the Documents tab.</small></div>
           <button type="button" className="sd-link" onClick={() => onViewDocs(staff)}>View</button>
         </div>
         {topError && <p className="sd-error" role="alert">{topError}</p>}
@@ -333,6 +348,27 @@ export function DeleteDialog({ staff, onClose, onDone }) {
       <div className="sd-modal-foot flat">
         <button type="button" className="sd-btn-outline" onClick={onClose} disabled={busy}>{check && !check.canDelete ? 'Close' : 'Cancel'}</button>
         {(!check || check.canDelete) && <button type="button" className="sd-btn-danger" onClick={go} disabled={!check?.canDelete || !matches || busy}>{busy ? 'Deleting…' : 'Delete permanently'}</button>}
+      </div>
+    </Modal>
+  )
+}
+
+// A new temporary password and sign-in link; the old ones stop working. Nobody but the staff member sees them.
+function ResendDialog({ staff, onClose, onDone }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const go = async () => {
+    setBusy(true); setError('')
+    try { await authFetch(`/api/owner/staff/${staff.id}/invite`, { method: 'POST', body: {} }); onDone(staff) } catch (err) { setError(err.message || 'Could not send the email.'); setBusy(false) }
+  }
+  return (
+    <Modal label="Resend login" onClose={onClose} locked={busy} className="sd-confirm">
+      <h2>Resend login to {staff.name}?</h2>
+      <p>We email a new temporary password and sign-in link to {staff.email}. The earlier ones stop working right away.</p>
+      {error && <p className="sd-error" role="alert">{error}</p>}
+      <div className="sd-modal-foot flat">
+        <button type="button" className="sd-btn-outline" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="sd-btn-solid" onClick={go} disabled={busy} data-autofocus>{busy ? 'Sending…' : 'Resend login'}</button>
       </div>
     </Modal>
   )
@@ -451,6 +487,7 @@ export default function StaffDirectory({ onAddStaff, refreshKey = 0 }) {
   const actions = (s) => (
     <div className="sd-actions">
       <button type="button" className="sd-icon-btn view" onClick={() => setModal({ kind: 'view', staff: s })} title="View" aria-label={`View ${s.name}`}><Eye size={16} aria-hidden="true" /></button>
+      {s.status === 'Invited' && <button type="button" className="sd-icon-btn mute" onClick={() => setModal({ kind: 'resend', staff: s })} title="Resend login" aria-label={`Resend login to ${s.name}`}><Mail size={16} aria-hidden="true" /></button>}
       {!s.terminated && (s.archived
         ? <button type="button" className="sd-icon-btn danger" onClick={() => setModal({ kind: 'delete', staff: s })} title="Delete permanently" aria-label={`Delete ${s.name} permanently`}><Trash2 size={16} aria-hidden="true" /></button>
         : <button type="button" className="sd-icon-btn edit" onClick={() => setModal({ kind: 'edit', staff: s })} title="Edit" aria-label={`Edit ${s.name}`}><Pencil size={16} aria-hidden="true" /></button>)}
@@ -598,6 +635,7 @@ export default function StaffDirectory({ onAddStaff, refreshKey = 0 }) {
       {modal?.kind === 'view' && <ViewModal staff={modal.staff} initialTab={modal.tab} onClose={() => setModal(null)} onEdit={(s) => setModal({ kind: 'edit', staff: s })} />}
       {modal?.kind === 'edit' && <EditModal staff={modal.staff} branches={branchOptions} onClose={() => setModal(null)} onSaved={afterSave} onViewDocs={(s) => setModal({ kind: 'view', staff: s, tab: 'docs' })} />}
       {modal?.kind === 'delete' && <DeleteDialog staff={modal.staff} onClose={() => setModal(null)} onDone={afterDelete} />}
+      {modal?.kind === 'resend' && <ResendDialog staff={modal.staff} onClose={() => setModal(null)} onDone={(s) => setModal({ kind: 'done', title: 'Login sent', text: `We emailed a new login to ${s.email}.` })} />}
       {modal?.kind === 'done' && <DoneDialog title={modal.title} onClose={() => setModal(null)}>{modal.text}</DoneDialog>}
       {modal?.kind === 'archive' && <ArchiveDialog staff={modal.staff} restoring={modal.restoring} onClose={() => setModal(null)} onDone={afterArchive} />}
       {modal?.kind === 'apps' && <ApplicationsModal initialId={modal.id} branches={branchOptions} onClose={() => setModal(null)} onChanged={onAppsChanged} toast={showToast} />}

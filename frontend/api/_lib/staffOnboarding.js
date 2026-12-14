@@ -217,3 +217,56 @@ export function appBase(req) {
   const origin = String(req?.headers?.origin || '').replace(/\/$/, '')
   return /^https?:\/\/[^/]+$/.test(origin) ? origin : 'https://therapypro.app'
 }
+
+// ── Owner-uploaded drafts ─────────────────────────────────────────────────────
+// Add New Staff, "I will upload them": the staff record does not exist yet, so the files are kept as drafts
+//   staff_document_drafts { _id, draft_id, owner_id, branch_id, type, file_key, file_name, size, mime, created_at }
+// tied to the signed-in owner, attached to the staff record on "Add", and deleted after 24 hours if never used.
+export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000
+export const DRAFT_ID_RE = /^[A-Za-z0-9-]{16,64}$/
+const DRAFTS = 'staff_document_drafts'
+
+export async function cleanupDrafts(db, now = new Date()) {
+  const old = await db.collection(DRAFTS).find({ created_at: { $lt: new Date(now.getTime() - DRAFT_TTL_MS) } }).limit(50).toArray()
+  for (const d of old) {
+    await deleteFile(d.file_key)
+    await db.collection(DRAFTS).deleteOne({ _id: d._id })
+  }
+  return old.length
+}
+
+export async function findDrafts(db, { draftId, ownerId }) {
+  if (!DRAFT_ID_RE.test(String(draftId || ''))) return []
+  return db.collection(DRAFTS).find({ draft_id: draftId, owner_id: ownerId, created_at: { $gte: new Date(Date.now() - DRAFT_TTL_MS) } }).toArray()
+}
+
+export async function saveDraft(db, { draftId, owner, branchId, type, file, mime }) {
+  const fileKey = await putFile(file, mime)
+  const key = { draft_id: draftId, owner_id: owner._id, type }
+  const prev = await db.collection(DRAFTS).findOne(key)
+  const row = { ...key, branch_id: branchId, file_key: fileKey, file_name: safeName(file.originalname), size: file.size, mime, created_at: new Date() }
+  await db.collection(DRAFTS).updateOne(key, { $set: row }, { upsert: true })
+  if (prev?.file_key) await deleteFile(prev.file_key)
+  return row
+}
+
+export async function removeDrafts(db, { draftId, ownerId, type }) {
+  const q = { draft_id: draftId, owner_id: ownerId, ...(type ? { type } : {}) }
+  const rows = await db.collection(DRAFTS).find(q).toArray()
+  await db.collection(DRAFTS).deleteMany(q)
+  for (const r of rows) await deleteFile(r.file_key)
+  return rows.length
+}
+
+// Moves drafts onto the new staff record (inside the caller's transaction when `session` is given).
+export async function attachDrafts(db, { drafts, employeeId, owner, verified, session }) {
+  if (!drafts.length) return
+  const now = new Date()
+  await db.collection('staff_documents').insertMany(drafts.map((d) => ({
+    staff_id: employeeId, type: d.type, file_key: d.file_key, file_name: d.file_name, size: d.size, mime: d.mime,
+    uploaded_by: owner._id, uploaded_by_role: owner.role, uploaded_at: d.created_at, status: 'uploaded', replace_reason: null, created_at: now,
+    ...(verified ? { review: 'verified_by_owner', verified_by: owner._id, verified_at: now } : {}),
+  })), { session })
+  await db.collection('employees').updateOne({ _id: employeeId }, { $set: Object.fromEntries(drafts.map((d) => [`documents.${LEGACY_DOC_KEY[d.type]}`, d.file_key])) }, { session })
+  await db.collection(DRAFTS).deleteMany({ _id: { $in: drafts.map((d) => d._id) } }, { session })
+}

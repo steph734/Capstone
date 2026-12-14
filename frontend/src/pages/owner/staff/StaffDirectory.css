@@ -334,3 +334,7 @@
 .sd-done { text-align: center; }
 .sd-done .sd-modal-foot { justify-content: center; }
 .sd-done-check { width: 60px; height: 60px; margin: 0 auto 12px; display: grid; place-items: center; border-radius: 50%; background: #e3f4e8; color: #17744a; }
+
+/* Owner: replace / add a document on the profile */
+.sd-doc-up { position: relative; cursor: pointer; font-size: 13px; padding: 6px 12px; min-height: 0; }
+.sd-doc-up:focus-within { outline: 3px solid rgba(35, 75, 63, .35); outline-offset: 2px; }

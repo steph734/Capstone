@@ -22,6 +22,7 @@
 //   POST  bypass-set       { userId, on } the switch (off: bypass ends now; during maintenance their sessions are signed out)
 //   POST  bypass-remove    { userId } take off the list
 //   POST  bypass-mode      { mode: 'readonly' | 'write' } what test accounts may do during maintenance (audited)
+import { cleanupDrafts } from '../staffOnboarding.js'
 import crypto from 'node:crypto'
 import { ObjectId } from 'mongodb'
 import { getMongo, getDb } from '../mongo.js'
@@ -92,6 +93,7 @@ export default async function handler(req, res) {
       if (!secretOk(req)) return bad(res, 401, 'Unauthorized.')
       const out = await runDue(db)
       await healthTick(db).catch((e) => console.error('healthTick failed:', e.message)) // same cron: health sample + alert rules
+      await cleanupDrafts(db).catch((e) => console.error('draft cleanup failed:', e.message)) // staff documents uploaded but never attached
       return res.status(200).json({ ok: true, ...out })
     }
 

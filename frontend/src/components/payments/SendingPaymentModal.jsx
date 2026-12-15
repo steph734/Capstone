@@ -4,11 +4,9 @@ import useDialogA11y from './useDialogA11y'
 import useIdleBusy from '../../hooks/useIdleBusy'
 import { useElapsedTimer } from './usePaymentSubmit'
 import { formatElapsed } from './submitController'
-import { SLOW_AFTER_SECONDS } from './sendingConfig'
 
-const PAO = { normal: '/pao/pao-game-poses/pao-game-read.png', slow: '/pao/png/pao-calm.png' } // reading / calm
-const RING = 112
-const STROKE = 10
+const RING = 84
+const STROKE = 8
 const R = (RING - STROKE) / 2
 const C = 2 * Math.PI * R
 
@@ -16,11 +14,10 @@ const C = 2 * Math.PI * R
 function ElapsedChip({ startedAt, frozen, slow }) {
   const ms = useElapsedTimer(startedAt, !frozen)
   return (
-    <p className={`m-0 mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${slow ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-blue-800'}`}>
+    <p className={`m-0 mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${slow ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-blue-800'}`}>
       <Timer size={13} aria-hidden="true" />
       <span>Elapsed <span className="font-mono tabular-nums">{formatElapsed(ms)}</span></span>
-      <span aria-hidden="true">·</span>
-      <span>{slow ? 'taking longer than usual' : `usually under ${SLOW_AFTER_SECONDS} sec`}</span>
+      {slow && <><span aria-hidden="true">·</span><span>taking longer than usual</span></>}
     </p>
   )
 }
@@ -50,7 +47,6 @@ export default function SendingPaymentModal({ state = 'normal', startedAt, elaps
   const slow = state === 'slow' && !finished
   const ref = useDialogA11y({ locked: true })
   const keepRef = useRef(null)
-  const [paoOk, setPaoOk] = useState(true)
   const [announce, setAnnounce] = useState('')
 
   const savingStep = steps.find((s) => s.id === 'saving')
@@ -71,20 +67,18 @@ export default function SendingPaymentModal({ state = 'normal', startedAt, elaps
   const subtitle = finished ? `Delivered to ${therapist || 'your therapist'}.` : slow ? "Hang tight. We're still saving your payment." : 'This usually takes a few seconds.'
 
   return (
-    <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/60 p-3 pt-28 sm:p-4 sm:pt-32">
+    <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/60 p-3 sm:p-4">
       <div
         ref={ref} role="dialog" aria-modal="true" aria-labelledby="spm-title" aria-describedby="spm-sub" aria-busy={!finished} tabIndex={-1}
-        className="relative w-full max-w-[480px] rounded-3xl bg-white px-5 pb-5 pt-10 text-slate-800 shadow-2xl outline-none [color-scheme:light] sm:px-8 sm:pb-7 sm:pt-12"
+        className="relative w-full max-h-[94dvh] max-w-[400px] overflow-y-auto rounded-2xl bg-white p-5 text-slate-800 shadow-2xl outline-none [color-scheme:light] sm:p-6"
       >
-        {paoOk && <img key={slow ? 'slow' : 'normal'} src={slow ? PAO.slow : PAO.normal} alt="" onError={() => setPaoOk(false)} className="pointer-events-none absolute -top-[84px] left-1/2 h-[110px] w-auto -translate-x-1/2 select-none sm:-top-[118px] sm:h-[150px]" />}
-
         <div className="flex flex-col items-center text-center">
-          <h2 id="spm-title" className="m-0 text-[22px] font-extrabold leading-tight sm:text-2xl">{title}</h2>
-          <p id="spm-sub" className="m-0 mt-1 text-sm text-slate-500">{subtitle}</p>
+          <h2 id="spm-title" className="m-0 text-lg font-extrabold leading-tight sm:text-xl">{title}</h2>
+          <p id="spm-sub" className="m-0 mt-0.5 text-[13px] text-slate-500">{subtitle}</p>
 
           {/* Real upload progress. Indeterminate (no number) when the browser cannot report it. */}
           <div
-            className="relative mt-4" style={{ width: RING, height: RING }}
+            className="relative mt-3" style={{ width: RING, height: RING }}
             role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} {...(indeterminate && !finished ? {} : { 'aria-valuenow': pct })}
           >
             <svg width={RING} height={RING} viewBox={`0 0 ${RING} ${RING}`} className={indeterminate && !finished ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden="true">
@@ -97,8 +91,8 @@ export default function SendingPaymentModal({ state = 'normal', startedAt, elaps
             </svg>
             {(!indeterminate || finished) && (
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-[26px] font-extrabold leading-none tabular-nums">{pct}%</span>
-                <span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">{finished ? 'Done' : 'Uploaded'}</span>
+                <span className="text-xl font-extrabold leading-none tabular-nums">{pct}%</span>
+                <span className="mt-0.5 text-[8px] font-bold uppercase tracking-wider text-slate-400">{finished ? 'Done' : 'Uploaded'}</span>
               </div>
             )}
           </div>
@@ -106,14 +100,14 @@ export default function SendingPaymentModal({ state = 'normal', startedAt, elaps
           {t0 && <ElapsedChip startedAt={t0} frozen={finished} slow={slow} />}
         </div>
 
-        <ol className="m-0 mt-5 list-none p-0">
+        <ol className="m-0 mt-4 list-none p-0">
           {steps.map((s, i) => (
-            <li key={s.id} className="relative flex items-start gap-3 pb-4 last:pb-0">
+            <li key={s.id} className="relative flex items-start gap-3 pb-3 last:pb-0">
               {i < steps.length - 1 && <span className={`absolute left-[11px] top-7 h-[calc(100%-18px)] w-px ${s.status === 'done' ? 'bg-green-400' : 'bg-slate-200'}`} aria-hidden="true" />}
               <span className="relative z-[1] mt-0.5 bg-white"><StepIcon step={s} /></span>
               <span className="min-w-0 flex-1 text-left">
-                <span className={`block text-sm font-bold ${s.status === 'waiting' ? 'text-slate-400' : 'text-slate-800'}`}>{s.title}<span className="sr-only">{s.status === 'done' ? ' (done)' : s.status === 'active' ? ' (in progress)' : ' (waiting)'}</span></span>
-                <span className="block text-xs text-slate-500">{s.detail}</span>
+                <span className={`block text-[13px] font-bold ${s.status === 'waiting' ? 'text-slate-400' : 'text-slate-800'}`}>{s.title}<span className="sr-only">{s.status === 'done' ? ' (done)' : s.status === 'active' ? ' (in progress)' : ' (waiting)'}</span></span>
+                {s.status === 'active' && <span className="block text-xs text-slate-500">{s.detail}</span>}
               </span>
               {t0 && <StepTime step={s} startedAt={t0} frozen={finished} />}
             </li>
@@ -132,7 +126,7 @@ export default function SendingPaymentModal({ state = 'normal', startedAt, elaps
             </div>
           </>
         ) : (
-          <p className="mt-4 flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-600"><AlertTriangle size={14} className="shrink-0 text-slate-400" aria-hidden="true" /> Please don&apos;t close this window, refresh, or press Back.</p>
+          <p className="m-0 mt-3 flex items-center gap-2 text-[11px] font-medium text-slate-500"><AlertTriangle size={14} className="shrink-0 text-slate-400" aria-hidden="true" /> Please don&apos;t close this window, refresh, or press Back.</p>
         )}
 
         <span className="sr-only" role="status" aria-live="polite">{announce}</span>

@@ -166,7 +166,7 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
           setSlotsNote(closureNote + (
             body.slots.length
               ? 'Slots this therapist hasn’t opened up for this day are marked Not Available.'
-              : (body.closure ? 'All times are marked Not Available.' : "This therapist hasn't opened any slots for this day yet — all marked Not Available.")
+              : (body.closure ? 'All times are marked Not Available.' : body.dayOff ? 'This therapist is not taking appointments on this day — all marked Not Available.' : "This therapist hasn't opened any slots for this day yet — all marked Not Available.")
           ))
         } else {
           setOpenSlots(null)

@@ -61,7 +61,7 @@ export default async function handler(req, res) {
       if (slots) slots = slots.filter(open)
       else if (closure.type === 'closed') slots = [] // a closed day offers nothing, even before the therapist answers
     }
-    return res.status(200).json({ date, slots, closure: summaryOf(closure) })
+    return res.status(200).json({ date, slots, closure: summaryOf(closure), dayOff: record?.status === 'skipped' })
   } catch (err) {
     console.error('appointments/therapist-slots error:', err)
     return res.status(500).json({ error: err.message || 'Could not load availability.' })

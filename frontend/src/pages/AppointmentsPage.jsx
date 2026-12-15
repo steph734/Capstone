@@ -191,8 +191,11 @@ export default function AppointmentsPage({ user, onLogout, betaTier }) {
     if (!openSlots) return null
     return new Set(openSlots.filter((s) => s.status === 'available').map((s) => s.start))
   }, [openSlots])
+  const nowManilaHm = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16)
   const isSlotAvailable = (slotDef) => {
     if (selectedClosure?.type === 'half' && selectedClosure.openFrom && selectedClosure.openTo && (slotDef.start < selectedClosure.openFrom || slotDef.end > selectedClosure.openTo)) return false
+    if (bookingDateKey && bookingDateKey < manilaDateKey()) return false
+    if (bookingDateKey === manilaDateKey() && slotDef.start <= nowManilaHm()) return false // already started
     if (openSlotSet) return openSlotSet.has(slotDef.start)
     return !isFutureBookingDate
   }

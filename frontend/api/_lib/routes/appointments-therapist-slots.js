@@ -37,15 +37,23 @@ export default async function handler(req, res) {
     // booking page treats an entry as open only while status is 'available'.
     // The therapist's weekly hours narrow whatever is offered.
     const hours = (await db.collection('employees').findOne({ _id: new mongoose.Types.ObjectId(employeeId) }, { projection: { availability: 1 } }))?.availability
-    let slots = record ? record.slots : null
+    // Same rule as the therapist's own schedule: their confirmed list when they made one, a skipped day offers nothing,
+    // and otherwise the standard clinic grid (Sunday closed). Without this, every future day showed "Not Available".
+    const day = new Date(`${date}T00:00:00Z`)
+    const answered = record && (record.status === 'confirmed' || (!record.status && Array.isArray(record.slots)))
+    let slots
+    if (record?.status === 'skipped' || (!answered && day.getUTCDay() === 0)) slots = []
+    else if (answered) slots = record.slots
+    else slots = AVAILABILITY_SLOTS.map((s) => ({ start: s.start, end: s.end, status: 'available' }))
     if (hasWeeklyHours(hours)) {
-      const day = new Date(`${date}T00:00:00Z`)
-      const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
       const inside = (s) => s.status === 'booked' || insideWeeklyHours(hours, day, s.start, s.end)
-      if (slots) slots = slots.filter(inside)
-      else if (hours.find((d) => d.day === dayOfDate(day))?.off !== false) slots = []
-      else if (date === today) slots = AVAILABILITY_SLOTS.map((s) => ({ start: s.start, end: s.end, status: 'available' })).filter(inside)
+      if (hours.find((d) => d.day === dayOfDate(day))?.off !== false) slots = []
+      else slots = slots.filter(inside)
     }
+    // Times that have already started (clinic time) can no longer be booked: a past day offers nothing, today only what is still ahead.
+    const manila = new Date(Date.now() + 8 * 3600000).toISOString()
+    if (date < manila.slice(0, 10)) slots = []
+    else if (date === manila.slice(0, 10) && slots) slots = slots.filter((s) => s.start > manila.slice(11, 16))
     // A clinic closure or half day for this branch and date: no slot in the closed hours (even when the therapist has not answered yet).
     const closure = await exceptionFor(db, employeeId, date)
     if (closure) {

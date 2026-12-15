@@ -89,7 +89,7 @@ export default async function handler(req, res) {
           await notifyPatient(db, 'proofReceived', appointment).catch((e) => console.error('patient notice failed:', e.message))
           // The "being processed" email: once per submission (a replay with the same key never gets here). A failure is stored, never thrown.
           const att = out.attempt
-          const methodName = att.method === 'paymaya' ? 'Maya QR' : 'GCash QR'
+          const methodName = att.method === 'paymaya' ? 'Maya QR' : att.method === 'gotyme' ? 'GoTyme QR' : 'GCash QR'
           const paidAt = new Date(att.proof_submitted_at || Date.now()).toLocaleString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
           const mail = buildProcessingEmail(emailView(appointment, { paidAt, holdEnd: holdText(appointment.hold_expires_at), payment: `₱${Number(att.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} · ${methodName} · Ref ending ${att.reference_last4}` }))
           const sent = await sendTracked(db, { appointmentId: appointment._id, type: 'processing', to: appointment.contact_email, toName: appointment.guardian_name, email: mail }).catch((e) => { console.error('processing email failed:', e.message); return { status: 'failed' } })

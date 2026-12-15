@@ -4,7 +4,9 @@
 // for sessions, see paymentMethods.js), and only the Super Admin edits them (Super Admin > Settings > Platform payments).
 // Until the Super Admin saves a row for a method, the QR images the plan checkout already used are offered, so paying
 // keeps working. They are set here on the server, never in the browser.
-import { METHOD_TYPES, METHOD_LABEL, API_METHOD } from './paymentMethods.js'
+import { METHOD_LABEL, API_METHOD } from './paymentMethods.js'
+
+const METHOD_TYPES = ['gcash', 'maya'] // the subscription is paid by GCash or Maya only
 
 const DEFAULT_QR = { gcash: '/instapay-qr.jpg', maya: '/maya-qr.jpg' }
 

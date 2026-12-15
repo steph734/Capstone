@@ -33,9 +33,10 @@ export function formatReference(raw) {
 export const referenceDigits = (formatted) => String(formatted || '').replace(/\D/g, '')
 
 // Same rule as the server (api/_lib/paymentAttempts.js): GCash is exactly 13 digits, Maya 10 to 16.
-export function referenceError(formatted, isMaya) {
+export function referenceError(formatted, isMaya, method) {
   const n = referenceDigits(formatted).length
   if (!n) return ''
+  if (method === 'gotyme') return n >= 6 && n <= 20 ? '' : 'Enter the reference number from your GoTyme receipt (digits only).'
   if (isMaya) return n >= 10 && n <= 16 ? '' : 'Enter the reference number from your Maya receipt (digits only).'
   return n === 13 ? '' : 'Enter the 13-digit reference number from your GCash receipt.'
 }
@@ -86,9 +87,9 @@ async function shrinkImage(file, max = 1000) {
   } finally { URL.revokeObjectURL(url) }
 }
 
-export default function PendingVerification({ attempt, isMaya, fallbackSession, fallbackTherapist, headingRef, onSend, onDone }) {
+export default function PendingVerification({ attempt, isMaya, method, fallbackSession, fallbackTherapist, headingRef, onSend, onDone }) {
   const hours = attempt?.reviewHours ?? 24
-  const providerName = isMaya ? 'Maya' : 'GCash'
+  const providerName = method === 'gotyme' ? 'GoTyme' : isMaya ? 'Maya' : 'GCash'
   const booking = attempt?.booking
   const sent = Boolean(attempt?.detailsSent)
 
@@ -105,8 +106,8 @@ export default function PendingVerification({ attempt, isMaya, fallbackSession, 
   // The preview image URL is released when it is replaced or the screen closes.
   useEffect(() => () => { if (shot?.previewUrl) URL.revokeObjectURL(shot.previewUrl) }, [shot])
 
-  const refError = refTouched ? referenceError(reference, isMaya) : ''
-  const refValid = !referenceError(reference, isMaya)
+  const refError = refTouched ? referenceError(reference, isMaya, method) : ''
+  const refValid = !referenceError(reference, isMaya, method)
   const hasInput = referenceDigits(reference).length > 0 || Boolean(shot)
   const canSend = hasInput && refValid && !sending && !fileError
 

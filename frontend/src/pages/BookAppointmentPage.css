@@ -301,11 +301,6 @@
   color: #9aaea5;
 }
 
-.input-icon-wrap input[type='date'] {
-  padding-right: 12px;
-  cursor: pointer;
-}
-
 /* ── Child's Photo Upload ── */
 .photo-upload-box {
   display: flex;

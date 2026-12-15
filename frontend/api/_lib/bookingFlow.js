@@ -15,7 +15,7 @@ import { liveBookings } from './patientBookings.js'
 import { buildTherapistRequestEmail, sendTracked } from './reviewEmails.js'
 
 const isId = (s) => /^[a-f0-9]{24}$/i.test(String(s || ''))
-const METHOD = { gcash: 'GCash QR', paymaya: 'Maya QR', card: 'Card' }
+const METHOD = { gcash: 'GCash QR', paymaya: 'Maya QR', gotyme: 'GoTyme QR', card: 'Card' }
 const sessionStart = (a) => new Date(`${dateKeyOf(a.session_date)}T${a.start_time || '00:00'}:00+08:00`)
 const centavos = (attempt) => attempt?.amount_centavos ?? Math.round(Number(attempt?.amount || 0) * 100)
 

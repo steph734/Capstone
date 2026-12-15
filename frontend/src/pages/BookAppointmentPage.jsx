@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Clock, Check as CheckLucide, X as XLucide } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import PatientSidebar from '../components/PatientSidebar'
+import BirthdateInput from '../components/BirthdateInput'
 import CheckoutModal from '../components/CheckoutModal'
 import { SESSION_MODES } from '../data/sessionModes'
 import { logActivity } from '../utils/auditLog'
@@ -49,7 +50,7 @@ const PAYMENT_METHODS = [
 // (the server's canonical enum: cash/card/gcash/paymaya) — used for the
 // email and receipt instead of the top-level "GCash or Maya QR" choice,
 // which doesn't say which of the two the payer used.
-const METHOD_LABEL = { cash: 'Cash', card: 'Card', gcash: 'GCash QR', paymaya: 'Maya' }
+const METHOD_LABEL = { cash: 'Cash', card: 'Card', gcash: 'GCash QR', paymaya: 'Maya', gotyme: 'GoTyme' }
 
 const SESSION_FEE = 300
 const SERVICE_CHARGE = 50
@@ -125,7 +126,6 @@ export default function BookAppointmentPage({ user }) {
 
   const [step, setStep]             = useState(1)
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const birthdateRef = useRef(null)
 
   useEffect(() => {
     // Keep ?service=... so the Appointments page opens with that service already selected.
@@ -539,20 +539,8 @@ export default function BookAppointmentPage({ user }) {
                   </div>
                 </div>
                 <div className="book-field">
-                  <label>Birthdate <span className="req">*</span></label>
-                  <div className="input-icon-wrap">
-                    <CalIcon />
-                    <input
-                      ref={birthdateRef}
-                      type="date"
-                      value={form1.birthdate}
-                      onClick={e => { try { e.currentTarget.showPicker?.() } catch { /* the browser only opens it from a real click */ } }}
-                      onFocus={e => { try { e.currentTarget.showPicker?.() } catch { /* focus without a click is not allowed to open it */ } }}
-                      onChange={e => setF1('birthdate', e.target.value)}
-                      max={new Date().toISOString().split('T')[0]}
-                      className={errors1.birthdate ? 'err' : ''}
-                    />
-                  </div>
+                  <label htmlFor="book-birthdate">Birthdate <span className="req">*</span></label>
+                  <BirthdateInput id="book-birthdate" value={form1.birthdate} onChange={(v) => setF1('birthdate', v)} invalid={Boolean(errors1.birthdate)} icon={<CalIcon />} />
                   {errors1.birthdate && <span className="field-err">{errors1.birthdate}</span>}
                 </div>
               </div>

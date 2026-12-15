@@ -16,7 +16,7 @@ import { HOLD_MS } from '../pricing.js'
 import { extendQrHold } from '../paymentProof.js'
 
 const KEY_RE = /^[\w-]{16,80}$/
-const METHODS = ['card', 'gcash', 'paymaya']
+const METHODS = ['card', 'gcash', 'paymaya', 'gotyme']
 
 // Make sure the booking is still held for this patient (or take the slot back if it ran out and is still free).
 async function reopenHold(db, appointment, now) {

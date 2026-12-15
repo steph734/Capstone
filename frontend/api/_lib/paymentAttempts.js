@@ -1,5 +1,5 @@
 // The server side of an online payment. One document in `payment_attempts` per try:
-//   id, appointment_id, patient_id, method (card | gcash | paymaya), amount, currency,
+//   id, appointment_id, patient_id, method (card | gcash | paymaya | gotyme), amount, currency,
 //   status, provider_ref (Stripe id / QR reference), failure_code, failure_message, created_at, updated_at
 //
 // status:  created -> processing -> (requires_action) -> succeeded | failed | expired
@@ -179,8 +179,8 @@ export async function markFailed(db, attempt, failure) {
 
 /* ───────────────────────── confirming a paid booking (exactly once) ───────────────────────── */
 
-const METHOD_LABEL = { card: 'Card', gcash: 'GCash QR', paymaya: 'Maya QR' }
-const APPT_PAYMENT_METHOD = { card: 'Stripe', gcash: 'GCash QR', paymaya: null } // the appointments schema has no "Maya" value
+const METHOD_LABEL = { card: 'Card', gcash: 'GCash QR', paymaya: 'Maya QR', gotyme: 'GoTyme QR' }
+const APPT_PAYMENT_METHOD = { card: 'Stripe', gcash: 'GCash QR', paymaya: null, gotyme: null } // the appointments schema has no "Maya" / "GoTyme" value
 const longDate = (d) => new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
 
 export async function finalizePaid(db, attemptId, { via, pi = null, reference = null, notify = true } = {}) {
@@ -288,7 +288,7 @@ async function refundLate(db, attempt, via) {
 
 // The patient says they sent the money. Nothing is confirmed: the booked therapist verifies it. The slot stays held meanwhile.
 // The reference number a GCash receipt shows is 13 digits. Maya's is shorter and varies, so it accepts 10 to 16 digits.
-export const REFERENCE_RULE = { gcash: { min: 13, max: 13, text: 'Enter the 13-digit reference number from your GCash receipt.' }, paymaya: { min: 10, max: 16, text: 'Enter the reference number from your Maya receipt (digits only).' } }
+export const REFERENCE_RULE = { gcash: { min: 13, max: 13, text: 'Enter the 13-digit reference number from your GCash receipt.' }, paymaya: { min: 10, max: 16, text: 'Enter the reference number from your Maya receipt (digits only).' }, gotyme: { min: 6, max: 20, text: 'Enter the reference number from your GoTyme receipt (digits only).' } }
 export function cleanReference(raw, method) {
   const digits = String(raw || '').replace(/\D/g, '')
   if (!digits) return { value: '' } // optional

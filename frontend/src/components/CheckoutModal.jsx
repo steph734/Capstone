@@ -22,7 +22,7 @@ import useDialogA11y from './payments/useDialogA11y'
 import { StepHeader, PaySummary, MethodTiles, QrCard, HoldLine } from './payments/PayParts'
 import './CheckoutModal.css'
 
-// The online payment modal: GCash and Maya QR only (no cards, no Stripe). Two columns: the amount and what it is for on
+// The online payment modal: GCash, Maya and GoTyme QR only (no cards, no Stripe). Two columns: the amount and what it is for on
 // the left; the steps on the right:
 //
 //   select_method ("Scan and pay")  ->  proof ("Confirm payment")  ->  sending  ->  recorded
@@ -37,6 +37,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const peso = (centavos) => '₱' + (Number(centavos || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 
+// The API's method id <-> the tile / proof-screen names.
+const TAB_OF = (method) => (method === 'paymaya' ? 'maya' : method === 'gotyme' ? 'gotyme' : 'gcash')
+const NAME_OF = (method) => (method === 'paymaya' ? 'Maya' : method === 'gotyme' ? 'GoTyme' : 'GCash')
 const clinicTime = (d) => (d ? new Date(d).toLocaleString('en-US', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 const slotDateLabel = (d) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) : '')
 
@@ -83,7 +86,7 @@ function CheckoutBody({
   const [phase, setPhase] = useState(resumeSaved ? 'resuming' : 'select_method')
   const [methods, setMethods] = useState(null) // null = loading; [] = none enabled
   const [methodsError, setMethodsError] = useState('')
-  const [tab, setTab] = useState(null) // 'gcash' | 'maya'
+  const [tab, setTab] = useState(null) // 'gcash' | 'maya' | 'gotyme'
   const [busy, setBusy] = useState(false)
   const [selectError, setSelectError] = useState('')
   const [booking, setBooking] = useState(resumeSaved?.bookingId ? { id: resumeSaved.bookingId, token: resumeSaved.token } : null)
@@ -114,7 +117,7 @@ function CheckoutBody({
 
   const current = methods?.find((m) => m.type === tab) || null
   const qrMethod = current?.apiMethod || methodRef.current // gcash | paymaya (for the proof rules)
-  const methodLabel = current?.label || (methodRef.current === 'paymaya' ? 'Maya' : 'GCash')
+  const methodLabel = current?.label || NAME_OF(methodRef.current)
   const therapistName = 'the clinic' // who the payment proof goes to (a person there checks it)
   const amountPesos = total / 100
   const holdUntil = slotInfo?.holdExpiresAt || null
@@ -144,7 +147,7 @@ function CheckoutBody({
         if (stop) return
         const list = d.methods || []
         setMethods(list)
-        setTab((t) => t || (resumeSaved?.method === 'paymaya' ? 'maya' : null) || list[0]?.type || null)
+        setTab((t) => t || (resumeSaved?.method ? TAB_OF(resumeSaved.method) : null) || list[0]?.type || null)
       })
       .catch(() => { if (!stop) { setMethods([]); setMethodsError('We could not load the payment methods. Please try again.') } })
     return () => { stop = true }
@@ -163,7 +166,7 @@ function CheckoutBody({
     } else if (s.status === 'rejected') {
       methodRef.current = s.method || methodRef.current
       qrAttempt.current = { id: s.attemptId, method: s.method }
-      setTab(s.method === 'paymaya' ? 'maya' : 'gcash')
+      setTab(TAB_OF(s.method))
       setPhase('proof') // "Payment not received": resubmit while the hold lasts
     } else {
       setFailure(s.failure || { code: 'unknown', message: PAYMENT_MESSAGES.unknown })
@@ -191,7 +194,7 @@ function CheckoutBody({
         }
         if (!a || a.method === 'card') { await toStepOne(); return } // card payments are no longer offered
         methodRef.current = a.method || methodRef.current
-        setTab(a.method === 'paymaya' ? 'maya' : 'gcash')
+        setTab(TAB_OF(a.method))
         // Proof already sent, rejected, or paid: show where it stands.
         if (['pending_verification', 'rejected', 'succeeded'].includes(a.status)) { qrAttempt.current = { id: a.attemptId, method: a.method }; finish({ ...a, receivedByTherapist: true }); return }
         if (held && !TERMINAL.includes(a.status)) {
@@ -364,6 +367,7 @@ function CheckoutBody({
       <PendingVerification
         attempt={result}
         isMaya={methodRef.current === 'paymaya' || result?.method === 'paymaya'}
+        method={result?.method || methodRef.current}
         fallbackSession={sessionLabel}
         fallbackTherapist={therapistLabel}
         headingRef={headingRef}
@@ -488,7 +492,7 @@ function CheckoutBody({
       <h2 ref={headingRef} tabIndex={-1} className="ck-title" data-step-heading>Choose how to pay</h2>
 
       <MethodTiles
-        methods={methods || [{ type: 'gcash', label: 'GCash' }, { type: 'maya', label: 'Maya' }]} value={tab} disabled={loading}
+        methods={methods || [{ type: 'gcash', label: 'GCash' }, { type: 'maya', label: 'Maya' }, { type: 'gotyme', label: 'GoTyme' }]} value={tab} disabled={loading}
         onChange={(t) => { setTab(t); setSelectError('') }}
       />
 
@@ -649,7 +653,7 @@ export default function CheckoutModal({
           <button type="button" onClick={handleClose} aria-label="Close" className="ck-close"><XIcon size={20} /></button>
         )}
         <PaySummary
-          amount={labels.total / 100} forLabel={panel.forLabel} itemLabel="Therapy session"
+          amount={labels.total / 100} forLabel={panel.forLabel}
           detail={[panel.dateLabel, panel.timeLabel, String(panel.modeLabel || '').replace(/ session$/i, '').toLowerCase()].filter(Boolean).join(', ')}
         />
         <div className={`ck-right ${blocking ? 'pointer-events-none' : ''}`}>

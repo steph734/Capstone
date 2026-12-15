@@ -116,7 +116,7 @@ export async function sendHoldReminders(db, now = new Date()) {
   const rows = await db.collection('appointments').find({ payment_state: 'awaiting_payment', hold_expires_at: { $gt: now, $lte: soon }, hold_reminder_sent: { $ne: true } }).toArray()
   let sent = 0
   for (const a of rows) {
-    const attempt = await db.collection('payment_attempts').findOne({ appointment_id: a._id, method: { $in: ['gcash', 'paymaya'] } })
+    const attempt = await db.collection('payment_attempts').findOne({ appointment_id: a._id, method: { $in: ['gcash', 'paymaya', 'gotyme'] } })
     if (!attempt) continue // card holds are short and never reminded
     await db.collection('appointments').updateOne({ _id: a._id }, { $set: { hold_reminder_sent: true } })
     await notifyPatient(db, 'holdReminder', a)

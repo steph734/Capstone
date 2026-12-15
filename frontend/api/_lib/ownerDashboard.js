@@ -165,7 +165,7 @@ export async function buildOwnerDashboard(db, { branchId = null, includeBranches
     ]).toArray(),
     appts.find(live, { projection: { patient_name: 1, created_at: 1 } }).sort({ created_at: -1 }).limit(5).toArray(),
   ])
-  const method = { gcash: 'GCash', cash: 'Cash', card: 'Card', paymaya: 'Maya', bank_transfer: 'Bank transfer' }
+  const method = { gcash: 'GCash', cash: 'Cash', card: 'Card', paymaya: 'Maya', gotyme: 'GoTyme', bank_transfer: 'Bank transfer' }
   const activity = [
     ...payments.map((p) => ({ type: 'payment', at: p.payment_date, title: 'Payment received', centavos: Math.round((Number(p.amount) || 0) * 100), detail: method[String(p.method || '').toLowerCase()] || '' })),
     ...newPatients.map((p) => ({ type: 'patient', at: p.created_at, title: 'New patient registered', detail: fullName(p.first_name, p.last_name) || 'Unknown' })),

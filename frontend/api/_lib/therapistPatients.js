@@ -550,7 +550,7 @@ export async function registrationProofRows(db, employee) {
       attemptId: String(r._id), appointmentId: null, kind: 'registration',
       patient: r.patient_name_snapshot, guardian: p ? guardianName(p) : null, contact: p?.contact_number || null,
       date: r.payment_date, timeLabel: 'First-session fee (new patient)', amount: r.amount, currency: r.currency,
-      method: r.method, methodLabel: r.method === 'paymaya' ? 'Maya QR' : 'GCash QR', reference: r.reference_number || null, referenceDisplay: r.reference_display || null,
+      method: r.method, methodLabel: r.method === 'paymaya' ? 'Maya QR' : r.method === 'gotyme' ? 'GoTyme QR' : 'GCash QR', reference: r.reference_number || null, referenceDisplay: r.reference_display || null,
       hasReceipt: Boolean(r.receipt_id), receiptUrl: r.receipt_id ? `/api/therapist/registration-payments/${r._id}/receipt` : null,
       submittedAt: r.created_at, isNew: now - new Date(r.created_at).getTime() < 24 * 60 * 60 * 1000, holdExpiresAt: null, flags: { referenceReused: false, proofChanged: false },
     }

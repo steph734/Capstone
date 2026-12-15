@@ -9,7 +9,7 @@ import { REF_RULES, formatRef, refError, digitsOf, readAsDataUrl, peso } from '.
 
 // "Pay Online" for the first-session fee. QR only for now: the therapist sends the GCash / Maya reference number and a receipt
 // screenshot, the payment is saved as "Awaiting verification" and appears in Payments to verify. Nothing here marks it paid.
-const QR_IMG = { gcash: '/instapay-qr.jpg', paymaya: '/maya-qr.jpg' }
+const QR_IMG = { gcash: '/payqr/gcash.png', paymaya: '/payqr/maya.png' }
 
 function SendingModal({ therapistName }) {
   useIdleBusy('payment')

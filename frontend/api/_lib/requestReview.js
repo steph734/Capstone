@@ -18,7 +18,7 @@ export class ReviewError extends Error {
 const CLINIC = 'Main Clinic'
 // Payment states in which the money has NOT been confirmed (so the appointment cannot be accepted).
 const UNCONFIRMED = ['awaiting_payment', 'pending_verification', 'expired', 'failed', 'cancelled']
-const QR = ['gcash', 'paymaya']
+const QR = ['gcash', 'paymaya', 'gotyme']
 
 /* ───────── formatting (the clinic's day, Asia/Manila; the stored date is the UTC date of the booking) ───────── */
 export const fmt12 = (t) => {
@@ -164,7 +164,7 @@ export async function resendEmail(db, appt, emailId, { sender, backoffMs } = {})
 }
 
 /* ───────── the list the page shows ───────── */
-const METHOD_LABEL = { gcash: 'GCash QR', paymaya: 'Maya QR' }
+const METHOD_LABEL = { gcash: 'GCash QR', paymaya: 'Maya QR', gotyme: 'GoTyme QR' }
 
 export async function listRequests(db, employee, now = new Date()) {
   const appts = await db.collection('appointments').find({

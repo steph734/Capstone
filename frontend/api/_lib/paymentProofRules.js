@@ -12,6 +12,8 @@ export const HOLD_REMINDER_HOURS = 12
 export const REFERENCE_RULES = {
   gcash: { label: 'GCash', min: 13, max: 13, groups: [4, 3, 3, 3], where: 'You can find it on your GCash receipt, under "Ref No."', error: 'Reference numbers have 13 digits' },
   paymaya: { label: 'Maya', min: 10, max: 16, groups: [4, 4, 4, 4], where: 'You can find it on your Maya receipt, under "Reference ID".', error: 'Maya reference numbers have 10 to 16 digits' },
+  // GoTyme's format is not documented to us: any 6 to 20 digits, and a person checks the receipt anyway.
+  gotyme: { label: 'GoTyme', min: 6, max: 20, groups: [4, 4, 4, 4, 4], where: 'You can find it on your GoTyme receipt, under "Reference No."', error: 'GoTyme reference numbers have 6 to 20 digits' },
 }
 const ruleFor = (method) => REFERENCE_RULES[method] || REFERENCE_RULES.gcash
 

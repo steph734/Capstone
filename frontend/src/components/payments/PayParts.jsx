@@ -1,15 +1,16 @@
 import { useState } from 'react'
 
-// The pieces of the minimal GCash / Maya QR payment window, shared by the patient's booking payment (CheckoutModal) and
+// The pieces of the minimal GCash / Maya / GoTyme QR payment window, shared by the patient's booking payment (CheckoutModal) and
 // the owner's subscription payment (PlatformPaymentModal). Only the data differs: the booking reads the clinic's
 // payment_methods, the subscription reads TherapyPro's platform_payment_methods. Styles: CheckoutModal.css (prefix ck-).
 export const peso = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
 
-// GCash blue, Maya green. No logos.
+// GCash blue, Maya green, GoTyme cyan. No logos.
 export const METHOD_STYLE = {
-  gcash: { dot: '#1D6BE8', tint: '#E4EDFC', line: 'Scan QR with GCash' },
-  maya: { dot: '#12A66A', tint: '#E1F4EA', line: 'Scan QR with Maya' },
+  gcash: { dot: '#1D6BE8' },
+  maya: { dot: '#12A66A' },
+  gotyme: { dot: '#0097A7' },
 }
 export const STEP_LABELS = ['Pay', 'Confirm payment']
 
@@ -37,8 +38,8 @@ export function StepHeader({ current, labels = STEP_LABELS }) {
   )
 }
 
-// Left panel: AMOUNT TO PAY, FOR, ITEM / QTY / PRICE, Total. `amount` is in pesos.
-export function PaySummary({ amount, forLabel, detail, itemLabel, qty = 1 }) {
+// Left panel: AMOUNT TO PAY and FOR. `amount` is in pesos.
+export function PaySummary({ amount, forLabel, detail }) {
   const shown = amount == null ? '—' : peso(amount)
   return (
     <aside className="ck-left" aria-label="Payment summary">
@@ -51,11 +52,6 @@ export function PaySummary({ amount, forLabel, detail, itemLabel, qty = 1 }) {
         <div className="ck-for-text">{forLabel}</div>
         {detail && <div className="ck-detail">{detail}</div>}
       </div>
-      <table className="ck-items">
-        <thead><tr><th scope="col">Item</th><th scope="col" className="q">Qty</th><th scope="col" className="p">Price</th></tr></thead>
-        <tbody><tr><td>{itemLabel}</td><td className="q">{qty}</td><td className="p">{shown}</td></tr></tbody>
-      </table>
-      <div className="ck-total"><span>Total</span><strong>{shown}</strong></div>
     </aside>
   )
 }
@@ -72,10 +68,8 @@ export function MethodTiles({ methods, value, onChange, disabled }) {
             key={m.type} type="button" role="radio" aria-checked={on} disabled={disabled}
             className={`ck-tile${on ? ' on' : ''}`} onClick={() => onChange(m.type)}
           >
-            <span className="ck-tile-icon" style={{ background: st.tint }}><span className="ck-dot" style={{ background: st.dot }} aria-hidden="true" /></span>
-            <span className="ck-tile-check" aria-hidden="true">{on && <CheckIcon size={13} />}</span>
+            <span className="ck-dot" style={{ background: st.dot }} aria-hidden="true" />
             <span className="ck-tile-name">{m.label}</span>
-            <span className="ck-tile-line">{st.line.replace(/GCash|Maya/, m.label)}</span>
           </button>
         )
       })}

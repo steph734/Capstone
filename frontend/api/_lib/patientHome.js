@@ -82,7 +82,7 @@ async function appointmentCard(db, list, now) {
     inDays: daysBetween(manilaDay(now), date),
     holdUntil: stage === 'awaiting_payment_check' || stage === 'payment_rejected' ? a.payment?.slotHoldUntil || a.hold_expires_at || null : null,
     reason: stage === 'payment_rejected' ? a.payment?.rejectedMessage || null : null,
-    method: a.payment?.method || String(a.payment_method || 'gcash').toLowerCase().replace('maya qr', 'paymaya').replace('gcash qr', 'gcash'),
+    method: a.payment?.method || String(a.payment_method || 'gcash').toLowerCase().replace('maya qr', 'paymaya').replace('gcash qr', 'gcash').replace('gotyme qr', 'gotyme'),
     verified, receipt, more: list.length - 1,
   }
 }

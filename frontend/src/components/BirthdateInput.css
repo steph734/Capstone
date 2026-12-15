@@ -1,0 +1,24 @@
+.bd { position: relative; }
+.bd .input-icon-wrap input { padding-right: 46px; }
+.bd .input-icon-wrap .bd-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 9px; background: none; color: #234b3f; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: none; }
+.bd .input-icon-wrap .bd-btn:hover { background: #eef7f2; }
+.bd .input-icon-wrap .bd-btn svg { position: static; transform: none; color: inherit; }
+.bd-pop { position: absolute; z-index: 60; top: calc(100% + 6px); right: 0; width: 312px; max-width: calc(100vw - 48px); background: #fff; border: 1px solid #dbe9e2; border-radius: 16px; box-shadow: 0 16px 40px rgba(20, 50, 40, .18); padding: 12px; scroll-margin-bottom: 110px; }
+.bd-nav { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.bd-nav button { flex: 0 0 auto; width: 32px; height: 34px; min-height: 0; padding: 0; border: 1px solid #dbe9e2; border-radius: 9px; background: #fff; color: #234b3f; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.bd-nav button:disabled { opacity: .35; cursor: default; }
+.bd-nav select { flex: 1; min-width: 0; height: 34px; min-height: 0; padding: 0 6px; border: 1px solid #dbe9e2; border-radius: 9px; background: #fff; color: #14302a; font: inherit; font-size: 13.5px; font-weight: 700; }
+.bd-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.bd-wd { text-align: center; font-size: 11.5px; font-weight: 700; color: #6b7c75; padding: 4px 0; }
+.bd-grid .bd-day { height: 36px; min-height: 0; min-width: 0; padding: 0; border: 1px solid transparent; border-radius: 9px; background: none; color: #14302a; font: inherit; font-size: 13.5px; cursor: pointer; box-shadow: none; }
+.bd-grid .bd-day:hover:not(:disabled) { background: #eef7f2; }
+.bd-grid .bd-day.today { border-color: #234b3f; }
+.bd-grid .bd-day.on { background: #234b3f; color: #fff; }
+.bd-grid .bd-day:disabled { color: #c3cfc9; cursor: default; }
+/* The booking form styles every select; keep these two short enough to read. */
+.bd .bd-pop .bd-nav select { width: auto; height: 34px; padding: 0 6px; line-height: 1.2; box-sizing: border-box; }
+/* Phones: the field takes the whole row, and the calendar opens as a sheet at the bottom of the screen. */
+@media (max-width: 640px) {
+  .book-row.three-col .book-field:has(.bd) { grid-column: 1 / -1; }
+  .bd-pop { position: fixed; top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-width: none; z-index: 10000; }
+}

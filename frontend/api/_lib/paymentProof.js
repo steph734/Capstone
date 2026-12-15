@@ -22,7 +22,7 @@ export const PROOF_MESSAGES = {
 }
 export const proofError = (code, message, status = 400) => Object.assign(new Error(message || PROOF_MESSAGES[code] || 'Something went wrong.'), { status, code })
 
-const QR_METHODS = ['gcash', 'paymaya']
+const QR_METHODS = ['gcash', 'paymaya', 'gotyme']
 const DEAD = ['expired', 'cancelled', 'failed']
 
 export async function audit(db, attempt, action, actor, meta = {}) {

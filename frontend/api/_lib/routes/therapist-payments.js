@@ -12,7 +12,7 @@ import { employeeFor, audit } from '../noteAccess.js'
 import { REJECT_REASONS } from '../paymentProofRules.js'
 import { registrationProofRows, decideRegistrationPayment, PatientError } from '../therapistPatients.js'
 
-const METHOD_LABEL = { gcash: 'GCash QR', paymaya: 'Maya QR' }
+const METHOD_LABEL = { gcash: 'GCash QR', paymaya: 'Maya QR', gotyme: 'GoTyme QR' }
 const NEW_FOR_MS = 24 * 60 * 60 * 1000
 
 export function proofRow(a, attempt, now = new Date()) {

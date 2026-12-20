@@ -10,6 +10,27 @@ import './GuardianBookings.css'
 
 const day = (d) => new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
 const fmt12 = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}` : '' }
+const stamp = (d) => (d ? new Date(d).toLocaleString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+const peso = (c) => `₱${(Number(c || 0) / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+// Booking sent -> Payment checked -> Therapist accepts -> Session confirmed. The current step is highlighted.
+function Timeline({ b }) {
+  const t = b.timeline || {}
+  const checked = ['awaiting_therapist', 'confirmed', 'completed'].includes(b.stage)
+  const accepted = ['confirmed', 'completed'].includes(b.stage)
+  const steps = [
+    { title: 'Booking sent', text: stamp(t.sentAt), state: 'done' },
+    { title: 'Payment checked', text: checked ? `The branch confirmed ${t.checkedAmountCentavos != null ? peso(t.checkedAmountCentavos) : 'your payment'}${t.checkedAt ? ` on ${stamp(t.checkedAt)}` : ''}` : 'The branch is checking your payment.', state: checked ? 'done' : 'now' },
+    { title: 'Therapist accepts', text: accepted ? `${t.therapistFirst} accepted${t.acceptedAt ? ` on ${stamp(t.acceptedAt)}` : ''}` : checked ? `${b.therapistName} is reviewing your request. You will get an email.` : 'Next, your therapist answers.', state: accepted ? 'done' : checked ? 'now' : 'wait' },
+    { title: 'Session confirmed', text: accepted ? 'You will see it here and in your email.' : 'You will see it here and in your email', state: accepted ? 'now' : 'wait' },
+  ]
+  return (
+    <ol className="gb-timeline" aria-label="Booking progress">
+      {steps.map((s) => <li key={s.title} className={s.state}><span className="gb-dot" aria-hidden="true" /><div><b>{s.title}</b><small>{s.text}</small></div></li>)}
+    </ol>
+  )
+}
+
 const TONE = { confirmed: 'ok', completed: 'ok', payment_rejected: 'warn', declined: 'warn', cancelled: 'off' }
 const left = (until, now) => {
   const ms = new Date(until).getTime() - now
@@ -73,6 +94,8 @@ export default function GuardianBookings() {
             </div>
             <span className={`gb-pill ${TONE[b.stage] || 'wait'}`}>{b.label}</span>
             {b.stage === 'payment_rejected' && <button type="button" className="gb-btn" onClick={() => setFixing(b)}>Upload new receipt</button>}
+            {['awaiting_payment_check', 'awaiting_therapist', 'confirmed'].includes(b.stage) && <Timeline b={b} />}
+            {b.stage === 'awaiting_therapist' && <p className="gb-note">If the therapist cannot take it, we will offer another time or refund your payment.</p>}
           </li>
         ))}
       </ul>

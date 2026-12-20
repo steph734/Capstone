@@ -107,6 +107,7 @@ import TherapistDashboard from './pages/therapist/TherapistDashboard'
 import TherapistPatientsPage from './pages/therapist/TherapistPatientsPage'
 import TherapistEmailPage from './pages/therapist/TherapistEmailPage'
 import TherapistAppointmentsPage from './pages/therapist/TherapistAppointmentsPage'
+import SecretaryPaymentsPage from './pages/therapist/secretary/SecretaryPaymentsPage'
 import TherapistAttendancePage from './pages/therapist/TherapistAttendancePage'
 import TherapistNotesProgressPage from './pages/therapist/TherapistNotesProgressPage'
 import TherapistAssignExercisesPage from './pages/therapist/TherapistAssignExercisesPage'
@@ -888,6 +889,21 @@ function App() {
             isAuthenticated ? (
               currentUser?.role === 'Therapist' ? (
                 <TherapistAppointmentsPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
+              ) : (
+                <Navigate to={getHomePath(currentUser?.role)} replace />
+              )
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+
+        <Route
+          path="/therapist/payments"
+          element={
+            isAuthenticated ? (
+              currentUser?.role === 'Therapist' ? (
+                <SecretaryPaymentsPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={getHomePath(currentUser?.role)} replace />
               )

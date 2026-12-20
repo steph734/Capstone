@@ -182,14 +182,14 @@ export async function listRequests(db, employee, now = new Date()) {
         state: 'verified', methodLabel: METHOD_LABEL[attempt.method] || (attempt.method === 'card' ? 'Card' : 'Online'), amount: attempt.amount,
         referenceDisplay: attempt.reference_display || (attempt.method === 'card' ? null : attempt.provider_ref) || null,
         verifiedAt: a.payment?.verifiedAt || attempt.verified_at || attempt.paid_at || null,
-        verifiedBy: a.payment?.verifiedBy ? [owner?.first_name, owner?.last_name].filter(Boolean).join(' ') || 'Owner' : null,
+        verifiedBy: a.payment?.verifiedByName || (a.payment?.verifiedBy ? [owner?.first_name, owner?.last_name].filter(Boolean).join(' ') || 'Owner' : null), verifiedByRole: a.payment?.verifiedByRole || null,
       }
     }
     requests.push({
       id: String(a._id), phase: waiting ? 'waiting_owner' : 'awaiting_therapist', patientName: a.patient_name, guardianName: a.guardian_name || '', condition: a.condition || '',
       date: new Date(a.session_date).toISOString().slice(0, 10), start: a.start_time,
       dateLong: dateLong(a.session_date), dateTab: dateTab(a.session_date), whenLabel: `${dateTab(a.session_date)}, ${new Date(a.session_date).getUTCFullYear()} · ${timeRange(a)}`, dateShort: dateShort(a.session_date), timeLabel: timeRange(a), timeStart: fmt12(a.start_time),
-      sessionType: a.session_type || a.session_mode || '', clinic: CLINIC, amount: payment?.amount ?? a.total_due ?? null, requestedAt: a.created_at, payment,
+      sessionType: a.session_type || a.session_mode || '', clinic: CLINIC, amount: payment?.amount ?? a.total_due ?? null, requestedAt: a.created_at, respondBy: a.therapist_response_due_at || null, payment,
     })
   }
   requests.sort((x, y) => new Date(y.requestedAt) - new Date(x.requestedAt))

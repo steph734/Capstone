@@ -75,7 +75,7 @@ async function deliver(db, { email, name, phone, tpl, link, channels = ['inApp',
 // In-app notice to the booked therapist (their login email is the employee email).
 export async function notifyTherapist(db, appointment, tpl) {
   const emp = appointment.employee_id ? await db.collection('employees').findOne({ _id: appointment.employee_id }) : null
-  return deliver(db, { email: emp?.email, name: emp?.first_name || undefined, tpl, link: '/therapist/appointments', channels: ['inApp'] })
+  return deliver(db, { email: emp?.email, name: emp?.first_name || undefined, tpl, link: tpl.link || '/therapist/appointments', channels: ['inApp'] })
 }
 
 // In-app notice to every Owner. Without a title it is the "payment to verify" message.
@@ -89,6 +89,9 @@ export async function notifyOwners(db, appointment, { changed = false, title, bo
     const branch = emp?.branch_id ? await db.collection('branchs').findOne({ _id: emp.branch_id }) : null
     const manager = branch?.manager_user_id ? await db.collection('users').findOne({ _id: branch.manager_user_id }) : null
     for (const o of manager ? [...owners, manager] : owners) delivered = (await inApp(db, o.email, tpl, '/owner/appointments')) || delivered
+    // The branch secretary is the one who checks the payment, so they hear it too (their own page).
+    const secretary = branch?.secretary?.user_id ? await db.collection('users').findOne({ _id: branch.secretary.user_id }, { projection: { email: 1 } }) : null
+    if (secretary?.email) delivered = (await inApp(db, secretary.email, tpl, '/therapist/payments')) || delivered
   } catch (err) { console.error('owner notice failed:', err.message) }
   return { inApp: delivered }
 }

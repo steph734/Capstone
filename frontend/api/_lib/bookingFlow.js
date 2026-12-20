@@ -13,6 +13,9 @@ import { clinicForEmployee } from './clinicAddress.js'
 import { accountRecords } from './patientRecord.js'
 import { liveBookings } from './patientBookings.js'
 import { buildTherapistRequestEmail, sendTracked } from './reviewEmails.js'
+import { mayVerify, modeOf, secretaryView, branchOfSecretary } from './branchSecretary.js'
+import { sendEmail } from './brevo.js'
+import { acquireSlotLock } from './bookingCore.js'
 
 const isId = (s) => /^[a-f0-9]{24}$/i.test(String(s || ''))
 const METHOD = { gcash: 'GCash QR', paymaya: 'Maya QR', gotyme: 'GoTyme QR', card: 'Card' }
@@ -27,21 +30,56 @@ async function appointmentById(db, id) {
 // Holds that ran out are released whenever someone opens one of these lists (the daily cron is the safety net).
 const releaseDue = (db, now) => expireStaleHolds(db, now).catch((e) => console.error('expireStaleHolds failed:', e.message))
 
+const RESPONSE_HOURS = 24
+const HOUR = 3600 * 1000
+const personName = (u) => u?.full_name || u?.name || u?.email || 'the branch'
+const branchOfAppointment = async (db, a) => {
+  const emp = a.employee_id ? await db.collection('employees').findOne({ _id: a.employee_id }, { projection: { branch_id: 1 } }) : null
+  return emp?.branch_id ? db.collection('branchs').findOne({ _id: emp.branch_id }) : null
+}
+
+// The ONE check behind every payment list action: who may confirm or reject this payment (see branchSecretary.mayVerify).
+// The user, role and branch come from the session and the booking, never from the request body.
+export async function assertMayVerify(db, user, appointmentId) {
+  const a = await appointmentById(db, appointmentId)
+  const branch = await branchOfAppointment(db, a)
+  const v = mayVerify(branch, user)
+  if (!v.ok) throw new ReviewError(403, v.code, v.message)
+  if (v.as === 'secretary' && owns(a, user)) throw new ReviewError(403, 'OWN_CHILD', 'You cannot check the payment for your own child. The Owner will check it.')
+  return { as: v.as, branch, appointment: a }
+}
+
+// The secretary of the branch (or null): the sidebar tag, the banner and the Payments page read this.
+export async function secretaryStatus(db, user, now = new Date()) {
+  const branch = await branchOfSecretary(db, user)
+  if (!branch) return { isSecretary: false }
+  const staff = (await db.collection('employees').find({ branch_id: branch._id }, { projection: { _id: 1 } }).toArray()).map((e) => e._id)
+  const [view, waiting] = await Promise.all([
+    secretaryView(db, branch),
+    db.collection('appointments').countDocuments({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true }, employee_id: { $in: staff } }),
+  ])
+  return { isSecretary: true, branchId: String(branch._id), branchName: branch.branch_name, mode: modeOf(branch), waiting, assignedAt: view?.assignedAt || null, assignedByName: view?.assignedByName || 'the Owner' }
+}
+
 /* ───────── Owner ───────── */
 export async function assertInBranch(db, appointmentId, staff = []) {
   const a = await appointmentById(db, appointmentId)
   if (!staff.some((id) => String(id) === String(a.employee_id))) throw new ReviewError(403, 'FORBIDDEN_BRANCH', 'This booking belongs to another branch.')
 }
 
-export async function ownerQueue(db, now = new Date(), staff = null) {
+export async function ownerQueue(db, now = new Date(), staff = null, user = null) {
   await releaseDue(db, now)
   const appts = await db.collection('appointments').find({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true }, ...(staff ? { employee_id: { $in: staff } } : {}) }).sort({ created_at: -1 }).limit(100).toArray()
   const [employees, branches] = await Promise.all([
     db.collection('employees').find({}, { projection: { branch_id: 1 } }).toArray(),
-    db.collection('branchs').find({}, { projection: { branch_name: 1 } }).toArray(),
+    db.collection('branchs').find({}, { projection: { branch_name: 1, secretary: 1, payment_verification: 1, manager_user_id: 1 } }).toArray(),
   ])
   const branchName = new Map(branches.map((b) => [String(b._id), b.branch_name]))
+  const branchDoc = new Map(branches.map((b) => [String(b._id), b]))
+  const branchIdOf = new Map(employees.map((e) => [String(e._id), String(e.branch_id)]))
   const branchOf = new Map(employees.map((e) => [String(e._id), branchName.get(String(e.branch_id))]))
+  const secretaryName = new Map()
+  for (const b of branches) if (b.secretary?.employee_id) secretaryName.set(String(b._id), (await secretaryView(db, b))?.name || 'the secretary')
   const items = []
   for (const a of appts) {
     const attempt = await latestAttempt(db, a._id)
@@ -53,7 +91,10 @@ export async function ownerQueue(db, now = new Date(), staff = null) {
     items.push({
       id: String(a._id), patientName: a.patient_name || 'Patient', guardianName: a.guardian_name || '', contact: a.contact_number || '', avatar: a.patient_photo_url || null,
       therapistName: a.therapist_name || '', service: a.session_type ? `${a.session_type} Therapy` : a.therapist_role || 'Therapy session',
-      branch: branchOf.get(String(a.employee_id)) || 'Main Clinic', date: a.session_date, start: a.start_time, end: a.end_time, requestedAt: a.created_at,
+      branch: branchOf.get(String(a.employee_id)) || 'Main Clinic', branchId: branchIdOf.get(String(a.employee_id)) || null,
+      handledBy: secretaryName.get(branchIdOf.get(String(a.employee_id))) || null,
+      canReview: user ? (() => { const b = branchDoc.get(branchIdOf.get(String(a.employee_id))); return mayVerify(b, user).ok && !(mayVerify(b, user).as === 'secretary' && owns(a, user)) })() : true,
+      date: a.session_date, start: a.start_time, end: a.end_time, requestedAt: a.created_at,
       feeCentavos: ONLINE_AMOUNT_CENTAVOS, holdExpiresAt: a.hold_expires_at || null,
       proof: {
         attemptId: String(attempt._id), method: attempt.method, methodLabel: METHOD[attempt.method] || 'QR', referenceNo: attempt.reference_display || attempt.provider_ref || null,
@@ -67,7 +108,13 @@ export async function ownerQueue(db, now = new Date(), staff = null) {
       ],
     })
   }
-  return { items, reviewed: await ownerReviewed(db, staff) }
+  const reviewed = await ownerReviewed(db, staff)
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(now)
+  const stats = {
+    waiting: items.length, amountCentavos: items.reduce((n, i) => n + (i.proof.amountCentavos || 0), 0),
+    confirmedToday: reviewed.filter((r) => r.outcome !== 'sent_back' && r.decidedAt && new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(r.decidedAt)) === today).length,
+  }
+  return { items, reviewed, stats }
 }
 
 // Payments the Owner already decided on, newest first. They stay on the list so the Owner can see what happened to them:
@@ -93,7 +140,7 @@ export async function ownerReviewed(db, staff = null, limit = 30) {
           : 'sent'
     out.push({
       id: String(a._id), patientName: a.patient_name || 'Patient', avatar: a.patient_photo_url || null, service: a.session_type ? `${a.session_type} Therapy` : a.therapist_role || 'Therapy session',
-      therapistName: a.therapist_name || '', date: a.session_date, start: a.start_time, end: a.end_time, requestedAt: a.created_at, outcome, decidedAt,
+      therapistName: a.therapist_name || '', date: a.session_date, start: a.start_time, end: a.end_time, requestedAt: a.created_at, outcome, decidedAt, verifiedByRole: a.payment?.verifiedByRole || null,
       reviewedBy: sentBack ? (attempt?.rejected_by || null) : (reviewerName.get(String(a.payment?.verifiedBy)) || null),
       rejectedReason: sentBack ? (a.payment?.rejectedMessage || attempt?.rejected_reason || null) : null,
       method: a.payment?.method || null, methodLabel: METHOD[a.payment?.method] || 'QR', amountCentavos: a.payment?.amountCentavos ?? null, paidAt: a.payment?.paidAt || null,
@@ -104,7 +151,9 @@ export async function ownerReviewed(db, staff = null, limit = 30) {
   return out.sort((x, y) => new Date(y.decidedAt || 0) - new Date(x.decidedAt || 0)).slice(0, limit)
 }
 
-export async function ownerVerify(db, user, appointmentId, now = new Date()) {
+// opts: { as: 'secretary' | 'owner', receivedCentavos } from assertMayVerify and the screen. The amount typed by the secretary is
+// compared here in whole centavos; the screen's green box is only a hint.
+export async function ownerVerify(db, user, appointmentId, now = new Date(), opts = {}) {
   const a = await appointmentById(db, appointmentId)
   if (a.payment?.status === 'verified') return { already: true, stage: stageOf(a) }
   if (stageOf(a) !== 'awaiting_payment_check') throw new ReviewError(409, 'ALREADY_DECIDED', 'This payment is no longer waiting for your check.')
@@ -118,6 +167,9 @@ export async function ownerVerify(db, user, appointmentId, now = new Date()) {
   // Never trust the Owner's screen: the amount and the reference are checked again here.
   const paid = centavos(attempt)
   if (paid < ONLINE_AMOUNT_CENTAVOS) throw new ReviewError(409, 'AMOUNT_MISMATCH', `The amount sent is below the fee (${pesoFromCentavos(ONLINE_AMOUNT_CENTAVOS)}). Send the payment back to the guardian.`)
+  const typed = opts.receivedCentavos
+  if (opts.as === 'secretary' && !Number.isInteger(typed)) throw new ReviewError(422, 'AMOUNT_REQUIRED', 'Type the amount shown on the receipt.')
+  if (typed !== undefined && typed !== null && typed !== ONLINE_AMOUNT_CENTAVOS) throw new ReviewError(409, 'AMOUNT_MISMATCH', `The amount on the receipt (${pesoFromCentavos(typed)}) does not match the session price (${pesoFromCentavos(ONLINE_AMOUNT_CENTAVOS)}). Reject the payment instead.`)
   const refCheck = validateReference(attempt.reference_digits || attempt.provider_ref, attempt.method)
   if (refCheck.digits && await db.collection('payment_attempts').findOne({ reference_digits: refCheck.digits, method: attempt.method, _id: { $ne: attempt._id }, status: { $in: ['pending_verification', 'succeeded'] } }, { projection: { _id: 1 } })) {
     throw new ReviewError(409, 'REFERENCE_REUSED', 'This reference number was already used by another booking. Send the payment back to the guardian.')
@@ -133,11 +185,14 @@ export async function ownerVerify(db, user, appointmentId, now = new Date()) {
   const claim = await db.collection('appointments').updateOne({ _id: a._id, 'payment.status': { $ne: 'verified' } }, { $set: {
     'payment.status': 'verified', 'payment.method': attempt.method, ...(attempt.reference_digits ? { 'payment.referenceNo': attempt.reference_digits } : {}),
     'payment.amountCentavos': centavos(attempt), ...(attempt.proof_submitted_at ? { 'payment.paidAt': attempt.proof_submitted_at } : {}),
-    'payment.verifiedBy': user._id, 'payment.verifiedAt': now, review_state: null, updated_at: now,
+    'payment.verifiedBy': user._id, 'payment.verifiedAt': now, 'payment.verifiedByRole': opts.as || 'owner', 'payment.verifiedByName': personName(user),
+    ...(Number.isInteger(typed) ? { 'payment.receivedCentavos': typed } : {}),
+    therapist_response: { status: 'pending', requested_at: now }, therapist_response_due_at: new Date(now.getTime() + RESPONSE_HOURS * HOUR), review_state: null, updated_at: now,
   } })
   if (!claim.modifiedCount) return { already: true, stage: 'awaiting_therapist' }
-  await paymentAudit(db, attempt, 'verified_by_owner', user.email)
-  await notifyTherapist(db, after, { title: 'New appointment request', body: `${after.patient_name || 'A patient'}'s payment is verified. Please accept or decline ${sessionWhen(after)}.` })
+  await paymentAudit(db, attempt, opts.as === 'secretary' ? 'verified_by_secretary' : 'verified_by_owner', user.email)
+  const service = after.session_type ? `${after.session_type} Therapy` : after.therapist_role || 'Therapy session'
+  await notifyTherapist(db, after, { title: `New booking request · ${after.patient_name || 'A patient'}`, body: `${sessionWhen(after)} · ${service}. Payment confirmed by ${personName(user)}. Accept or decline.`, link: `/therapist/appointments?request=${after._id}` })
   // Also email the therapist (best effort: a failed email never undoes the verified payment; it is recorded in appointment_emails).
   if (therapist?.email) {
     try {
@@ -145,7 +200,8 @@ export async function ownerVerify(db, user, appointmentId, now = new Date()) {
         therapistName: therapist.first_name, patient: after.patient_name,
         dateShort: after.session_date ? new Date(after.session_date).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }) : '',
         dateLong: after.session_date ? new Date(after.session_date).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '',
-        timeLabel: after.time_slot_label || '', sessionType: after.session_type ? `${after.session_type} Therapy` : after.therapist_role || '', clinic: '',
+        timeLabel: after.time_slot_label || '', sessionType: service, clinic: '', branch: (await branchOfAppointment(db, after))?.branch_name || '',
+        confirmedBy: personName(user), amount: pesoFromCentavos(centavos(attempt)), appointmentId: String(after._id),
       })
       await sendTracked(db, { appointmentId: after._id, type: 'therapist_request', to: therapist.email, toName: therapist.first_name || undefined, email })
     } catch (err) { console.error('therapist request email failed (payment stays verified):', err.message) }
@@ -153,7 +209,7 @@ export async function ownerVerify(db, user, appointmentId, now = new Date()) {
   return { already: false, stage: 'awaiting_therapist', appointment: after }
 }
 
-export async function ownerReject(db, user, appointmentId, input, now = new Date()) {
+export async function ownerReject(db, user, appointmentId, input, now = new Date(), opts = {}) {
   const v = validateOwnerReject(input)
   if (!v.ok) throw new ReviewError(422, v.code, v.error)
   const a = await appointmentById(db, appointmentId)
@@ -169,10 +225,10 @@ export async function ownerReject(db, user, appointmentId, input, now = new Date
   const until = new Date(now.getTime() + REJECT_HOLD_HOURS * 3600 * 1000)
   await db.collection('appointments').updateOne({ _id: a._id }, { $set: {
     payment_state: 'awaiting_payment', review_state: 'needs_proof', hold_expires_at: until,
-    'payment.status': 'rejected', 'payment.rejectedReason': v.reason, 'payment.rejectedMessage': message, 'payment.rejectedAt': now, 'payment.slotHoldUntil': until, updated_at: now,
+    'payment.status': 'rejected', 'payment.rejectedReason': v.reason, 'payment.rejectedMessage': message, 'payment.rejectedAt': now, 'payment.rejectedByRole': opts.as || 'owner', 'payment.slotHoldUntil': until, updated_at: now,
   } })
   if (a.employee_id) await extendSlotLock(db, slotKey(a.employee_id, a.session_date, a.start_time), a._id, until.getTime() - now.getTime(), now)
-  await paymentAudit(db, attempt, 'rejected_by_owner', user.email, { reason: v.reason })
+  await paymentAudit(db, attempt, opts.as === 'secretary' ? 'rejected_by_secretary' : 'rejected_by_owner', user.email, { reason: v.reason })
   const after = await db.collection('appointments').findOne({ _id: a._id })
   await notifyPatient(db, 'rejected', after, { reason: message }).catch((e) => console.error('guardian notice failed:', e.message))
   return { already: false, stage: 'payment_rejected', appointment: after }
@@ -199,6 +255,7 @@ export async function guardianBookings(db, user, now = new Date()) {
     items.push({
       id: String(a._id), patientName: a.patient_name, therapistName: a.therapist_name, date: a.session_date, start: a.start_time, end: a.end_time,
       stage, label: GUARDIAN_LABELS[stage],
+      timeline: { sentAt: a.created_at || null, checkedAt: a.payment?.verifiedAt || null, checkedAmountCentavos: a.payment?.amountCentavos ?? null, acceptedAt: a.accepted_at || null, therapistFirst: String(a.therapist_name || 'Your therapist').split(' ')[0] },
       ...(c ? { clinic: { name: c.name, address: c.addressText, mapsUrl: c.mapsUrl } } : {}),
       ...(stage === 'payment_rejected' ? {
         message: a.payment?.rejectedMessage || attempt?.rejected_reason || 'Please send your payment proof again.', holdUntil: a.payment?.slotHoldUntil || a.hold_expires_at || null,
@@ -255,20 +312,95 @@ export async function therapistRespond(db, employee, user, appointmentId, { acti
     ? await acceptAppointment(db, a, { by: user.email, now })
     : await declineAppointment(db, a, { reason: 'other', message: why || 'The therapist is not able to take this time.' }, { by: user.email, now })
   await recordTherapistResponse(db, a, user, action, why, now)
+  await db.collection('appointments').updateOne({ _id: a._id }, { $set: { 'therapist_response.status': action === 'accept' ? 'accepted' : 'declined', 'therapist_response.responded_at': now, 'therapist_response.note': why || null }, $unset: { therapist_response_due_at: '' } })
   if (action === 'accept') {
-    await notifyGuardianInApp(db, a, { title: 'Your appointment is confirmed', body: `${a.therapist_name || 'Your therapist'} accepted ${sessionWhen(a)}.` })
+    await notifyGuardianInApp(db, a, { title: 'Your appointment is confirmed', body: `${a.therapist_name || 'Your therapist'} accepted ${sessionWhen(a)}.${why ? ` Note: ${why}` : ''}` })
+    await notifyBranchVerifier(db, a, { title: `Confirmed by therapist · ${a.patient_name || 'Patient'}`, body: `${a.therapist_name || 'The therapist'} accepted ${sessionWhen(a)}.` })
   } else {
     const refund = a.payment_state === 'paid'
-    await notifyGuardianInApp(db, a, { title: 'Your appointment was declined', body: `${a.therapist_name || 'Your therapist'} could not take ${sessionWhen(a)}.${refund ? ' Your refund is on the way.' : ''}` })
-    await notifyOwners(db, a, { title: 'Appointment declined', body: `${a.therapist_name || 'A therapist'} declined ${a.patient_name} (${sessionWhen(a)}).${refund ? ' Payment is marked for refund.' : ''}` })
+    await notifyGuardianInApp(db, a, { title: 'Your appointment was declined', body: `${a.therapist_name || 'Your therapist'} could not take ${sessionWhen(a)}.${why ? ` Reason: ${why}.` : ''}${refund ? ' The clinic will arrange your refund or a new time.' : ''}` })
+    // The refund is a task for the branch (secretary, or Owner when there is none). Nothing is refunded automatically.
+    await notifyBranchVerifier(db, a, { title: refund ? `Appointment declined · refund due (${a.patient_name || 'Patient'})` : 'Appointment declined', body: `${a.therapist_name || 'A therapist'} declined ${a.patient_name} (${sessionWhen(a)}).${refund ? ' The payment shows "Refund due" until it is marked refunded.' : ''}` })
   }
   return { already: false, stage: done, warning: out.warning || null, appointment: a }
+}
+
+// Tells the branch secretary, or the Owner (and branch Manager) when there is none or the Owner shares the check.
+async function notifyBranchVerifier(db, a, tpl) {
+  const branch = await branchOfAppointment(db, a)
+  const sec = branch?.secretary?.user_id ? await db.collection('users').findOne({ _id: branch.secretary.user_id }, { projection: { email: 1 } }) : null
+  if (sec?.email) await db.collection('notifications').insertOne({ recipient_email: sec.email.toLowerCase(), type: 'payment', title: tpl.title, body: tpl.body, link: '/therapist/payments', read: false, created_at: new Date() }).catch((e) => console.error('secretary notice failed:', e.message))
+  if (!sec || modeOf(branch) === 'secretary_and_owner') await notifyOwners(db, a, tpl).catch((e) => console.error('owner notice failed:', e.message))
+}
+
+/* ───────── 12h / 22h reminders and the 24h timeout (idempotent: every step is claimed with a conditional update) ───────── */
+export async function sweepTherapistResponses(db, now = new Date()) {
+  const rows = await db.collection('appointments').find({ status: 'Pending', 'therapist_response.status': 'pending', therapist_response_due_at: { $exists: true }, is_archived: { $ne: true } }).limit(200).toArray()
+  let done = 0
+  for (const a of rows) {
+    const due = new Date(a.therapist_response_due_at)
+    const hoursLeft = (due.getTime() - now.getTime()) / HOUR
+    const claim = async (flag) => (await db.collection('appointments').updateOne({ _id: a._id, [`therapist_response.${flag}`]: { $exists: false } }, { $set: { [`therapist_response.${flag}`]: now } })).modifiedCount > 0
+    const therapist = a.employee_id ? await db.collection('employees').findOne({ _id: a.employee_id }, { projection: { email: 1, first_name: 1 } }) : null
+    if (hoursLeft <= 0) {
+      if (!(await claim('overdue_at'))) continue
+      const tpl = { title: `No answer yet · ${a.patient_name || 'Patient'}`, body: `${a.therapist_name || 'The therapist'} has not answered the booking for ${sessionWhen(a)} within 24 hours. You can reassign it to another therapist.` }
+      await notifyOwners(db, a, tpl).catch(() => {})
+      await notifyBranchVerifier(db, a, tpl).catch(() => {})
+      await notifyGuardianInApp(db, a, { title: 'Your booking is still being arranged', body: `We are still arranging your session on ${sessionWhen(a)}. We will tell you as soon as it is confirmed.` })
+      done += 1
+    } else if (hoursLeft <= RESPONSE_HOURS - 22) {
+      if (await claim('reminder_22h')) { await remindTherapist(db, a, therapist, '22 hours'); done += 1 }
+    } else if (hoursLeft <= RESPONSE_HOURS - 12) {
+      if (await claim('reminder_12h')) { await remindTherapist(db, a, therapist, '12 hours'); done += 1 }
+    }
+  }
+  return done
+}
+async function remindTherapist(db, a, therapist, after) {
+  const title = `Reminder: booking waiting for your answer`
+  const body = `${a.patient_name || 'A patient'} booked ${sessionWhen(a)}. It has been waiting ${after}. Please accept or decline within 24 hours.`
+  await notifyTherapist(db, a, { title, body })
+  if (therapist?.email) await sendEmail({ to: therapist.email, toName: therapist.first_name || undefined, subject: title, html: `<p>${body}</p><p><a href="${(process.env.PUBLIC_APP_URL || 'https://therapypro.app').replace(/\/$/, '')}/therapist/appointments?request=${a._id}">Open the request</a></p>`, plain: body }).catch((e) => console.error('reminder email failed:', e.message))
+}
+
+// The Owner (or branch Manager) gives a request nobody answered to another therapist of the same branch. The paid amount and the slot
+// move with it: no new payment.
+export async function reassignRequest(db, user, appointmentId, employeeId, now = new Date()) {
+  const a = await appointmentById(db, appointmentId)
+  const branch = await branchOfAppointment(db, a)
+  if (!branch || !(user.role === 'Owner' || user.role === 'Super Admin' || (user.role === 'Manager' && String(branch.manager_user_id || '') === String(user._id)))) throw new ReviewError(403, 'FORBIDDEN_BRANCH', 'You cannot reassign this booking.')
+  if (stageOf(a) !== 'awaiting_therapist') throw new ReviewError(409, 'NOT_READY', 'This booking is not waiting for a therapist.')
+  if (!isId(employeeId)) throw new ReviewError(422, 'INVALID_THERAPIST', 'Choose a therapist.')
+  const next = await db.collection('employees').findOne({ _id: new ObjectId(String(employeeId)) })
+  if (!next || next.status !== 'active' || String(next.branch_id) !== String(branch._id) || String(next._id) === String(a.employee_id)) throw new ReviewError(422, 'INVALID_THERAPIST', 'Choose another active therapist of this branch.')
+  const day = await db.collection('therapist_availability').findOne({ therapist: next._id, date: dateKeyOf(a.session_date), is_archived: { $ne: true } })
+  const taken = await db.collection('appointments').findOne(activeSlotFilter(next._id, a.session_date, a.start_time, now, a._id), { projection: { _id: 1 } })
+  if (taken || day?.status === 'skipped') throw new ReviewError(409, 'SLOT_TAKEN', `${next.first_name} is not free at that time. Choose another therapist.`)
+  if (!(await acquireSlotLock(db, slotKey(next._id, a.session_date, a.start_time), a._id, 90 * 24 * HOUR, now))) throw new ReviewError(409, 'SLOT_TAKEN', `${next.first_name} is not free at that time. Choose another therapist.`)
+  const claim = await db.collection('appointments').updateOne({ _id: a._id, employee_id: a.employee_id, status: 'Pending' }, { $set: {
+    employee_id: next._id, therapist_name: [next.first_name, next.last_name].filter(Boolean).join(' '), therapist_role: next.position || a.therapist_role,
+    therapist_response: { status: 'pending', requested_at: now, reassigned_from: a.employee_id }, therapist_response_due_at: new Date(now.getTime() + RESPONSE_HOURS * HOUR), updated_at: now,
+  } })
+  if (!claim.matchedCount) { await releaseSlotLock(db, slotKey(next._id, a.session_date, a.start_time), a._id).catch(() => {}); throw new ReviewError(409, 'ALREADY_DECIDED', 'This booking changed. Refresh the page.') }
+  if (a.employee_id) await releaseSlotLock(db, slotKey(a.employee_id, a.session_date, a.start_time), a._id).catch(() => {})
+  const after = await db.collection('appointments').findOne({ _id: a._id })
+  await notifyTherapist(db, after, { title: `New booking request · ${after.patient_name || 'A patient'}`, body: `${sessionWhen(after)}. The Owner gave this booking to you. Payment is already confirmed. Accept or decline.` })
+  await notifyGuardianInApp(db, after, { title: 'Your therapist changed', body: `${after.therapist_name} will answer your booking for ${sessionWhen(after)}. Your payment stays valid.` })
+  return { already: false, stage: 'awaiting_therapist', appointment: after }
 }
 
 /* ───────── sidebar count ───────── */
 export async function badgeCount(db, role, employee, staff = null, user = null, now = new Date()) {
   const col = db.collection('appointments')
-  if (role === 'Owner' || role === 'Manager') return col.countDocuments({ status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true }, ...(staff ? { employee_id: { $in: staff } } : {}) })
+  if (role === 'Owner' || role === 'Manager') {
+    const filter = { status: 'Pending', payment_state: 'pending_verification', is_archived: { $ne: true }, ...(staff ? { employee_id: { $in: staff } } : {}) }
+    // A branch with a secretary checks its own payments: the Owner's badge counts only what the Owner may still act on.
+    const guarded = await db.collection('branchs').find({ 'secretary.user_id': { $exists: true }, payment_verification: { $ne: 'secretary_and_owner' } }, { projection: { _id: 1 } }).toArray()
+    if (!guarded.length) return col.countDocuments(filter)
+    const blocked = (await db.collection('employees').find({ branch_id: { $in: guarded.map((b) => b._id) } }, { projection: { _id: 1 } }).toArray()).map((e) => e._id)
+    return col.countDocuments({ ...filter, employee_id: { ...(filter.employee_id || {}), $nin: blocked } })
+  }
   if (role === 'Therapist' && employee) {
     return col.countDocuments({ employee_id: employee._id, status: 'Pending', is_archived: { $ne: true }, review_state: { $ne: 'needs_proof' }, payment_state: { $nin: ['awaiting_payment', 'pending_verification', 'expired', 'failed', 'cancelled'] } })
   }

@@ -4,6 +4,7 @@
 import { getDb } from '../mongo.js'
 import { expireStaleHolds } from '../bookingCore.js'
 import { sendHoldReminders } from '../paymentNotifications.js'
+import { sweepTherapistResponses } from '../bookingFlow.js'
 import { expireDue, sendReminders, retryAssignmentEmails } from '../reschedule.js'
 
 export default async function handler(req, res) {
@@ -17,8 +18,9 @@ export default async function handler(req, res) {
     const reminded = await sendHoldReminders(db).catch((e) => { console.error('hold reminders failed:', e.message); return 0 })
     const rescheduleExpired = await expireDue(db).catch((e) => { console.error('reschedule expiry failed:', e.message); return 0 })
     const rescheduleReminded = await sendReminders(db).catch((e) => { console.error('reschedule reminders failed:', e.message); return 0 })
+    const therapistReminders = await sweepTherapistResponses(db).catch((e) => { console.error('therapist reminders failed:', e.message); return 0 })
     await retryAssignmentEmails(db).catch((e) => { console.error('assignment email retry failed:', e.message); return 0 })
-    return res.status(200).json({ released, reminded, rescheduleExpired, rescheduleReminded })
+    return res.status(200).json({ released, reminded, rescheduleExpired, rescheduleReminded, therapistReminders })
   } catch (err) {
     console.error('bookings/expire-holds error:', err)
     return res.status(500).json({ error: 'Could not release holds.' })

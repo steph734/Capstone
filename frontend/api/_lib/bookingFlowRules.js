@@ -56,8 +56,9 @@ export const REJECT_HOLD_HOURS = 24
 export const REJECT_MESSAGE_MAX = 500
 export const OWNER_REJECT_REASONS = [
   { code: 'amount_less', label: 'Amount is less than the fee', message: (fee) => `The amount we received is lower than the session fee. Please upload a new receipt for ${fee} so we can confirm your booking.` },
+  { code: 'amount_more', label: 'Amount is more than the fee', message: (fee) => `The amount we received is higher than the session fee. Please contact the clinic about the difference, then upload the correct receipt for ${fee}.` },
   { code: 'receipt_unclear', label: 'Receipt is unclear', message: () => 'We could not read your receipt clearly. Please upload a clearer screenshot so we can confirm your booking.' },
-  { code: 'reference_not_found', label: 'Reference number not found', message: () => 'We could not find your reference number. Please check it and upload your receipt again.' },
+  { code: 'reference_not_found', label: 'Reference number does not match', message: () => 'We could not find your reference number. Please check it and upload your receipt again.' },
   { code: 'wrong_account', label: 'Wrong account', message: () => 'The payment seems to have gone to a different account. Please check where it was sent and upload the right receipt.' },
   { code: 'other', label: 'Other', message: () => '' },
 ]

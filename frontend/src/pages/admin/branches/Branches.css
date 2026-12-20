@@ -339,3 +339,25 @@
 .br-del-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding-top: 8px; }
 .br-del-check { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: #e3f4e8; color: #17744a; }
 .br-del-done p { margin: 0; font-size: 15px; line-height: 1.55; }
+
+/* Secretary step */
+.br-confirm.wide { max-width: 460px; }
+.brs-effects { margin: 10px 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; }
+.brs-card { display: flex; align-items: center; gap: 14px; border: 1.5px solid #234b3f; border-radius: 14px; padding: 12px 16px; }
+.brs-card .br-link { margin-left: 0; }
+.brs-card .br-link:first-of-type { margin-left: auto; text-decoration: underline; color: #1c3b2f; }
+.br-link.danger { color: #b42318; }
+.brs-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .brs-who small { color: #5c7167; font-size: 13px; }
+.brs-who strong { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.br-avatar.big { width: 46px; height: 46px; }
+.brs-search { position: relative; } .brs-search input { flex: 1; min-width: 0; }
+.brs-sep { border-top: 1px solid #e3ece7; margin: 4px 0; list-style: none; }
+.brm-drop li button.off, .brm-drop li button:disabled { opacity: .55; cursor: not-allowed; }
+.brs-modes { display: flex; flex-direction: column; gap: 10px; }
+.brs-modes button { display: flex; gap: 12px; align-items: flex-start; text-align: left; border: 1.5px solid #dbe8e1; background: #fff; border-radius: 14px; padding: 12px 16px; cursor: pointer; font: inherit; color: inherit; }
+.brs-modes button.on { border-color: #234b3f; background: #eaf5ef; }
+.brs-modes strong { display: flex; align-items: center; gap: 8px; font-size: 14.5px; } .brs-modes small { display: block; color: #5c7167; font-size: 13px; margin-top: 2px; }
+.brs-radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #b9c9c0; flex: none; margin-top: 2px; box-sizing: border-box; }
+.brs-modes button.on .brs-radio { border-color: #234b3f; box-shadow: inset 0 0 0 4px #fff; background: #234b3f; }
+.brs-info { list-style: none; margin: 14px 0 8px; padding: 12px 14px; background: #f1f8f4; border: 1px solid #dcebe3; border-radius: 12px; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; }
+.brs-info li { display: flex; gap: 8px; align-items: flex-start; } .brs-info .ok svg { color: #1f8a5b; margin-top: 3px; } .brs-info .no svg { color: #c13a3a; margin-top: 3px; }

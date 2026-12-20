@@ -3,6 +3,8 @@ import { manilaDateKey } from '../../utils/manilaTime'
 import { useNavigate } from 'react-router-dom'
 import TherapistPageShell from './TherapistPageShell'
 import { getTherapistMenuItems } from './therapistSidebarConfig'
+import SecretaryBanner from './secretary/SecretaryBanner'
+import BranchTeamCard from './secretary/BranchTeamCard'
 import { getAuditLogs } from '../../utils/auditLog'
 import SessionCalendar from './appointments/SessionCalendar'
 import { apptApi } from './appointments/api'
@@ -388,6 +390,8 @@ export default function TherapistDashboard({ user, onLogout, betaTier }) {
       icon="🩺"
       menuItems={getTherapistMenuItems(betaTier)}
     >
+      <SecretaryBanner user={user} />
+      <BranchTeamCard />
       {/* ── KPI Cards ── */}
       <div className="th-kpi-grid">
         {KPI_DATA.map(({ label, value, meta, trend, trendUp, color, Icon, path, loading, error }) => (

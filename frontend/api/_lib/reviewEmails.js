@@ -130,21 +130,25 @@ export function buildProcessingEmail(v) {
   return { subject, html, text }
 }
 
-// "New appointment request": sent to the THERAPIST once the Owner has verified the payment, asking them to accept or decline.
-// view: { therapistName, patient, dateShort, dateLong, timeLabel, sessionType, clinic }
+// "New booking to review": sent to the THERAPIST once the branch (secretary or Owner) has checked the payment.
+// view: { therapistName, patient, dateShort, dateLong, timeLabel, sessionType, branch, confirmedBy, amount, appointmentId }
+// The buttons only open the app (login required). Nothing is accepted or declined from a bare email link, and the email never
+// carries the receipt, a reference number or a phone number.
 export function buildTherapistRequestEmail(v) {
-  const subject = `New appointment request for ${v.dateShort}: please accept or decline`
-  const list = [['Patient', v.patient], ['Date', v.dateLong], ['Time', v.timeLabel], ['Session · Clinic', [v.sessionType, v.clinic || 'Main Clinic'].filter(Boolean).join(' · ')]]
+  const subject = `New booking to review: ${v.patient || 'a patient'}, ${v.dateShort}`
+  const link = `${appBase()}/therapist/appointments${v.appointmentId ? `?request=${v.appointmentId}` : ''}`
+  const list = [['Patient', v.patient], ['Session', v.sessionType], ['Date and time', [v.dateLong, v.timeLabel].filter(Boolean).join(' · ')], ['Branch', v.branch || v.clinic || 'Main Clinic'], ['Payment', [v.amount, v.confirmedBy ? `confirmed by ${v.confirmedBy}` : 'confirmed'].filter(Boolean).join(' · ')]]
   const body = `
-        <p style="margin:0 0 20px;font-size:14px;line-height:1.6;">The clinic has verified the payment for this appointment request. <strong>Please accept or decline it</strong> so the family knows whether the session is on.</p>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.6;">A parent booked a session with you. The branch already checked the payment. <strong>Please accept or decline in the app.</strong></p>
         <table style="width:100%;border-collapse:collapse;font-size:14px;">${rows(list)}</table>
-        <div style="margin:20px 0 0;border:1px solid #f3d284;background:#fff8e6;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.6;color:#7a4a06;">The booking is not confirmed until you accept it. Open Appointments to accept or decline.</div>`
-  const html = shell({ heading: 'New appointment request', greeting: `Hello ${v.therapistName || 'there'},`, body, button: { label: 'Review the request', href: `${appBase()}/therapist/appointments` }, footer: 'You are receiving this because an appointment was booked with you on TherapyPro.' })
+        <p style="margin:16px 0 0;text-align:center;font-size:13px;"><a href="${esc(link)}" style="color:#b42318;font-weight:700;text-decoration:none;border:1px solid #f1c0c0;border-radius:10px;padding:9px 18px;display:inline-block;">Decline</a></p>
+        <div style="margin:20px 0 0;border:1px solid #f3d284;background:#fff8e6;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.6;color:#7a4a06;">Please answer within 24 hours. If you do not, the Owner is alerted and the parent is told it is still being arranged.</div>`
+  const html = shell({ heading: 'New booking to review', greeting: `Hi ${v.therapistName || 'there'},`, body, button: { label: 'Accept booking', href: link }, footer: 'You are receiving this because a booking was made with you on TherapyPro.' })
   const text = [
-    `Hello ${v.therapistName || 'there'},`, '',
-    'The clinic has verified the payment for this appointment request. Please accept or decline it so the family knows whether the session is on.', '',
+    `Hi ${v.therapistName || 'there'},`, '',
+    'A parent booked a session with you. The branch already checked the payment. Please accept or decline in the app.', '',
     ...list.filter(([, x]) => x).map(([k, x]) => `${k}: ${x}`), '',
-    'The booking is not confirmed until you accept it.', `Review the request: ${appBase()}/therapist/appointments`,
+    'Please answer within 24 hours.', `Open the request: ${link}`,
   ].join('\n')
   return { subject, html, text }
 }

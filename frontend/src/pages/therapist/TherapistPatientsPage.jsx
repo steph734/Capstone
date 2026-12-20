@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Users, UserCheck, CalendarCheck, Clock, Search, Plus, ChevronLeft, ChevronRight, AlertTriangle, RefreshCw, UserPlus, Check, Minus, Archive, Trash2 } from 'lucide-react'
 import TherapistPageShell from './TherapistPageShell'
 import { getTherapistMenuItems } from './therapistSidebarConfig'
+import SecretaryBanner from './secretary/SecretaryBanner'
 import { patientsApi } from './patients/api'
 import { fmtDay } from './patients/format'
 import { Avatar, StatusBadge, useToast, DateInput } from './patients/ui'
@@ -156,6 +157,7 @@ export default function TherapistPatientsPage({ user, onLogout, betaTier }) {
   return (
     <TherapistPageShell user={user} onLogout={onLogout} title="My Patients" subtitle="Track your assigned patients and current progress" icon="" menuItems={getTherapistMenuItems(betaTier)}>
       <div className="pm-page">
+        <SecretaryBanner user={user} />
         <div className="pm-stats">
           <StatCard icon={Users} tone="violet" value={counts.total} label="Total patients" />
           <StatCard icon={UserCheck} tone="green" value={counts.active} label="Active" />

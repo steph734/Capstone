@@ -23,6 +23,9 @@ const branchSchema = new mongoose.Schema(
     owner_user_id: { type: mongoose.Schema.Types.ObjectId },
     manager_user_id: { type: mongoose.Schema.Types.ObjectId },
     manager_invite: { type: mongoose.Schema.Types.Mixed },
+    // Branch secretary (see branchSecretary.js): who checks payments. Written only through that module.
+    secretary: { type: mongoose.Schema.Types.Mixed },
+    payment_verification: { type: String, enum: ['secretary_only', 'secretary_and_owner'] },
 
     // Tax & invoice details of THIS branch. All optional; never stored as '' (the collection validator rejects it).
     tin: { type: String, trim: true },

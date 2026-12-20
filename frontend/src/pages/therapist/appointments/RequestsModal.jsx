@@ -7,6 +7,13 @@ import { Avatar, Modal, Skeleton } from './ui'
 import { ConfirmDialog, DoneDialog } from './ReviewDialogs'
 import { peso, stamp, fmt12 } from './format'
 
+const DECLINE_REASONS = [
+  { code: 'not_available', label: 'Not available at that time' },
+  { code: 'outside_specialty', label: 'Outside my specialty' },
+  { code: 'on_leave', label: 'On leave' },
+  { code: 'other', label: 'Other' },
+]
+
 // The therapist's day for the requested date, so a clash is easy to see.
 function DaySchedule({ request }) {
   const [state, setState] = useState({ day: null, error: false })
@@ -40,6 +47,8 @@ export default function RequestsModal({ initialId, onClose, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [flowError, setFlowError] = useState('')
   const [reason, setReason] = useState('')
+  const [reasonCode, setReasonCode] = useState('not_available')
+  const [note, setNote] = useState('') // optional message for the parent on accept
   useIdleBusy('review', busy) // never time the session out while a decision is being saved
 
   const load = useCallback(async () => {
@@ -47,7 +56,7 @@ export default function RequestsModal({ initialId, onClose, onChanged }) {
   }, [])
   useEffect(() => { load() }, [load])
   useEffect(() => { if (items?.length && !items.some((r) => r.id === selected)) setSelected(items[0].id) }, [items, selected])
-  useEffect(() => { setFlow(null); setReason(''); setFlowError('') }, [selected])
+  useEffect(() => { setFlow(null); setReason(''); setNote(''); setReasonCode('not_available'); setFlowError('') }, [selected])
   useEffect(() => { // nothing left: say so, then close
     if (items && items.length === 0) { const t = setTimeout(onClose, 1500); return () => clearTimeout(t) }
     return undefined
@@ -60,7 +69,9 @@ export default function RequestsModal({ initialId, onClose, onChanged }) {
   const run = async (kind) => {
     setBusy(true); setFlowError('')
     try {
-      const out = await flowApi.respond(current.id, kind, kind === 'decline' ? reason.trim() : undefined)
+      const label = DECLINE_REASONS.find((r) => r.code === reasonCode)?.label || ''
+      const text = kind === 'decline' ? [label, reason.trim()].filter(Boolean).join(': ') : note.trim()
+      const out = await flowApi.respond(current.id, kind, text || undefined)
       setFlow({ kind, stage: 'done', out })
     } catch (e) {
       setFlowError(e.message || 'That did not work. Please try again.')
@@ -100,7 +111,7 @@ export default function RequestsModal({ initialId, onClose, onChanged }) {
             </ul>
             {current && (
               <div className="ap-reqm-detail">
-                <div className="ap-reqm-who"><Avatar id={current.id} name={current.patientName} size={52} /><div><h3>{current.patientName}</h3><p>{[current.condition, current.guardianName && `Guardian: ${current.guardianName}`].filter(Boolean).join(' · ')}</p></div>{pay && <span className="ap-verified"><ShieldCheck size={14} aria-hidden="true" /> Payment verified by Owner</span>}</div>
+                <div className="ap-reqm-who"><Avatar id={current.id} name={current.patientName} size={52} /><div><h3>{current.patientName}</h3><p>{[current.condition, current.guardianName && `Guardian: ${current.guardianName}`].filter(Boolean).join(' · ')}</p></div>{pay && <span className="ap-verified"><ShieldCheck size={14} aria-hidden="true" /> Payment confirmed{pay.verifiedBy ? ` by ${pay.verifiedBy}` : ''}</span>}</div>
                 <dl className="ap-facts">
                   <div><dt>Service</dt><dd>{current.sessionType || 'Session'}</dd></div>
                   <div><dt>Date</dt><dd>{current.dateLong}</dd></div>
@@ -113,7 +124,7 @@ export default function RequestsModal({ initialId, onClose, onChanged }) {
                   <div className="ap-paid-box">
                     <ShieldCheck size={26} aria-hidden="true" />
                     <div>
-                      <strong>{pay.verifiedBy ? 'Owner confirmed this payment' : 'Payment confirmed'}</strong>
+                      <strong>{pay.verifiedBy ? `${pay.verifiedByRole === 'secretary' ? 'The branch secretary' : 'The Owner'} confirmed this payment` : 'Payment confirmed'}</strong>
                       <span>{peso(pay.amount)} via {pay.methodLabel}{pay.referenceDisplay ? ` · Ref ${pay.referenceDisplay}` : ''}</span>
                       {pay.verifiedAt && <span>Verified {stamp(pay.verifiedAt)}{pay.verifiedBy ? ` by ${pay.verifiedBy}` : ''}</span>}
                     </div>
@@ -133,7 +144,9 @@ export default function RequestsModal({ initialId, onClose, onChanged }) {
       </Modal>
 
       {current && kind === 'accept' && stage === 'confirm' && (
-        <ConfirmDialog title="Accept this appointment?" subtitle="The guardian is emailed the confirmation." tone="primary" confirmLabel="Yes, accept" busy={busy} error={flowError} onConfirm={() => run('accept')} onCancel={cancel}>
+        <ConfirmDialog title="Accept this appointment?" subtitle="It is confirmed and added to your calendar. The parent is emailed." tone="primary" confirmLabel="Yes, accept" busy={busy} error={flowError} onConfirm={() => run('accept')} onCancel={cancel}>
+          <label className="ap-label" htmlFor="ap-acc-note">Note for the parent <span className="ap-muted">(optional)</span></label>
+          <textarea id="ap-acc-note" className="ap-input" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: please bring the last progress report." />
           <div className="ap-summary"><div><span>Patient</span><strong>{current.patientName}</strong></div><div><span>Date</span><strong>{current.dateLong}</strong></div><div><span>Time</span><strong>{current.timeLabel}</strong></div><div><span>Service</span><strong>{current.sessionType || 'Session'}</strong></div></div>
         </ConfirmDialog>
       )}
@@ -141,8 +154,10 @@ export default function RequestsModal({ initialId, onClose, onChanged }) {
         <DoneDialog tone="ok" title="Appointment accepted" message={`${current.patientName} is confirmed for ${current.dateTab}, ${current.timeLabel}.`} warning={flow.out?.warning?.message} primary={{ label: 'Done', onClick: finish }} onClose={finish} />
       )}
       {current && kind === 'decline' && stage === 'confirm' && (
-        <ConfirmDialog title="Decline this appointment?" subtitle={pay ? 'The payment is marked for refund. The guardian and the Owner are told.' : 'The guardian and the Owner are told.'} tone="danger" confirmLabel="Yes, decline" busy={busy} error={flowError} onConfirm={() => run('decline')} onCancel={cancel}>
-          <label className="ap-label" htmlFor="ap-dec-msg">Reason <span className="ap-muted">(optional)</span></label>
+        <ConfirmDialog title="Decline this appointment?" subtitle={pay ? 'The time is released and the payment shows "Refund due" for the branch. The parent is told and can pick another time or ask for a refund.' : 'The time is released. The parent is told.'} tone="danger" confirmLabel="Yes, decline" busy={busy} error={flowError} onConfirm={() => run('decline')} onCancel={cancel}>
+          <label className="ap-label" htmlFor="ap-dec-code">Reason</label>
+          <select id="ap-dec-code" className="ap-input" value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>{DECLINE_REASONS.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}</select>
+          <label className="ap-label" htmlFor="ap-dec-msg">Note for the parent <span className="ap-muted">(optional)</span></label>
           <textarea id="ap-dec-msg" className="ap-input" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </ConfirmDialog>
       )}

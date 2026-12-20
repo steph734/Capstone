@@ -9,7 +9,10 @@ const post = async (action, body) => { const out = await authFetch(at(action), {
 export const flowApi = {
   badge: () => authFetch(at('badge')),
   ownerQueue: () => authFetch(at('ownerPaymentQueue')),
-  verify: (appointmentId) => post('ownerVerifyPayment', { appointmentId }),
+  verify: (appointmentId, receivedCentavos) => post('ownerVerifyPayment', { appointmentId, ...(Number.isInteger(receivedCentavos) ? { receivedCentavos } : {}) }),
+  secretaryStatus: () => authFetch(at('secretaryStatus')),
+  branchTeam: () => authFetch(at('branchTeam')),
+  reassign: (appointmentId, employeeId) => post('reassignRequest', { appointmentId, employeeId }),
   reject: (appointmentId, reason, message) => post('ownerRejectPayment', { appointmentId, reason, message }),
   respond: (appointmentId, action, reason) => post('therapistRespond', { appointmentId, action, reason }),
   guardianBookings: () => authFetch(at('guardianBookings')),

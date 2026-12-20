@@ -17,8 +17,8 @@ export default function RequestsToReview({ data, loading, error, onOpen, onRetry
       <div className="ap-req-main">
         <div className="ap-req-line"><strong>{r.patientName}</strong>
           {canReview
-            ? <span className="ap-verified"><ShieldCheck size={13} aria-hidden="true" /> {r.payment ? 'Payment verified by Owner' : 'Pay at the clinic'}</span>
-            : <span className="ap-waiting"><Lock size={12} aria-hidden="true" /> Waiting for Owner payment check</span>}
+            ? <span className="ap-verified"><ShieldCheck size={13} aria-hidden="true" /> {r.payment ? `Payment ${peso(r.payment.amount)} confirmed${r.payment.verifiedBy ? ` by ${r.payment.verifiedBy}` : ''}` : 'Pay at the clinic'}</span>
+            : <span className="ap-waiting"><Lock size={12} aria-hidden="true" /> Waiting for the payment check</span>}
         </div>
         <p className="ap-req-sub">{[r.condition, r.guardianName && `Guardian: ${r.guardianName}`].filter(Boolean).join(' · ')}</p>
         <p className="ap-req-meta">
@@ -29,29 +29,30 @@ export default function RequestsToReview({ data, loading, error, onOpen, onRetry
       </div>
       <div className="ap-req-side">
         {r.amount != null && <strong className="ap-money">{peso(r.amount)}</strong>}
+        {canReview && r.respondBy && <span className="ap-amber-pill"><Clock size={12} aria-hidden="true" /> Reply within 24 hours</span>}
         <span>Requested {stamp(r.requestedAt)}</span>
       </div>
       {canReview
-        ? <button type="button" className="ap-btn primary" onClick={(e) => onOpen(r.id, e.currentTarget)}>Review <ChevronRight size={15} aria-hidden="true" /></button>
+        ? <button type="button" className="ap-btn primary" onClick={(e) => onOpen(r.id, e.currentTarget)}>Answer <ChevronRight size={15} aria-hidden="true" /></button>
         : <button type="button" className="ap-btn light" disabled>Not ready yet</button>}
     </li>
   )
   return (
     <section className="ap-reqs" aria-label="Requests to review">
       <div className="ap-reqs-head">
-        <h2>Requests to review</h2>
-        <span className="ap-amber-pill"><Clock size={13} aria-hidden="true" /> {data.total} {data.total === 1 ? 'needs' : 'need'} your response</span>
-        <span className="ap-waiting">{data.waitingOwner || 0} waiting for Owner</span>
+        <h2>Booking requests</h2>
+        <span className="ap-amber-pill"><Clock size={13} aria-hidden="true" /> {data.total} {data.total === 1 ? 'needs' : 'need'} your answer</span>
+        <span className="ap-waiting">{data.waitingOwner || 0} waiting for the payment check</span>
         {data.total > ready.length && <button ref={seeAll} type="button" className="ap-seeall" onClick={(e) => onOpen(null, e.currentTarget)}>See all {data.total} <ChevronRight size={15} aria-hidden="true" /></button>}
       </div>
       {ready.length > 0 && <ul className="ap-card ap-req-list">{ready.map((r) => row(r, true))}</ul>}
       {waiting.length > 0 && (
         <>
-          <h3 className="ap-waiting-title">Waiting for Owner payment check</h3>
+          <h3 className="ap-waiting-title">Waiting for the payment check</h3>
           <ul className="ap-card ap-req-list">{waiting.map((r) => row(r, false))}</ul>
         </>
       )}
-      <p className="ap-flow-note"><Info size={15} aria-hidden="true" /> The Owner checks each payment first. The request then shows up here for you to accept or decline.</p>
+      <p className="ap-flow-note"><Info size={15} aria-hidden="true" /> The branch checks each payment first. Paid and checked bookings show up here for you to accept or decline. Accept to lock the slot.</p>
     </section>
   )
 }

@@ -191,6 +191,8 @@ export function serializeBranch(b, { stats, people = new Map() }) {
     owner: person(owner),
     manager: person(manager),
     managerInvite: isMain || manager ? null : inviteSummary(b.manager_invite), // never the token hash
+    secretary: b.secretary?.employee_id ? { employeeId: String(b.secretary.employee_id), userId: String(b.secretary.user_id), name: people.get(String(b.secretary.user_id))?.full_name || 'Secretary', assignedAt: b.secretary.assigned_at || null } : null,
+    paymentVerification: b.payment_verification === 'secretary_and_owner' ? 'secretary_and_owner' : 'secretary_only',
     needsManager: !isMain && !manager && status !== 'Archived',
     missing: status === 'Under review' || status === 'Draft' ? missingRequirements(b, hasPerson(b)) : [],
     declineReason: b.decline_reason || '',
@@ -251,7 +253,7 @@ export async function resolveOwner(db, owner) {
   return { owner_id: null, owner_invite_email: email }
 }
 
-export const loadPeople = (db, branches) => loadOwners(db, branches.flatMap((b) => [b.owner_user_id, b.owner_id, b.manager_user_id]))
+export const loadPeople = (db, branches) => loadOwners(db, branches.flatMap((b) => [b.owner_user_id, b.owner_id, b.manager_user_id, b.secretary?.user_id]))
 
 export async function loadOwners(db, ids) {
   const list = [...new Set(ids.filter(Boolean).map(String))]

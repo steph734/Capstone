@@ -6,12 +6,14 @@ import { authFetch } from '../../../utils/session'
 import { DAYS, PROVINCES, SERVICES, defaultHours, isEmail, isPhPhone } from './branchConstants'
 import TaxBillingSection from './TaxBillingSection'
 import ManagerStep from './ManagerStep'
+import SecretaryStep from './SecretaryStep'
 import {
   billingErrors, billingFromBranch, payloadBilling, tinChangeNeedsConfirm, tinRequired,
 } from './billingFields'
 
 // Step 2 is the Owner on the main branch, the Manager everywhere else.
-const stepsFor = (isMain) => ['Branch details', isMain ? 'Owner' : 'Manager', 'Services & hours']
+// Editing an existing branch adds the Secretary step (staff of the branch exist by then).
+const stepsFor = (isMain, editing) => ['Branch details', isMain ? 'Owner' : 'Manager', ...(editing ? ['Secretary'] : []), 'Services & hours']
 
 // Which step each server-side field error belongs to.
 const stepOfField = (key) => {
@@ -35,6 +37,7 @@ function formFromBranch(b) {
     manager: { mode: b?.managerInvite ? 'invite' : 'existing', userId: b?.manager?.id || '', email: '' },
     services: b?.services || [],
     hours: b?.hours || defaultHours(),
+    secretary: { employeeId: b?.secretary?.employeeId || '', mode: b?.paymentVerification || 'secretary_only' },
   }
 }
 
@@ -101,7 +104,9 @@ function IconInput({ icon: Icon, error, ...props }) {
 export default function AddBranchModal({ branch, owners, existingBranches, onClose, onSaved, initialSection, onManagerChanged }) {
   const editing = Boolean(branch)
   const isMain = branch?.isMain === true
-  const STEPS = stepsFor(isMain)
+  const STEPS = stepsFor(isMain, editing)
+  const ids = editing ? [0, 1, 3, 2] : [0, 1, 2] // the logical step behind each position (3 = Secretary)
+  const [confirmSecretary, setConfirmSecretary] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
   const isDraftOrNew = !editing || branch.status === 'Draft'
   const initial = useMemo(() => formFromBranch(branch), [branch])
@@ -112,6 +117,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
   // The TIN is required to set a branch Active; the red state shows as soon as Active is chosen with no TIN.
   const needTin = tinRequired({ editing, branch, status: form.status })
   const [step, setStep] = useState(0)
+  const logical = ids[step]
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
@@ -170,6 +176,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
     draft,
   })
 
+  const secretaryChanged = editing && (form.secretary.employeeId !== (branch.secretary?.employeeId || '') || form.secretary.mode !== (branch.paymentVerification || 'secretary_only'))
   const send = async (draft) => {
     setSaving(true)
     setFormError('')
@@ -178,11 +185,22 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
         method: editing ? 'PATCH' : 'POST',
         body: payload(draft),
       })
-      onSaved(data.branch, draft ? 'draft' : editing ? 'updated' : 'created', data.warning)
+      let saved = data.branch
+      if (editing && !draft && secretaryChanged) {
+        try {
+          const out = await authFetch(`/api/branches/${branch.id}/secretary`, { method: 'PUT', body: { employeeId: form.secretary.employeeId || null, paymentVerification: form.secretary.mode } })
+          saved = { ...saved, secretary: out.secretary ? { employeeId: out.secretary.employeeId, userId: out.secretary.userId, name: out.secretary.name, assignedAt: out.secretary.assignedAt } : null, paymentVerification: out.paymentVerification }
+        } catch (err) {
+          setFormError(`The branch was saved, but the secretary was not: ${err.message}`)
+          setStep(ids.indexOf(3)); setSaving(false)
+          return
+        }
+      }
+      onSaved(saved, draft ? 'draft' : editing ? 'updated' : 'created', data.warning)
     } catch (err) {
       if (err.fields && Object.keys(err.fields).length) {
         setErrors((cur) => ({ ...cur, ...err.fields }))
-        setStep(Math.min(...Object.keys(err.fields).map(stepOfField)))
+        setStep(Math.min(...Object.keys(err.fields).map((k) => ids.indexOf(stepOfField(k)))))
       }
       setFormError(err.message)
       setSaving(false)
@@ -190,7 +208,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
   }
 
   const goNext = () => {
-    const e = validateStep(step, form, { takenNames, isDraftOrNew, needTin, isMain, branch })
+    const e = validateStep(logical, form, { takenNames, isDraftOrNew, needTin, isMain, branch })
     setErrors(e)
     if (Object.keys(e).length) return
     setStep((s) => s + 1)
@@ -198,16 +216,18 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
 
   const submit = () => {
     const all = {}
-    for (let s = 0; s < STEPS.length; s += 1) Object.assign(all, validateStep(s, form, { takenNames, isDraftOrNew, needTin, isMain, branch }))
+    for (const l of ids) Object.assign(all, validateStep(l, form, { takenNames, isDraftOrNew, needTin, isMain, branch }))
     setErrors(all)
     const keys = Object.keys(all)
-    if (keys.length) { setStep(Math.min(...keys.map(stepOfField))); return }
+    if (keys.length) { setStep(Math.min(...keys.map((k) => ids.indexOf(stepOfField(k))))); return }
     // Changing the TIN of an Active branch only affects NEW invoices: confirm first.
     if (tinChangeNeedsConfirm({ editing, branch, tin: form.tin })) { setConfirmTin(true); return }
     // Replacing a Manager takes their access away: confirm first.
     if (!isMain && branch?.manager && form.manager.mode === 'existing' && form.manager.userId && form.manager.userId !== branch.manager.id) { setConfirmReplace(true); return }
-    send(false)
+    go()
   }
+  // Changing, assigning or removing the secretary changes who can see payments: say what happens first.
+  const go = () => { if (secretaryChanged) setConfirmSecretary(true); else send(false) }
 
   const saveDraft = () => {
     const name = form.name.trim()
@@ -250,7 +270,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
         </div>
 
         <div className="br-modal-body">
-          {step === 0 && (
+          {logical === 0 && (
             <>
               <p className="br-eyebrow">Branch details</p>
               <Field label="Branch name" htmlFor="br-name" error={errors.name} hint="Shown to owners, therapists and patients.">
@@ -302,7 +322,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
             </>
           )}
 
-          {step === 1 && (isMain ? (
+          {logical === 1 && (isMain ? (
             <>
               <p className="br-eyebrow">Branch owner</p>
               <Field label="Owner account" htmlFor="br-owner" error={errors.owner} hint="The Owner sees every branch. Only an existing Owner account can be chosen.">
@@ -318,7 +338,9 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
             <ManagerStep branch={branch} value={form.manager} error={errors.manager} onChange={(v) => set('manager', v)} onChanged={onManagerChanged} />
           ))}
 
-          {step === 2 && (
+          {logical === 3 && <SecretaryStep branch={branch} value={form.secretary} onChange={(v) => set('secretary', v)} />}
+
+          {logical === 2 && (
             <>
               <p className="br-eyebrow">Services offered</p>
               <div className="br-chips" role="group" aria-label="Services offered">
@@ -387,7 +409,7 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
               <p>Invoices already sent keep the old TIN. Only new invoices use the new one.</p>
               <div className="br-confirm-actions">
                 <button type="button" className="br-btn btn-line" onClick={() => setConfirmTin(false)} autoFocus>Keep the old TIN</button>
-                <button type="button" className="br-btn primary" onClick={() => { setConfirmTin(false); send(false) }}>Change TIN</button>
+                <button type="button" className="br-btn primary" onClick={() => { setConfirmTin(false); go() }}>Change TIN</button>
               </div>
             </div>
           </div>
@@ -400,11 +422,42 @@ export default function AddBranchModal({ branch, owners, existingBranches, onClo
               <p className="brm-warn">{branch?.manager?.name} will lose access to {branch?.name} right away.</p>
               <div className="br-confirm-actions">
                 <button type="button" className="br-btn btn-line" onClick={() => setConfirmReplace(false)} autoFocus>Keep {branch?.manager?.name}</button>
-                <button type="button" className="br-btn primary" onClick={() => { setConfirmReplace(false); send(false) }}>Replace manager</button>
+                <button type="button" className="br-btn primary" onClick={() => { setConfirmReplace(false); go() }}>Replace manager</button>
               </div>
             </div>
           </div>
         )}
+
+        {confirmSecretary && (() => {
+          const empty = !form.secretary.employeeId
+          return (
+            <div className="br-confirm-layer" role="alertdialog" aria-labelledby="br-sec-title">
+              <div className="br-confirm wide">
+                <h3 id="br-sec-title">{empty ? `Remove ${branch.secretary?.name || 'the secretary'} as secretary?` : branch.secretary ? 'Change the secretary?' : 'Assign a secretary?'}</h3>
+                <ol className="brs-effects">
+                  {empty ? (
+                    <>
+                      <li>They can no longer verify payments for {branch.name}.</li>
+                      <li>Their Secretary tag is removed.</li>
+                      <li>Payments waiting for a check go to the Owner.</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>The new secretary gets a <b>Payments to verify</b> page for {branch.name} and can confirm or reject payments.</li>
+                      <li>A <b>Secretary</b> tag shows on their profile and in the {branch.name} team.</li>
+                      <li>They are notified in the app and by email. Nothing changes in their therapist work.</li>
+                      <li>Payments already waiting move to them. {form.secretary.mode === 'secretary_only' ? 'The Owner can still view them.' : 'The Owner can still confirm them too.'}</li>
+                    </>
+                  )}
+                </ol>
+                <div className="br-confirm-actions">
+                  <button type="button" className="br-btn btn-line" onClick={() => setConfirmSecretary(false)} autoFocus>Cancel</button>
+                  <button type="button" className="br-btn primary" onClick={() => { setConfirmSecretary(false); send(false) }}>{empty ? 'Remove secretary' : branch.secretary ? 'Change secretary' : 'Assign secretary'}</button>
+                </div>
+              </div>
+            </div>
+          )
+        })()}
 
         {confirmDiscard && (
           <div className="br-confirm-layer" role="alertdialog" aria-labelledby="br-discard-title">

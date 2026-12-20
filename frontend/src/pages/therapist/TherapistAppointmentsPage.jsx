@@ -54,6 +54,9 @@ export default function TherapistAppointmentsPage({ user, onLogout, betaTier }) 
   const [page, setPage] = useState(1)
   const [toast, setToast] = useState('')
   const [dlg, setDlg] = useState(null) // { type, appt?, id? }
+  const [urlParams] = useSearchParams()
+  const requestFromLink = urlParams.get('request') // the email and the bell link to /therapist/appointments?request=<id> (login required)
+  useEffect(() => { if (requestFromLink && /^[a-f0-9]{24}$/i.test(requestFromLink)) setDlg({ type: 'requests', id: requestFromLink }) }, [requestFromLink])
   const [rec, setRec] = useState(null) // the appointment a recommendation is being written for
   const [newOpen, setNewOpen] = useState(false)
   const [newInfo, setNewInfo] = useState(null)

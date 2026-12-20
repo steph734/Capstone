@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, ChevronRight, Info, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, Eye, Info, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import ReceiptThumb from '../../components/requests/ReceiptThumb'
 import useDialogA11y from '../../components/payments/useDialogA11y'
 import { flowApi } from '../../utils/bookingFlowApi'
@@ -21,7 +21,9 @@ const OUTCOME = {
   sent_back: ['Sent back to guardian', 'warn'],
   needs: ['Needs check', 'warn'],
 }
-const Chip = ({ kind }) => { const [label, tone] = OUTCOME[kind] || OUTCOME.sent; return <span className={`pcq-chip ${tone}`}>{label}</span> }
+const Chip = ({ kind, who }) => {
+  if (kind === 'needs' && who) return <span className="pcq-chip blue">Waiting for {who}</span>
+  const [label, tone] = OUTCOME[kind] || OUTCOME.sent; return <span className={`pcq-chip ${tone}`}>{label}</span> }
 const byPaid = (a, b) => new Date(a.proof.paidAt || 0) - new Date(b.proof.paidAt || 0)
 
 // One row of the panel: a payment that needs a check (Review button) or one that was already reviewed (status chip).
@@ -34,13 +36,15 @@ function PanelRow({ r, reviewed, onReview, onOpen }) {
       <span className="pcq-who pcq-a-who"><strong>{r.patientName}</strong><em>{day(r.date)} &middot; {fmt12(r.start)}</em></span>
       <span className="pcq-line2">
         <span className="pcq-service pcq-a-svc">{r.service}</span>
-        <span className="pcq-meta pcq-a-meta">{proof.methodLabel} &middot; {proof.paidAt ? clock(proof.paidAt) : 'reviewed'}</span>
+        <span className="pcq-meta pcq-a-meta">{proof.methodLabel} &middot; {proof.paidAt ? clock(proof.paidAt) : 'reviewed'}{reviewed && r.reviewedBy ? ` · by ${r.reviewedBy}` : ''}</span>
       </span>
       <b className="pcq-money pcq-a-amt">{proof.amountCentavos != null ? pesoFromCentavos(proof.amountCentavos) : ''}</b>
       <span className="pcq-a-act">
         {reviewed
           ? <button type="button" className="pcq-chipbtn" onClick={() => onOpen(r.id)} aria-label={`View ${r.patientName}'s payment`}><Chip kind={r.outcome} /></button>
-          : <button type="button" className="pcq-btn primary" onClick={() => onReview(r.id)}><span>Review</span><span className="pcq-btn-long"> payment</span> <ChevronRight size={16} aria-hidden="true" /></button>}
+          : r.canReview === false
+            ? <button type="button" className="pcq-btn" onClick={() => onReview(r.id)}><Eye size={16} aria-hidden="true" /> View</button>
+            : <button type="button" className="pcq-btn primary" onClick={() => onReview(r.id)}><span>Review</span><span className="pcq-btn-long"> payment</span> <ChevronRight size={16} aria-hidden="true" /></button>}
       </span>
     </li>
   )
@@ -51,6 +55,8 @@ function PanelRow({ r, reviewed, onReview, onOpen }) {
 export function PaymentQueuePanel({ items, reviewed = [], onReview, onSeeAll }) {
   const total = items.length + reviewed.length
   if (!total) return null
+  const handler = items.find((i) => i.handledBy)?.handledBy || reviewed.find((r) => r.verifiedByRole === 'secretary')?.reviewedBy || null
+  const waitingForSecretary = items.filter((i) => i.canReview === false).length
   const needs = [...items].sort(byPaid)
   const rows = []
   if (needs[0]) rows.push({ r: needs[0], reviewed: false })
@@ -63,12 +69,14 @@ export function PaymentQueuePanel({ items, reviewed = [], onReview, onSeeAll }) 
       <header>
         <span className="pcq-tile"><ShieldCheck size={20} aria-hidden="true" /></span>
         <h2>Payments to verify</h2>
-        {items.length > 0 && <span className="pcq-count"><span className="pcq-long">{items.length} {items.length === 1 ? 'needs' : 'need'} your check</span><span className="pcq-short">{items.length} to check</span></span>}
+        {items.length > 0 && <span className="pcq-count"><span className="pcq-long">{waitingForSecretary === items.length ? `${waitingForSecretary} waiting for the secretary` : `${items.length - waitingForSecretary} ${items.length - waitingForSecretary === 1 ? 'needs' : 'need'} your check`}</span><span className="pcq-short">{items.length} to check</span></span>}
+        {handler && <span className="pcq-handler"><span className="pcq-face sm" aria-hidden="true">{initials(handler)}</span>Handled by {handler} &middot; Secretary</span>}
         <button type="button" className="pcq-seeall" onClick={() => onSeeAll(null)}>See all<span className="pcq-total"> ({total})</span> <ChevronRight size={16} aria-hidden="true" /></button>
       </header>
       <ul>
         {rows.map(({ r, reviewed: rev }) => <PanelRow key={r.id} r={r} reviewed={rev} onReview={onReview} onOpen={onSeeAll} />)}
       </ul>
+      {handler && <p className="pcq-foot-note"><Info size={15} aria-hidden="true" /> Payments are confirmed by the branch secretary. You can change this under Branches &gt; Edit branch &gt; Secretary.</p>}
     </section>
   )
 }
@@ -209,7 +217,7 @@ function ListItem({ r, kind, on, onPick, onKey }) {
       <button type="button" data-pay-id={r.id} className={on ? 'on' : ''} aria-current={on} onClick={() => onPick(r.id)} onKeyDown={onKey}>
         <Face name={r.patientName} />
         <span className="pcq-who"><strong>{r.patientName}</strong><em>{day(r.date)} · {fmt12(r.start)}</em></span>
-        <span className="pcq-right"><b className="pcq-money">{money != null ? pesoFromCentavos(money) : ''}</b><Chip kind={kind === 'needs' ? 'needs' : r.outcome} /></span>
+        <span className="pcq-right"><b className="pcq-money">{money != null ? pesoFromCentavos(money) : ''}</b><Chip kind={kind === 'needs' ? 'needs' : r.outcome} who={kind === 'needs' && r.canReview === false ? r.handledBy : null} /></span>
       </button>
     </li>
   )
@@ -324,12 +332,16 @@ export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, o
         </ul>
         {error && <p className="pcq-error" role="alert">{error}</p>}
       </div>
+      {shown.canReview === false ? (
+        <div className="pcq-foot"><p>{shown.handledBy ? `${shown.handledBy}, the branch secretary, checks this payment.` : 'The branch secretary checks this payment.'} You can view it but not confirm or reject it.</p></div>
+      ) : (
       <div className="pcq-foot">
         <button type="button" className="pcq-btn soft" onClick={() => setRejecting({ item: shown })} disabled={busy}>Reject</button>
         <p>After you confirm, the therapist is asked to accept the booking.</p>
         <button type="button" className="pcq-btn primary" disabled={busy || failed.length > 0} title={failed.length ? failed[0].label : undefined}
           onClick={() => { setError(''); setConfirming(shown) }}><Check size={18} aria-hidden="true" /> Confirm payment</button>
       </div>
+      )}
     </>
   ) : (
     <div className="pcq-detail-scroll">

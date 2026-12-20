@@ -149,6 +149,7 @@ const ROLE_PROFILE_PATHS = {
   Admin: '/admin/profile',
 }
 import useFlowBadge from '../hooks/useFlowBadge'
+import useSecretary from '../hooks/useSecretary'
 import { initialsAvatar } from '../utils/initialsAvatar'
 
 const DEFAULT_PROFILE_PATH = '/patient/profile'
@@ -179,7 +180,12 @@ export default function PatientSidebar({
   // A branch Manager sees only their branch screens: no subscription, billing or clinic-wide pages.
   const isManager = user?.role === 'Manager'
   const allowed = isManager ? resolvedMenuItems.filter((it) => MANAGER_MENU.includes(it.id)) : resolvedMenuItems
-  const menu = flowCount > 0 ? allowed.map((it) => (it.id === 'appointments' ? { ...it, badge: flowCount } : it)) : allowed
+  // A therapist the Owner made secretary of a branch also gets a Payments page (right after Appointments) and a tag under their name.
+  const secretary = useSecretary(user?.role)
+  const withFlow = flowCount > 0 ? allowed.map((it) => (it.id === 'appointments' ? { ...it, badge: flowCount } : it)) : allowed
+  const menu = secretary?.isSecretary
+    ? withFlow.flatMap((it) => (it.id === 'appointments' ? [it, { id: 'payments-to-verify', label: 'Payments', icon: <ShieldCheck size={24} aria-hidden="true" />, path: '/therapist/payments', badge: secretary.waiting }] : [it]))
+    : withFlow
   const unreadCount = useUnreadCount()
   const emailUnreadCount = useEmailUnreadCount(user?.email)
   const navigate = useNavigate()
@@ -230,6 +236,7 @@ export default function PatientSidebar({
           <div className="profile-info">
             <h3 className="profile-name">{resolvedProfileName}</h3>
             <p className="profile-role">{resolvedProfileRole}</p>
+            {secretary?.isSecretary && <span className="profile-secretary-chip"><ShieldCheck size={13} aria-hidden="true" /> Secretary · {secretary.branchName}</span>}
           </div>
           <button
             className="view-profile-btn"

@@ -1,0 +1,158 @@
+import { useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { AlertCircle, Check, ShieldCheck, X } from 'lucide-react'
+import ReceiptThumb from '../../../components/requests/ReceiptThumb'
+import useDialogA11y from '../../../components/payments/useDialogA11y'
+import { flowApi } from '../../../utils/bookingFlowApi'
+import { OWNER_REJECT_REASONS, REJECT_MESSAGE_MAX, pesoFromCentavos } from '../../../../api/_lib/bookingFlowRules'
+import './secretary.css'
+
+const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) : '')
+const fmt12 = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}` : '' }
+const stamp = (d) => (d ? new Date(d).toLocaleString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not given')
+
+// "₱1,200.50" / "200" -> whole centavos, or null when it is not a clean amount.
+export function toCentavos(text) {
+  const clean = String(text || '').replace(/[₱,\s]/g, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null
+  return Math.round(Number(clean) * 100)
+}
+
+// The message the parent reads. Wrong amounts say exactly how much was received and what is missing.
+export function parentMessage(code, { received, expected }) {
+  if (code === 'amount_less' && received != null) return `We received ${pesoFromCentavos(received)} but the session costs ${pesoFromCentavos(expected)}. Please send the remaining ${pesoFromCentavos(expected - received)} and upload the new receipt.`
+  if (code === 'amount_more' && received != null) return `We received ${pesoFromCentavos(received)} but the session costs ${pesoFromCentavos(expected)}. Please contact the clinic about the extra ${pesoFromCentavos(received - expected)} and upload the correct receipt.`
+  return OWNER_REJECT_REASONS.find((r) => r.code === code)?.message(pesoFromCentavos(expected)) || ''
+}
+
+// Review payment (mockups 529 and 530): receipt on the left, details and the amount check on the right.
+// The amount the secretary types is compared here AND again by the server; Confirm is off until it matches and the box is ticked.
+export default function ReviewPaymentModal({ item, onClose, onConfirmed, onRejected }) {
+  const expected = item.feeCentavos
+  const ref = useDialogA11y({ onEscape: onClose })
+  const [amountText, setAmountText] = useState('')
+  const [checked, setChecked] = useState(false)
+  const [rejecting, setRejecting] = useState(false)
+  const [reason, setReason] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const received = toCentavos(amountText)
+  const entered = amountText.trim() !== ''
+  const matches = received === expected
+  const mismatch = entered && received !== null && !matches
+  const invalid = entered && received === null
+  const showReject = rejecting || mismatch
+  const autoReason = mismatch ? (received < expected ? 'amount_less' : 'amount_more') : ''
+  const code = reason || autoReason || 'receipt_unclear'
+  const message = useMemo(() => (code === 'other' ? note.trim() : parentMessage(code, { received: mismatch ? received : null, expected })), [code, note, mismatch, received, expected])
+
+  const run = async (fn, done) => {
+    setBusy(true); setError('')
+    try { await fn(); await done() } catch (e) { setError(e.message || 'That did not work. Please try again.'); if (e.code === 'ALREADY_DECIDED') onRejected?.(null) } finally { setBusy(false) }
+  }
+  const confirm = () => run(() => flowApi.verify(item.id, received), () => onConfirmed(item))
+  const reject = () => run(() => flowApi.reject(item.id, code, message.slice(0, REJECT_MESSAGE_MAX)), () => onRejected(item))
+
+  const p = item.proof
+  return createPortal(
+    <div className="sp-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
+      <div ref={ref} className="sp-modal" role="dialog" aria-modal="true" aria-labelledby="sp-review-title" tabIndex={-1}>
+        <header className="sp-modal-head">
+          <span className="sp-tile"><ShieldCheck size={20} aria-hidden="true" /></span>
+          <div><h2 id="sp-review-title">Review payment</h2><p>Check the receipt against the session price</p></div>
+          <span className="sp-chip warn">Needs check</span>
+          <button type="button" className="sp-x" onClick={onClose} aria-label="Close" disabled={busy}><X size={18} aria-hidden="true" /></button>
+        </header>
+
+        <div className="sp-modal-body">
+          <aside className="sp-receipt">
+            <div className="sp-receipt-card">
+              <ReceiptThumb key={p.attemptId} url={p.receiptUrl} title={`${item.patientName} receipt`} />
+            </div>
+          </aside>
+
+          <section className="sp-detail">
+            <dl className="sp-facts">
+              {[['Patient', item.patientName], ['Session', item.service], ['Date', `${day(item.date)} · ${fmt12(item.start)}`], ['Method', p.methodLabel], ['Reference no.', p.referenceNo || 'Not given'], ['Submitted', stamp(p.paidAt)]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            </dl>
+
+            <div className="sp-amounts">
+              <div><span className="sp-label">Expected</span><div className="sp-money-box">{pesoFromCentavos(expected)}</div></div>
+              <div>
+                <label className="sp-label" htmlFor="sp-amount">Amount on receipt</label>
+                <input id="sp-amount" className={`sp-money-input${mismatch || invalid ? ' bad' : matches ? ' good' : ''}`} inputMode="decimal" autoComplete="off" placeholder="₱0.00" value={amountText}
+                  onChange={(e) => { setAmountText(e.target.value); setChecked(false); setReason(''); setError('') }} disabled={busy} data-autofocus />
+              </div>
+            </div>
+
+            {invalid && <p className="sp-msg bad" role="alert"><AlertCircle size={16} aria-hidden="true" /> Type the amount as a number, for example 300 or 300.00.</p>}
+            {matches && !rejecting && <p className="sp-msg good" role="status"><Check size={16} aria-hidden="true" /> Amount matches the session price.</p>}
+            {mismatch && <p className="sp-msg bad" role="alert"><X size={16} aria-hidden="true" /> {received < expected ? `Short by ${pesoFromCentavos(expected - received)}` : `Over by ${pesoFromCentavos(received - expected)}`}. The amount does not match the session price.</p>}
+
+            {!showReject && (
+              <label className="sp-check">
+                <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} disabled={!matches || busy} />
+                <span>I checked the amount, reference number and date on the receipt.</span>
+              </label>
+            )}
+
+            {showReject && (
+              <div className="sp-reject">
+                <label className="sp-label" htmlFor="sp-reason">Reason for rejecting</label>
+                <select id="sp-reason" value={code} onChange={(e) => setReason(e.target.value)} disabled={busy}>
+                  {OWNER_REJECT_REASONS.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+                </select>
+                {code === 'other' && <textarea rows={3} maxLength={REJECT_MESSAGE_MAX} placeholder="Write a short message for the parent" value={note} onChange={(e) => setNote(e.target.value)} />}
+                {message && <p className="sp-preview"><b>The parent will see:</b> &quot;{message}&quot;</p>}
+              </div>
+            )}
+
+            {error && <p className="sp-msg bad" role="alert"><AlertCircle size={16} aria-hidden="true" /> {error}</p>}
+
+            <div className="sp-actions">
+              {showReject ? (
+                <>
+                  <button type="button" className="sp-btn" onClick={() => { setRejecting(false); setReason(''); setAmountText(''); setError('') }} disabled={busy}>Cancel</button>
+                  <button type="button" className="sp-btn danger" onClick={reject} disabled={busy || !message}><X size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Reject payment'}</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="sp-btn soft-danger" onClick={() => setRejecting(true)} disabled={busy}>Reject</button>
+                  <button type="button" className="sp-btn primary" onClick={confirm} disabled={busy || !matches || !checked}><Check size={16} aria-hidden="true" /> {busy ? 'Saving…' : 'Confirm payment'}</button>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+// "Payment confirmed" (mockup 533): what happened and what comes next.
+export function PaymentConfirmedPopup({ item, onBack, onNext, hasNext }) {
+  const ref = useDialogA11y({ onEscape: onBack })
+  const first = (item.therapistName || 'the therapist').split(' ')[0]
+  return createPortal(
+    <div className="sp-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onBack() }}>
+      <div ref={ref} className="sp-modal sp-confirmed" role="dialog" aria-modal="true" aria-labelledby="sp-done-title" tabIndex={-1}>
+        <img src="/pao/svg/pao-great.svg" alt="" width="76" height="76" />
+        <h2 id="sp-done-title">Payment confirmed</h2>
+        <p className="sp-sub">{pesoFromCentavos(item.proof.amountCentavos)} from {item.patientName} matches the session price.</p>
+        <ul className="sp-steps">
+          <li><span className="done"><Check size={14} aria-hidden="true" /></span><div><b>Payment checked</b><small>You confirmed it just now.</small></div></li>
+          <li><span className="done"><Check size={14} aria-hidden="true" /></span><div><b>Therapist notified</b><small>{item.therapistName || 'The therapist'} got an email and an app notification.</small></div></li>
+          <li><span className="wait" /><div><b>Waiting for {first} to accept</b><small>The parent is told once they answer. If they do not reply in 24 hours, the Owner is alerted.</small></div></li>
+        </ul>
+        <div className="sp-actions even">
+          <button type="button" className="sp-btn" onClick={onBack} data-autofocus>Back to payments</button>
+          {hasNext && <button type="button" className="sp-btn primary" onClick={onNext}>Next payment</button>}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

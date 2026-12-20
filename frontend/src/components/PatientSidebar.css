@@ -375,3 +375,9 @@
   display: inline-flex;
   flex-shrink: 0;
 }
+
+/* Branch secretary tag under the name */
+.profile-secretary-chip {
+  display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; padding: 4px 11px;
+  background: #dff3e8; color: #1f6b49; border: 1px solid #bfe3cf; border-radius: 999px; font-size: 12px; font-weight: 700;
+}

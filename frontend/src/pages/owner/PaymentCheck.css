@@ -156,3 +156,8 @@
 /* Dialog titles keep their dark colour (the global h2 colour made them almost invisible on white). */
 .pcq-modal .pcq-head h2, .pcq-modal .pcq-reject-head h2, .pcq-modal .pcq-success h2 { color: #1d3a30; }
 .pcq-modal .pcq-quote { color: #1d3a30; }
+
+.pcq-handler { display: inline-flex; align-items: center; gap: 7px; border: 1px solid #e3d9c2; background: #fff; border-radius: 999px; padding: 4px 12px 4px 5px; font-size: 13px; font-weight: 700; color: #1c3b2f; margin-left: auto; }
+.pcq-face.sm { width: 24px; height: 24px; font-size: 10px; }
+.pcq-foot-note { display: flex; align-items: center; gap: 8px; margin: 10px 4px 0; font-size: 13px; color: #5c7167; }
+@media (max-width: 760px) { .pcq-handler { margin-left: 0; } }

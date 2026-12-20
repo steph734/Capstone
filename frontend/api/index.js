@@ -187,6 +187,7 @@ import adminBranches from './_lib/routes/admin-branches.js'
 import adminBranchItem from './_lib/routes/admin-branch-item.js'
 import adminBranchOwners from './_lib/routes/admin-branch-owners.js'
 import branchManagers, { managerInvite } from './_lib/routes/branch-managers.js'
+import branchesSecretary from './_lib/routes/branches-secretary.js'
 import * as profileRoutes from './_lib/routes/profile.js'
 import * as patientHomeRoutes from './_lib/routes/patient-home.js'
 import * as maintenanceRoutes from './_lib/routes/maintenance.js'
@@ -572,6 +573,7 @@ app.all('/api/admin/plan-features', adminPlanFeatures)
 app.all('/api/admin/branch-owners', adminBranchOwners)
 app.all('/api/admin/branches/:id', adminBranchItem)
 app.all('/api/admin/branches', adminBranches)
+app.all('/api/branches/:id/secretary', branchesSecretary) // assign / change / remove the branch secretary
 app.all('/api/branch-managers', branchManagers) // assign / invite / remove branch Managers (?action=)
 app.all('/api/manager-invite', managerInvite) // public: accept an emailed Manager invite
 // Owner / Manager "My Profile"

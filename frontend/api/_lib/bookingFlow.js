@@ -139,7 +139,7 @@ export async function ownerReviewed(db, staff = null, limit = 30) {
         : stage === 'declined' || stage === 'cancelled' ? 'declined'
           : 'sent'
     out.push({
-      id: String(a._id), patientName: a.patient_name || 'Patient', avatar: a.patient_photo_url || null, service: a.session_type ? `${a.session_type} Therapy` : a.therapist_role || 'Therapy session',
+      id: String(a._id), patientName: a.patient_name || 'Patient', guardianName: a.guardian_name || '', avatar: a.patient_photo_url || null, service: a.session_type ? `${a.session_type} Therapy` : a.therapist_role || 'Therapy session',
       therapistName: a.therapist_name || '', date: a.session_date, start: a.start_time, end: a.end_time, requestedAt: a.created_at, outcome, decidedAt, verifiedByRole: a.payment?.verifiedByRole || null,
       reviewedBy: sentBack ? (attempt?.rejected_by || null) : (reviewerName.get(String(a.payment?.verifiedBy)) || null),
       rejectedReason: sentBack ? (a.payment?.rejectedMessage || attempt?.rejected_reason || null) : null,

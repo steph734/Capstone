@@ -62,7 +62,7 @@ function Person({ b, onAssign, onResend }) {
     return (
       <div className="br-owner">
         <span className="br-avatar">{initials(person.name || person.email)}</span>
-        <div><small className="brm-role">{b.isMain ? 'Owner' : 'Branch manager'}</small><strong>{person.name || person.email}</strong><small>{person.email}</small></div>
+        <div><small className="brm-role">{b.isMain ? 'Owner' : 'Branch manager'}</small><strong>{person.name || person.email}</strong><small>{person.email}</small>{b.secretary && <small className="brm-role">Secretary: {b.secretary.name}</small>}</div>
       </div>
     )
   }
@@ -247,6 +247,7 @@ function ViewDialog({ b, onClose }) {
           {b.billingEmail && <div><dt>Billing email</dt><dd>{b.billingEmail}</dd></div>}
           <div><dt>Email</dt><dd>{b.email || '—'}</dd></div>
           <div><dt>{b.isMain ? 'Owner' : 'Manager'}</dt><dd>{(b.isMain ? b.owner : b.manager) ? `${(b.isMain ? b.owner : b.manager).name} (${(b.isMain ? b.owner : b.manager).email})` : b.managerInvite ? `${b.managerInvite.email} (invited)` : 'Not assigned'}</dd></div>
+          <div><dt>Secretary</dt><dd>{b.secretary ? `${b.secretary.name} · ${b.paymentVerification === 'secretary_and_owner' ? 'Secretary and Owner verify payments' : 'Only the secretary verifies payments'}` : 'Not assigned (the Owner verifies payments)'}</dd></div>
           <div><dt>Therapists</dt><dd>{b.therapists}{b.capacity ? ` of ${b.capacity} slots` : ''}</dd></div>
           <div><dt>Patients</dt><dd>{b.patients}</dd></div>
           <div><dt>Sessions this month</dt><dd>{b.sessionsThisMonth}</dd></div>

@@ -284,7 +284,7 @@ export default function SpotNight({ scenes: rawScenes, onExit, onComplete, previ
               {CONFETTI.map(([x, y, c], i) => <i key={i} style={{ left: `${x}%`, top: `${y}%`, background: c, borderRadius: i % 2 ? "50%" : 3, animationDelay: `${i * 0.15}s` }} />)}
             </div>
           )}
-          <PaoSpot pose={pose} height={narrow ? 150 : 300} />
+          <PaoSpot pose={pose} height={narrow ? 84 : 180} />
         </div>
 
         <div className="sn-bubble" aria-live="polite">

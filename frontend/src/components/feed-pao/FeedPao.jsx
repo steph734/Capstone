@@ -19,7 +19,7 @@ const THANKS_MS = 650; // "Thank you!" while the food sits on the plate, before 
 const EAT_MS = 1300; // eating, then yum
 const AUTO_HINT_AFTER = 2; // wrong tries in a row before the hint shows by itself
 const PLATE_ICON = "/games/feed/foods/plate.svg";
-const CARD_W = 236;
+const CARD_W = 176;
 
 const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -66,20 +66,19 @@ const CSS = `
 @keyframes fpShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
 @keyframes fpPop{from{transform:translate(-50%,-30%) scale(.6);opacity:0}to{transform:translate(-50%,-50%) scale(1);opacity:1}}
 @keyframes fpBit{from{transform:translateY(0) rotate(0)}to{transform:translateY(16px) rotate(50deg)}}
-.fp-card{position:relative;width:${CARD_W}px;max-width:100%;touch-action:none;user-select:none}
-.fp-card-btn{width:100%;height:300px;border:4px solid transparent;border-radius:34px;background:#fff;box-shadow:0 9px 0 #DDD6F3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;cursor:grab;color:${NAVY}}
+.fp-card{position:relative;width:clamp(120px,min(17vw,26vh),${CARD_W}px);max-width:100%;touch-action:none;user-select:none}
+.fp-card-btn{width:100%;height:clamp(150px,29vh,220px);border:3px solid transparent;border-radius:24px;background:#fff;box-shadow:0 6px 0 #DDD6F3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px;cursor:grab;color:${NAVY}}
 .fp-card-btn:focus-visible,.fp-btn:focus-visible,.fp-pill:focus-visible{outline:5px solid #3B82F6;outline-offset:3px}
 .fp-card-btn:disabled{cursor:default}
-.fp-slot{width:100%;height:300px;border:4px dashed rgba(255,255,255,.95);border-radius:34px;background:rgba(255,255,255,.22)}
-.fp-word{font-size:46px;font-weight:800;line-height:1;color:${NAVY}}
-.fp-btn{height:72px;min-width:170px;padding:0 34px;border:0;border-radius:999px;font-size:30px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:12px;cursor:pointer}
+.fp-slot{width:100%;height:clamp(150px,29vh,220px);border:3px dashed rgba(255,255,255,.95);border-radius:24px;background:rgba(255,255,255,.22)}
+.fp-word{font-size:clamp(22px,3.8vh,32px);font-weight:800;line-height:1;color:${NAVY}}
+.fp-btn{height:clamp(42px,6vh,52px);min-width:120px;padding:0 22px;border:0;border-radius:999px;font-size:clamp(17px,2.6vh,22px);font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
 .fp-btn:disabled{opacity:.55;cursor:default}
-.fp-pill{min-height:64px;display:inline-flex;align-items:center;gap:10px;background:#fff;color:${NAVY};border:0;border-radius:999px;padding:0 26px;font-size:28px;font-weight:800;box-shadow:0 4px 0 rgba(40,80,140,.25)}
+.fp-pill{min-height:clamp(40px,5.6vh,50px);display:inline-flex;align-items:center;gap:8px;background:#fff;color:${NAVY};border:0;border-radius:999px;padding:0 18px;font-size:clamp(17px,2.6vh,22px);font-weight:800;box-shadow:0 4px 0 rgba(40,80,140,.25)}
 button.fp-pill{cursor:pointer}
 .fp-confetti i{position:absolute;width:14px;height:14px;animation:fpBit 1.6s ease-in-out infinite alternate}
-.fp-result{background:#fff;border-radius:34px;box-shadow:0 9px 0 #DDD6F3;width:100%;max-width:748px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;color:${NAVY}}
-@media (max-width:1100px){.fp-word{font-size:38px}.fp-card{width:200px}.fp-card-btn,.fp-slot{height:262px}}
-@media (max-width:700px){.fp-card{width:calc(50% - 10px)}.fp-card-btn,.fp-slot{height:226px}.fp-word{font-size:32px}.fp-btn{height:64px;font-size:26px;min-width:140px;padding:0 24px}.fp-bubble-text{font-size:30px!important}}
+.fp-result{background:#fff;border-radius:24px;box-shadow:0 6px 0 #DDD6F3;width:100%;max-width:560px;min-height:clamp(150px,29vh,220px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;color:${NAVY}}
+@media (max-width:700px){.fp-card{width:calc(33% - 8px);min-width:96px}.fp-btn{min-width:100px;padding:0 16px}}
 @media (prefers-reduced-motion:reduce){.fp-confetti{display:none}.fp-card-btn,.fp-card{transition:none!important;animation:none!important}}
 `;
 
@@ -399,7 +398,7 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
   })();
   const goldWord = bubble.kind === "hint" ? (bubble.color || bubble.label)
     : bubble.kind === "ask" && round.mode !== "healthy" ? need?.label : null;
-  const paoH = typeof window === "undefined" ? 380 : Math.round(Math.min(380, Math.max(240, window.innerHeight * 0.44)));
+  const paoH = typeof window === "undefined" ? 380 : Math.round(Math.min(300, Math.max(170, window.innerHeight * 0.34)));
   const paoW = Math.round(paoH * PAO_FEED_RATIO);
   const anchor = PAO_FEED_PLATE[pose] || PAO_FEED_PLATE.waiting;
   const plateW = Math.round(anchor.w * paoW);
@@ -416,39 +415,39 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
       )}
 
       {/* Top bar: Games, progress dots, settings, stars */}
-      <div className="relative z-10 flex flex-shrink-0 items-center justify-between gap-3 px-4 py-3 md:px-12">
+      <div className="relative z-10 flex flex-shrink-0 items-center justify-between gap-3 px-4 py-2 md:px-10">
         <button type="button" onClick={onExit} className="fp-pill" style={HEADING}>‹ Games</button>
         <span className="flex items-center gap-3" role="img" aria-label={`Food ${roundIdx + 1} of ${rounds.length}`}>
           {rounds.map((_, i) => {
             const doneDot = i < roundIdx || screen !== "play";
-            return <span key={i} className="h-5 w-5 rounded-full" style={{ background: doneDot ? "#FFC21A" : i === roundIdx ? "#7C3AED" : "#fff", boxShadow: i === roundIdx && !doneDot ? "0 0 0 4px #E4DCFB" : "none" }} />;
+            return <span key={i} className="h-4 w-4 rounded-full" style={{ background: doneDot ? "#FFC21A" : i === roundIdx ? "#7C3AED" : "#fff", boxShadow: i === roundIdx && !doneDot ? "0 0 0 4px #E4DCFB" : "none" }} />;
           })}
         </span>
         <div className="relative flex items-center gap-3">
-          <button type="button" className="fp-pill" aria-label="Settings" aria-expanded={menu} onClick={() => setMenu((v) => !v)} style={{ padding: 0, width: 64, justifyContent: "center" }}><Settings size={32} aria-hidden="true" /></button>
+          <button type="button" className="fp-pill" aria-label="Settings" aria-expanded={menu} onClick={() => setMenu((v) => !v)} style={{ padding: 0, width: 46, justifyContent: "center" }}><Settings size={24} aria-hidden="true" /></button>
           {menu && (
-            <div className="absolute right-0 top-[72px] z-20 rounded-3xl bg-white p-4 shadow-xl" style={HEADING}>
+            <div className="absolute right-0 top-[56px] z-20 rounded-3xl bg-white p-4 shadow-xl" style={HEADING}>
               <button type="button" aria-pressed={showWords} onClick={() => setShowWords((v) => !v)} className="fp-pill" style={{ boxShadow: "none", background: "#F1EDFF", fontSize: 22 }}>
                 Words: {showWords ? "on" : "off"}
               </button>
             </div>
           )}
-          <div className="fp-pill" style={HEADING} aria-label={`${stars} stars`}><Star size={32} fill="#FFC21A" color="#FFC21A" aria-hidden="true" /> <span style={{ color: "#8A5A00" }}>{stars}</span></div>
+          <div className="fp-pill" style={HEADING} aria-label={`${stars} stars`}><Star size={24} fill="#FFC21A" color="#FFC21A" aria-hidden="true" /> <span style={{ color: "#8A5A00" }}>{stars}</span></div>
         </div>
       </div>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-center gap-6 px-4 pb-6 md:flex-row md:items-start md:gap-10 md:px-12">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-center gap-3 px-4 pb-4 md:flex-row md:items-center md:gap-8 md:px-10">
         {/* Left: one short speech bubble, then Pao on the meadow */}
-        <div className="flex w-full flex-col items-center md:w-[40%] md:max-w-[520px]">
-          <div aria-live="polite" className="relative z-10 flex w-full items-center gap-4 rounded-[30px] bg-white px-6 py-5 shadow-[0_7px_0_rgba(43,35,102,.15)]" style={HEADING}>
-            <button type="button" onClick={() => say(bubbleText)} aria-label="Hear Pao" className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-full bg-[#7C3AED] text-white shadow-[0_5px_0_#5B21B6] focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]"><Volume2 size={32} aria-hidden="true" /></button>
-            <p className="fp-bubble-text m-0 text-[38px] font-extrabold leading-[1.05]" style={{ color: NAVY }}>
+        <div className="flex w-full flex-col items-center md:w-[40%] md:max-w-[400px]">
+          <div aria-live="polite" className="relative z-10 flex w-full items-center gap-3 rounded-[22px] bg-white px-4 py-3 shadow-[0_5px_0_rgba(43,35,102,.15)]" style={HEADING}>
+            <button type="button" onClick={() => say(bubbleText)} aria-label="Hear Pao" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-[#7C3AED] text-white shadow-[0_4px_0_#5B21B6] focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]"><Volume2 size={22} aria-hidden="true" /></button>
+            <p className="fp-bubble-text m-0 text-[clamp(20px,3.4vh,28px)] font-extrabold leading-[1.1]" style={{ color: NAVY }}>
               {showWords ? <Gold text={bubbleText} word={goldWord} /> : "Listen to Pao"}
             </p>
             <span aria-hidden="true" className="absolute -bottom-3 left-[18%] h-6 w-6 rotate-45 bg-white" />
           </div>
 
-          <div className="relative mt-6" style={{ width: paoW + 80, height: paoH + 14, display: "flex", justifyContent: "center" }}>
+          <div className="relative mt-3" style={{ width: paoW + 60, height: paoH + 14, display: "flex", justifyContent: "center" }}>
             {confetti && <div className="fp-confetti pointer-events-none absolute inset-0" aria-hidden="true">
               {CONFETTI.map(([x, y, c], i) => <i key={i} style={{ left: x + "%", top: y + "%", background: c, borderRadius: i % 2 ? "50%" : 3, animationDelay: i * 0.15 + "s" }} />)}
             </div>}
@@ -457,7 +456,7 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
               <div ref={plateRef} aria-hidden="true" style={{ position: "absolute", left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%`, width: plateW, height: Math.round(plateW * 0.26), transform: "translate(-50%,-50%)", borderRadius: "50%", boxShadow: drag?.over ? "0 0 0 6px rgba(124,58,237,.5), 0 0 36px 12px rgba(124,58,237,.6)" : "none", transition: reduced ? "none" : "box-shadow .15s" }} />
               {plateOpt && (pose === "waiting") && (
                 <span style={{ position: "absolute", left: `${anchor.x * 100}%`, top: `${anchor.y * 100 - 7}%`, transform: "translate(-50%,-50%)", animation: reduced ? "none" : "fpPop .3s ease both", filter: "drop-shadow(0 8px 6px rgba(0,0,0,.25))", lineHeight: 0 }}>
-                  <FoodPic opt={plateOpt} size={124} />
+                  <FoodPic opt={plateOpt} size={Math.round(paoH * 0.3)} />
                 </span>
               )}
             </PaoFeed>
@@ -465,9 +464,9 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
         </div>
 
         {/* Right: the food cards, or the level / end result, then the buttons */}
-        <div className="flex w-full flex-1 flex-col items-center gap-8 md:pt-4">
+        <div className="flex w-full flex-1 flex-col items-center gap-4">
           {play && (
-            <div className="flex w-full flex-wrap justify-center gap-5">
+            <div className="flex w-full flex-wrap justify-center gap-3">
               {round.options.map((opt) => {
                 const given = state.given.includes(opt.key);
                 const onPlate = plateKey === opt.key;
@@ -484,9 +483,9 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
                 const ring = hinted ? ", 0 0 0 10px rgba(245,158,11,.4)" : wrongCard ? ", 0 0 0 6px rgba(229,72,77,.3)" : "";
                 return (
                   <div key={opt.key} className="fp-card" style={{ opacity: draggingThis ? 0 : faded ? 0.45 : 1, animation: shakeKey === opt.key ? "fpShake .45s" : undefined, transition: reduced ? "none" : "opacity .2s" }}>
-                    {given && <span className="absolute -left-3 -top-3 z-10 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#2E9E4F] text-white" aria-label="Correct"><Check size={32} strokeWidth={4} aria-hidden="true" /></span>}
-                    {wrongCard && <span className="absolute -right-3 -top-3 z-10 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#E5484D] text-white" aria-label="Not this one"><X size={32} strokeWidth={4} aria-hidden="true" /></span>}
-                    {hinted && showWords && <span className="absolute -top-5 left-1/2 z-10 -translate-x-1/2 rounded-full bg-[#F59E0B] px-5 py-1 text-[28px] font-extrabold text-[#14183F]" style={HEADING} aria-hidden="true">{String(opt.label)[0].toUpperCase()}</span>}
+                    {given && <span className="absolute -left-3 -top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border-4 border-white bg-[#2E9E4F] text-white" aria-label="Correct"><Check size={22} strokeWidth={4} aria-hidden="true" /></span>}
+                    {wrongCard && <span className="absolute -right-3 -top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border-4 border-white bg-[#E5484D] text-white" aria-label="Not this one"><X size={22} strokeWidth={4} aria-hidden="true" /></span>}
+                    {hinted && showWords && <span className="absolute -top-5 left-1/2 z-10 -translate-x-1/2 rounded-full bg-[#F59E0B] px-4 py-0.5 text-[20px] font-extrabold text-[#14183F]" style={HEADING} aria-hidden="true">{String(opt.label)[0].toUpperCase()}</span>}
                     {refused && <span className="absolute -top-4 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#D97706] px-3 py-1 text-[18px] font-extrabold text-white" style={HEADING}><X size={18} aria-hidden="true" /> not now</span>}
                     <button
                       type="button"
@@ -500,7 +499,7 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
                       className="fp-card-btn"
                       style={{ borderColor: border, boxShadow: `0 9px 0 #DDD6F3${ring}` }}
                     >
-                      <Circle opt={opt} size={165} />
+                      <Circle opt={opt} size={120} />
                       {showWords && <span className="fp-word" style={HEADING}>{opt.label}</span>}
                     </button>
                   </div>
@@ -512,33 +511,33 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
           {screen === "level" && (
             <div className="fp-result" style={HEADING}>
               <div className="flex gap-4" aria-label={`${bigStars} stars`}>
-                {Array.from({ length: bigStars }, (_, i) => <Star key={i} size={92} fill="#FFC21A" color="#FFC21A" style={{ transform: i === 1 ? "translateY(-12px)" : "none" }} aria-hidden="true" />)}
+                {Array.from({ length: bigStars }, (_, i) => <Star key={i} size={64} fill="#FFC21A" color="#FFC21A" style={{ transform: i === 1 ? "translateY(-12px)" : "none" }} aria-hidden="true" />)}
               </div>
             </div>
           )}
           {screen === "end" && (
             <div className="fp-result" style={HEADING}>
-              <p className="m-0 text-[34px] font-extrabold" style={{ color: "#5C6190" }}>Great job!</p>
+              <p className="m-0 text-[26px] font-extrabold" style={{ color: "#5C6190" }}>Great job!</p>
               <div className="flex items-center gap-4" aria-label={`${stars} stars`}>
-                <Star size={84} fill="#FFC21A" color="#FFC21A" aria-hidden="true" />
-                <span className="text-[100px] font-extrabold leading-none">{stars}</span>
+                <Star size={60} fill="#FFC21A" color="#FFC21A" aria-hidden="true" />
+                <span className="text-[72px] font-extrabold leading-none">{stars}</span>
               </div>
             </div>
           )}
 
-          <div className="flex flex-wrap justify-center gap-5">
+          <div className="flex flex-wrap justify-center gap-3">
             {play && <>
-              <button type="button" onClick={hearAgain} className="fp-btn" style={{ ...HEADING, background: "#7C3AED", color: "#fff", boxShadow: "0 7px 0 #5B21B6" }}><Volume2 size={32} aria-hidden="true" /> Hear</button>
+              <button type="button" onClick={hearAgain} className="fp-btn" style={{ ...HEADING, background: "#7C3AED", color: "#fff", boxShadow: "0 5px 0 #5B21B6" }}><Volume2 size={22} aria-hidden="true" /> Hear</button>
               {rightNow
-                ? <button type="button" onClick={goNext} className="fp-btn" style={{ ...HEADING, background: "#2E9E4F", color: "#fff", boxShadow: "0 7px 0 #1F7A3A" }}>Next <ChevronRight size={32} aria-hidden="true" /></button>
-                : <button type="button" onClick={onHint} disabled={!ready || feeding} className="fp-btn" style={{ ...HEADING, background: "#FFD36B", color: NAVY, boxShadow: "0 7px 0 #D59A18" }}><Lightbulb size={32} aria-hidden="true" /> Hint</button>}
+                ? <button type="button" onClick={goNext} className="fp-btn" style={{ ...HEADING, background: "#2E9E4F", color: "#fff", boxShadow: "0 5px 0 #1F7A3A" }}>Next <ChevronRight size={22} aria-hidden="true" /></button>
+                : <button type="button" onClick={onHint} disabled={!ready || feeding} className="fp-btn" style={{ ...HEADING, background: "#FFD36B", color: NAVY, boxShadow: "0 5px 0 #D59A18" }}><Lightbulb size={22} aria-hidden="true" /> Hint</button>}
             </>}
             {screen === "level" && (
-              <button type="button" onClick={() => startRound(roundIdx + 1)} className="fp-btn" style={{ ...HEADING, background: "#2E9E4F", color: "#fff", boxShadow: "0 7px 0 #1F7A3A" }}>Next level <ChevronRight size={32} aria-hidden="true" /></button>
+              <button type="button" onClick={() => startRound(roundIdx + 1)} className="fp-btn" style={{ ...HEADING, background: "#2E9E4F", color: "#fff", boxShadow: "0 5px 0 #1F7A3A" }}>Next level <ChevronRight size={22} aria-hidden="true" /></button>
             )}
             {screen === "end" && <>
-              <button type="button" onClick={replay} className="fp-btn" style={{ ...HEADING, background: "#7C3AED", color: "#fff", boxShadow: "0 7px 0 #5B21B6" }}>Play again</button>
-              <button type="button" onClick={() => setScreen("rewards")} className="fp-btn" style={{ ...HEADING, background: "#fff", color: NAVY, boxShadow: "0 7px 0 #CFD2EA" }}>My rewards</button>
+              <button type="button" onClick={replay} className="fp-btn" style={{ ...HEADING, background: "#7C3AED", color: "#fff", boxShadow: "0 5px 0 #5B21B6" }}>Play again</button>
+              <button type="button" onClick={() => setScreen("rewards")} className="fp-btn" style={{ ...HEADING, background: "#fff", color: NAVY, boxShadow: "0 5px 0 #CFD2EA" }}>My rewards</button>
             </>}
           </div>
         </div>
@@ -550,7 +549,7 @@ export default function FeedPao({ game, onExit, onComplete, preview = false }) {
         return (
           <div aria-hidden="true" className="pointer-events-none fixed z-[10001] flex flex-col items-center gap-2 rounded-[34px] bg-white p-4 shadow-2xl"
             style={{ left: drag.x, top: drag.y, width: CARD_W, transform: `translate(-50%,-50%) scale(${drag.scale})`, transition: "none" }}>
-            <Circle opt={opt} size={165} />
+            <Circle opt={opt} size={120} />
             {showWords && <span className="fp-word" style={HEADING}>{opt?.label}</span>}
           </div>
         );

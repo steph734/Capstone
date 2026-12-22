@@ -30,6 +30,9 @@ function dueTone(iso) {
   return 'tae-due-gray'
 }
 
+const sessionDay = (key) => (key ? new Date(`${key}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '—')
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }) : '—')
+
 function initials(name) {
   return String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?'
 }
@@ -173,6 +176,11 @@ export default function TherapistAssignExercisesPage({ user, onLogout, betaTier 
                   <div className="tae-assignment-body">
                     <span className="tae-assignment-name">{p.patientName}</span>
                     <span className="tae-assignment-meta">{p.games.map((g) => g.name).join(', ')}</span>
+                    <span className="tae-assignment-when">
+                      <span><b>Session</b> {sessionDay(p.date)}</span>
+                      <span><b>Play time</b> {clock(p.playStart)} – {clock(p.playEnd)}{p.startedAt ? ` · started ${clock(p.startedAt)}` : ' · not started yet'}</span>
+                      {p.therapistName && <span><b>Therapist</b> {p.therapistName}</span>}
+                    </span>
                     <span className={`tae-due ${dueTone(p.date)}`}><CalMiniIcon /> {dueLabel(p.date)} · {done} of {p.games.length} done{p.atHomeUntil ? ' · home practice on' : ''}</span>
                     <span className="tae-pill">{label}</span>
                   </div>

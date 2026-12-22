@@ -32,17 +32,15 @@ function ConfirmModal({ tone, icon: Icon, title, detail, text, cancelLabel, conf
 
 export const STATUS_TEXT = (lv, playing) => (lv.status === 'scheduled' ? 'Not started' : lv.status === 'paused' ? 'Paused' : lv.status === 'ended' ? "Time's up" : playing ? 'Playing' : 'Open')
 
+// A plain digital timer: big minutes:seconds, the planned length and a thin bar. Nothing spins or rotates.
 function Ring({ left, total, color, paused }) {
-  const r = 88
-  const c = 2 * Math.PI * r
   const frac = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0
   return (
-    <svg viewBox="0 0 200 200" className={`pm-ring${paused ? ' paused' : ''}`} role="img" aria-label={`${mmss(left)} left`}>
-      <circle cx="100" cy="100" r={r} fill="none" stroke="#e5efe9" strokeWidth="16" />
-      <circle cx="100" cy="100" r={r} fill="none" stroke={color} strokeWidth="16" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform="rotate(-90 100 100)" style={{ transition: 'stroke-dashoffset .9s linear, stroke .4s' }} />
-      <text x="100" y="104" textAnchor="middle" className="pm-big">{mmss(left)}</text>
-      <text x="100" y="130" textAnchor="middle" className="pm-small">left of {mmss(total)}</text>
-    </svg>
+    <div className={`pm-clock${paused ? ' paused' : ''}`} role="timer" aria-label={`${mmss(left)} left`}>
+      <b>{mmss(left)}</b>
+      <small>left of {mmss(total)}</small>
+      <span className="pm-clock-bar" aria-hidden="true"><i style={{ width: `${Math.round(frac * 100)}%`, background: color }} /></span>
+    </div>
   )
 }
 

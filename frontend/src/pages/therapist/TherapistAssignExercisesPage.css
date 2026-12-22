@@ -502,3 +502,6 @@
   .tae-games-head { flex-direction: column; }
   .tae-match-toggle { margin-top: 4px; }
 }
+
+.tae-assignment-when { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; color: #3f5a4d; }
+.tae-assignment-when b { color: #5c7167; font-weight: 700; margin-right: 4px; }

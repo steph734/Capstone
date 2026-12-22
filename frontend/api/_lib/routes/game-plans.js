@@ -427,7 +427,8 @@ export async function plansHistory(req, res) {
     for (const p of plans) {
       const sp = await serializePlan(db, p)
       out.push({
-        id: sp.id, patientId: sp.patientId, patientName: name.get(sp.patientId) || 'Patient', date: sp.planDate, status: sp.status, playStart: sp.playStart, playEnd: sp.playEnd,
+        id: sp.id, patientId: sp.patientId, patientName: name.get(sp.patientId) || 'Patient', date: sp.planDate, status: sp.status, playStart: sp.playStart, playEnd: sp.playEnd, startedAt: sp.startedAt,
+        therapistName: [employee.first_name, employee.last_name].filter(Boolean).join(' ').trim() || employee.name || null,
         games: sp.games.map((g) => ({ name: g.name, difficulty: g.difficulty, minutes: g.minutes, status: g.status })),
         atHomeUntil: home.get(sp.patientId)?.ends_at ? home.get(sp.patientId).ends_at.toISOString() : null,
       })

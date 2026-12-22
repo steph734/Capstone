@@ -279,3 +279,13 @@
 .ag-draft:disabled { opacity: .45; cursor: default; }
 @media (max-width: 1100px) { .ag-picks, .ag-where-opts { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .ag-modes button { padding: 10px 14px; font-size: 14px; } .ag-pt-select select { min-width: 0; } .ag-new .ag-card { padding: 16px; } }
+
+/* Plain digital timer (replaces the circular ring) */
+.pm-top { grid-template-columns: 220px minmax(0, 1fr); }
+.pm-clock { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 16px; border: 1px solid #e1ece6; border-radius: 22px; background: #f6faf8; }
+.pm-clock b { font-size: 52px; line-height: 1; font-weight: 800; color: #1f3d33; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.pm-clock small { font-size: 13px; color: #6b7c75; font-weight: 700; }
+.pm-clock-bar { width: 100%; height: 8px; border-radius: 999px; background: #e5efe9; overflow: hidden; margin-top: 6px; }
+.pm-clock-bar i { display: block; height: 100%; border-radius: 999px; transition: width .9s linear; }
+.pm-clock.paused b { color: #a15c00; }
+@media (max-width: 700px) { .pm-top { grid-template-columns: 1fr; } .pm-clock b { font-size: 44px; } }

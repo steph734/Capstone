@@ -127,24 +127,19 @@ export default function WhoIsPlayingModal({
     return (
       <Shell dialogRef={dialogRef} onClose={onClose} label="Ready to play">
         <div className="text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#ede9fe] text-[30px]" aria-hidden="true">🐼</div>
-          <h2 className="mt-3 text-[28px] font-extrabold text-[#2B2A4C]" style={HEADING}>
-            {practice ? 'Practice mode' : `${name} is ready to play!`}
+          <h2 className="text-[24px] font-extrabold text-[#2B2A4C]" style={HEADING}>
+            {practice ? 'Practice mode' : `${name} is ready to play`}
           </h2>
           <p className="mt-2 text-[15px] text-[#5A5670]">
             {practice
-              ? 'Nothing is saved to a patient record in practice mode. No XP, stats or badges are kept.'
-              : "Pao's XP, level, stats, badges and outfits will be saved to this record."}
+              ? 'Nothing is saved in practice mode.'
+              : !pao
+                ? "Pao's progress will be saved to this record."
+                : `Pao level ${pao.level} · ${pao.xpToNext == null ? 'Max level' : `${pao.xpToNext - pao.xp} XP to next level`}`}
           </p>
-          {!practice && pao && (
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <span className="rounded-full bg-[#ede9fe] px-3 py-1.5 text-[14px] font-extrabold text-[#5b21b6]">Pao level {pao.level}</span>
-              <span className="rounded-full bg-[#FFF0CC] px-3 py-1.5 text-[14px] font-bold text-[#C97A00]">{pao.xpToNext == null ? 'Max level' : `${pao.xpToNext - pao.xp} XP to next level`}</span>
-            </div>
-          )}
-          <div className="mt-6 flex flex-col gap-2.5">
-            <button type="button" onClick={onGoToGames} className="h-14 rounded-2xl bg-[#6D4AE0] text-[18px] font-extrabold text-white shadow-md focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]">Go to games</button>
-            <button type="button" onClick={confirmed.onChangePlayer} className="h-12 rounded-2xl border-2 border-[#E4DFCE] bg-white text-[16px] font-bold text-[#5A5670] focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]">Change player</button>
+          <div className="mt-6 flex flex-col items-center gap-2">
+            <button type="button" onClick={onGoToGames} className="h-12 w-full rounded-xl bg-[#6D4AE0] text-[16px] font-bold text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]">Go to games</button>
+            <button type="button" onClick={confirmed.onChangePlayer} className="h-10 px-3 text-[15px] font-semibold text-[#5A5670] underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]">Change player</button>
           </div>
         </div>
       </Shell>

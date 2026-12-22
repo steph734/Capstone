@@ -136,11 +136,11 @@ export default function AssignGamesPlanner({ onToast, onAssigned, modeSwitch }) 
   useEffect(() => {
     if (!sel) return undefined
     let alive = true
-    // Fetched once per patient and type; difficulty, search and sort are applied instantly in the browser (no waiting).
-    authFetch('/api/therapist/games', { query: { patientId: sel.patientId, ...(type ? { type } : {}) } })
+    // Fetched once per patient; the area chips, difficulty, search and sort are all applied instantly in the browser (no waiting).
+    authFetch('/api/therapist/games', { query: { patientId: sel.patientId, type: 'all' } })
       .then((d) => { if (alive) { setCatalog(d.games); setDefaultTypes(d.defaultTypes) } }).catch((e) => onToast?.(e.message))
     return () => { alive = false }
-  }, [selId, type]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const shownGames = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -152,9 +152,9 @@ export default function AssignGamesPlanner({ onToast, onAssigned, modeSwitch }) 
       difficulty: (a, b) => rank[a.difficulty] - rank[b.difficulty] || a.name.localeCompare(b.name),
     }[sort]
     return catalog
-      .filter((g) => (diff === 'all' || g.difficulty === diff) && (!needle || `${g.name} ${g.description}`.toLowerCase().includes(needle)))
+      .filter((g) => (!type || type === 'all' || String(g.therapyType || '').toLowerCase() === type) && (diff === 'all' || g.difficulty === diff) && (!needle || `${g.name} ${g.description}`.toLowerCase().includes(needle)))
       .sort(cmp)
-  }, [catalog, diff, q, sort])
+  }, [catalog, diff, q, sort, type])
 
   // Live status of a saved plan.
   useEffect(() => {

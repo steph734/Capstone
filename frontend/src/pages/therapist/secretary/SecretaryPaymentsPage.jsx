@@ -10,7 +10,7 @@ import useDialogA11y from '../../../components/payments/useDialogA11y'
 import useSecretary from '../../../hooks/useSecretary'
 import { flowApi } from '../../../utils/bookingFlowApi'
 import { pesoFromCentavos } from '../../../../api/_lib/bookingFlowRules'
-import ReviewPaymentModal, { PaymentConfirmedPopup } from './ReviewPaymentModal'
+import ReviewPaymentModal, { PaymentConfirmedPopup, PaymentRejectedPopup } from './ReviewPaymentModal'
 import './secretary.css'
 
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) : '')
@@ -177,6 +177,7 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
   const [to, setTo] = useState('')
   const [reviewId, setReviewId] = useState(null)
   const [done, setDone] = useState(null)
+  const [rejectedDone, setRejectedDone] = useState(null)
   const [detail, setDetail] = useState(null)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(id) }, [])
@@ -204,7 +205,7 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
   const loading = !data && !error
   const shown = lists[tab]
   const recent = allReviewed.filter((r) => r.outcome !== 'sent_back').slice(0, 3)
-  const afterDecision = async () => { setReviewId(null); await load() }
+  const afterDecision = async (it) => { setReviewId(null); if (it) setRejectedDone(it); await load() }
 
   return (
     <TherapistPageShell user={user} onLogout={onLogout} title="Payments to verify" subtitle={`${branch} · confirm that the amount paid is correct`} menuItems={getTherapistMenuItems(betaTier)}>
@@ -264,6 +265,7 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
 
       {review && <ReviewPaymentModal item={review} onClose={() => setReviewId(null)} onConfirmed={async (it) => { setReviewId(null); setDone(it); await load() }} onRejected={afterDecision} />}
       {done && <PaymentConfirmedPopup item={done} hasNext={(data?.items || []).some((i) => i.id !== done.id)} onBack={() => setDone(null)} onNext={() => { const n = (data?.items || []).find((i) => i.id !== done.id); setDone(null); if (n) setReviewId(n.id) }} />}
+      {rejectedDone && <PaymentRejectedPopup item={rejectedDone} hasNext={(data?.items || []).some((i) => i.id !== rejectedDone.id)} onBack={() => setRejectedDone(null)} onNext={() => { const n = (data?.items || []).find((i) => i.id !== rejectedDone.id); setRejectedDone(null); if (n) setReviewId(n.id) }} />}
       {detail && <DetailDrawer r={detail} onClose={() => setDetail(null)} />}
     </TherapistPageShell>
   )

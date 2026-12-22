@@ -1,3 +1,4 @@
+import { getSessionToken } from './session'
 // Browser side of the online booking + payment flow (the server side is api/_lib/routes/bookings-*.js and payments-*.js).
 //
 // The order is: 1) hold the time slot  2) start a payment attempt  3) pay  4) the SERVER confirms.
@@ -82,7 +83,9 @@ export function submitProof(attemptId, token, { reference, file, key, change = f
 // The receipt is never a public URL: it is fetched with the booking token (patient) or the session (therapist, added by installAuthFetch)
 // and shown from a temporary blob URL.
 export async function getReceiptBlob(url, token) {
-  const res = await fetch(url, { headers: token ? { 'x-booking-token': token } : {} })
+  // A patient opens it with their booking token; staff (Owner, Manager, therapist, secretary) with their signed-in session.
+  const headers = token ? { 'x-booking-token': token } : (getSessionToken() ? { Authorization: `Bearer ${getSessionToken()}` } : {})
+  const res = await fetch(url, { headers })
   if (!res.ok) throw new Error('Could not load the receipt.')
   return res.blob()
 }

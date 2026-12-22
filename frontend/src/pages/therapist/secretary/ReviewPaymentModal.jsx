@@ -37,6 +37,7 @@ export default function ReviewPaymentModal({ item, onClose, onConfirmed, onRejec
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [ask, setAsk] = useState(null) // 'confirm' | 'reject': the "are you sure" step before anything is sent
 
   const received = toCentavos(amountText)
   const entered = amountText.trim() !== ''
@@ -52,8 +53,8 @@ export default function ReviewPaymentModal({ item, onClose, onConfirmed, onRejec
     setBusy(true); setError('')
     try { await fn(); await done() } catch (e) { setError(e.message || 'That did not work. Please try again.'); if (e.code === 'ALREADY_DECIDED') onRejected?.(null) } finally { setBusy(false) }
   }
-  const confirm = () => run(() => flowApi.verify(item.id, received), () => onConfirmed(item))
-  const reject = () => run(() => flowApi.reject(item.id, code, message.slice(0, REJECT_MESSAGE_MAX)), () => onRejected(item))
+  const doConfirm = () => run(() => flowApi.verify(item.id, received), () => onConfirmed(item))
+  const doReject = () => run(() => flowApi.reject(item.id, code, message.slice(0, REJECT_MESSAGE_MAX)), () => onRejected(item))
 
   const p = item.proof
   return createPortal(
@@ -115,16 +116,73 @@ export default function ReviewPaymentModal({ item, onClose, onConfirmed, onRejec
               {showReject ? (
                 <>
                   <button type="button" className="spy-btn" onClick={() => { setRejecting(false); setReason(''); setAmountText(''); setError('') }} disabled={busy}>Cancel</button>
-                  <button type="button" className="spy-btn danger" onClick={reject} disabled={busy || !message}><X size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Reject payment'}</button>
+                  <button type="button" className="spy-btn danger" onClick={() => setAsk('reject')} disabled={busy || !message}><X size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Reject payment'}</button>
                 </>
               ) : (
                 <>
                   <button type="button" className="spy-btn soft-danger" onClick={() => setRejecting(true)} disabled={busy}>Reject</button>
-                  <button type="button" className="spy-btn primary" onClick={confirm} disabled={busy || !matches || !checked}><Check size={16} aria-hidden="true" /> {busy ? 'Saving…' : 'Confirm payment'}</button>
+                  <button type="button" className="spy-btn primary" onClick={() => setAsk('confirm')} disabled={busy || !matches || !checked}><Check size={16} aria-hidden="true" /> {busy ? 'Saving…' : 'Confirm payment'}</button>
                 </>
               )}
             </div>
           </section>
+        </div>
+      </div>
+      {ask && (
+        <AskDialog
+          tone={ask}
+          busy={busy}
+          error={error}
+          title={ask === 'confirm' ? 'Confirm this payment?' : 'Reject this payment?'}
+          body={ask === 'confirm'
+            ? `${pesoFromCentavos(expected)} from ${item.patientName} will be marked as paid. ${item.therapistName || 'The therapist'} is told to accept or decline the booking.`
+            : `The parent is told: "${message}" They can send a new receipt.`}
+          yes={ask === 'confirm' ? 'Yes, confirm' : 'Yes, reject'}
+          onNo={() => { if (!busy) { setAsk(null); setError('') } }}
+          onYes={ask === 'confirm' ? doConfirm : doReject}
+        />
+      )}
+    </div>,
+    document.body,
+  )
+}
+
+// The small "are you sure" dialog that sits on top of the review modal.
+function AskDialog({ tone, title, body, yes, busy, error, onNo, onYes }) {
+  const ref = useDialogA11y({ onEscape: onNo })
+  return createPortal(
+    <div className="spy-backdrop top" onMouseDown={(e) => { if (e.target === e.currentTarget) onNo() }}>
+      <div ref={ref} className="spy-modal spy-ask" role="alertdialog" aria-modal="true" aria-labelledby="spy-ask-title" tabIndex={-1}>
+        <span className={`spy-ask-ico ${tone}`}>{tone === 'confirm' ? <Check size={26} aria-hidden="true" /> : <X size={26} aria-hidden="true" />}</span>
+        <h2 id="spy-ask-title">{title}</h2>
+        <p className="spy-sub">{body}</p>
+        {error && <p className="spy-msg bad" role="alert"><AlertCircle size={16} aria-hidden="true" /> {error}</p>}
+        <div className="spy-actions even">
+          <button type="button" className="spy-btn" onClick={onNo} disabled={busy} data-autofocus>Go back</button>
+          <button type="button" className={`spy-btn ${tone === 'confirm' ? 'primary' : 'danger'}`} onClick={onYes} disabled={busy}>{busy ? 'Saving…' : yes}</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+// "Payment rejected": what the parent was told and what happens next.
+export function PaymentRejectedPopup({ item, onBack, onNext, hasNext }) {
+  const ref = useDialogA11y({ onEscape: onBack })
+  return createPortal(
+    <div className="spy-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onBack() }}>
+      <div ref={ref} className="spy-modal spy-confirmed" role="dialog" aria-modal="true" aria-labelledby="spy-rej-title" tabIndex={-1}>
+        <span className="spy-ask-ico reject"><X size={30} aria-hidden="true" /></span>
+        <h2 id="spy-rej-title">Payment rejected</h2>
+        <p className="spy-sub">{item.patientName}&apos;s receipt was sent back. Nothing was confirmed.</p>
+        <ul className="spy-steps">
+          <li><span className="done"><Check size={14} aria-hidden="true" /></span><div><b>Parent notified</b><small>They got the reason in the app and can upload a new receipt.</small></div></li>
+          <li><span className="wait" /><div><b>Waiting for a new receipt</b><small>It will show up in To verify again once they send it.</small></div></li>
+        </ul>
+        <div className="spy-actions even">
+          <button type="button" className="spy-btn" onClick={onBack} data-autofocus>Back to payments</button>
+          {hasNext && <button type="button" className="spy-btn primary" onClick={onNext}>Next payment</button>}
         </div>
       </div>
     </div>,

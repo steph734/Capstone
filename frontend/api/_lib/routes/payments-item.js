@@ -26,6 +26,7 @@ import { buildProcessingEmail, sendTracked } from '../reviewEmails.js'
 import { emailView, holdText } from '../requestReview.js'
 import { MAX_RECEIPT_BYTES } from '../paymentProofRules.js'
 import { decidePayment } from './therapist-payments.js'
+import { branchOfSecretary } from '../branchSecretary.js'
 
 const KEY_RE = /^[\w-]{16,80}$/
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_RECEIPT_BYTES + 1, files: 1, fields: 4 } }).single('receipt')
@@ -146,6 +147,12 @@ async function receipt(req, res) {
       // The therapist sees nothing but the status until the Owner has confirmed the payment.
       const employee = await employeeFor(ctx.db, ctx.user)
       allowed = Boolean(employee && String(employee._id) === String(appointment.employee_id) && !['pending_verification', 'awaiting_payment'].includes(appointment.payment_state))
+      // The branch secretary checks the receipts of their own branch (the therapist booked for the session need not be them).
+      if (!allowed) {
+        const mine = await branchOfSecretary(ctx.db, ctx.user)
+        const staff = mine && appointment.employee_id ? await ctx.db.collection('employees').findOne({ _id: appointment.employee_id }) : null
+        allowed = Boolean(mine && staff && String(staff.branch_id) === String(mine._id))
+      }
     }
   }
   if (!allowed) return res.status(403).json({ error: PROOF_MESSAGES.NOT_ALLOWED, code: 'NOT_ALLOWED' })

@@ -173,14 +173,14 @@ export function PlayScreen({ questions, categoryLabel, readAloud = true, autoHin
           {questions.map((_, i) => <i key={i} className={i < current || (i === current && picked) ? "done" : i === current ? "now" : ""} />)}
         </div>
       }
-      right={<div className="rn-pill rn-star" role="img" aria-label={`${stars} stars`}><StarIcon size={26} /> {stars}</div>}>
+      right={<div className="rn-pill rn-star" role="img" aria-label={`${stars} stars`}><StarIcon size={20} /> {stars}</div>}>
       <main className="rn-play">
         <section className="rn-card" aria-label="Picture">
           <span className="rn-tag">{categoryLabel}</span>
           {picked && <span className="rn-plus"><StarIcon size={18} /> +1 star</span>}
           <div className="rn-circle" style={{ background: q.item.tint }}>
             <WordPic word={answer} size="var(--pic)" alt={answer} />
-            {picked && <span className="rn-checkbadge" aria-hidden="true"><CheckIcon size={34} /></span>}
+            {picked && <span className="rn-checkbadge" aria-hidden="true"><CheckIcon size={26} /></span>}
           </div>
           <button type="button" className="rn-hear" onClick={hear} aria-label={`Hear the word ${answer}`}><SpeakerIcon size={22} /> Hear it</button>
         </section>
@@ -236,7 +236,7 @@ export function DoneScreen({ categoryLabel, patientName, stats, badge, preview, 
         <section className="rn-dialog rn-done" aria-label="Results">
           <h2>You read all the {categoryLabel} words, {first(patientName)}!</h2>
           <div className="rn-bigstars" role="img" aria-label={`${rating} out of 3 stars`}>
-            {[1, 2, 3].map((n) => <StarIcon key={n} size={n === 2 ? 76 : 56} className={n <= rating ? "rn-on" : "rn-off"} />)}
+            {[1, 2, 3].map((n) => <StarIcon key={n} size={n === 2 ? 56 : 42} className={n <= rating ? "rn-on" : "rn-off"} />)}
           </div>
           <p className="rn-sub">{stats.firstTry} of {total} on the first try · {stats.hints} hint{stats.hints === 1 ? "" : "s"}</p>
           <div className="rn-readlist">

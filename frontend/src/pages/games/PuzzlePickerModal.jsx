@@ -21,7 +21,7 @@ export default function PuzzlePickerModal({ lang = 'en', onStart, onBack }) {
   return (
     <div className="pzp" role="dialog" aria-modal="true" aria-label="Pick a puzzle">
       <div className="pzp-dialog">
-        <div className="pzp-pao" aria-hidden="true"><PaoPuzzle pose="hello" height={140} /></div>
+        <div className="pzp-pao" aria-hidden="true"><PaoPuzzle pose="hello" height={110} /></div>
         <h2>Pick a puzzle</h2>
         <p className="pzp-sub">Choose the pictures and the shapes.</p>
 

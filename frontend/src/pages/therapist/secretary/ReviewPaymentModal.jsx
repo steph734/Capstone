@@ -18,6 +18,9 @@ export function toCentavos(text) {
   return Math.round(Number(clean) * 100)
 }
 
+// Whatever is typed gets the peso sign in front automatically; the sign is dropped again when the box is emptied.
+export const withPeso = (text) => { const t = String(text || '').replace(/[^\d.,]/g, ''); return t ? `₱${t}` : '' }
+
 // The message the parent reads. Wrong amounts say exactly how much was received and what is missing.
 export function parentMessage(code, { received, expected }) {
   if (code === 'amount_less' && received != null) return `We received ${pesoFromCentavos(received)} but the session costs ${pesoFromCentavos(expected)}. Please send the remaining ${pesoFromCentavos(expected - received)} and upload the new receipt.`
@@ -84,7 +87,7 @@ export default function ReviewPaymentModal({ item, onClose, onConfirmed, onRejec
               <div>
                 <label className="spy-label" htmlFor="spy-amount">Amount on receipt</label>
                 <input id="spy-amount" className={`spy-money-input${mismatch || invalid ? ' bad' : matches ? ' good' : ''}`} inputMode="decimal" autoComplete="off" placeholder="₱0.00" value={amountText}
-                  onChange={(e) => { setAmountText(e.target.value); setChecked(false); setReason(''); setError('') }} disabled={busy} data-autofocus />
+                  onChange={(e) => { setAmountText(withPeso(e.target.value)); setChecked(false); setReason(''); setError('') }} disabled={busy} data-autofocus />
               </div>
             </div>
 

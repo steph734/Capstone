@@ -179,3 +179,12 @@
   .ec-pao { animation: none; }
   .ec-chip, .ec-switch i { transition: none; }
 }
+
+/* phones and tablets: lift Pao and his bubble clear of the browser's bottom bar so he is never cut off */
+@media (max-width: 1023px) {
+  .ec-pao-wrap { bottom: max(6dvh, calc(env(safe-area-inset-bottom) + 28px)); }
+  .ec-mid { padding-bottom: calc(var(--pao-h) * 0.78 + max(6dvh, 28px)); }
+}
+@media (max-width: 599px) {
+  .ec-pao-wrap .ec-bubble { margin-bottom: calc(var(--pao-h) * 0.4); }
+}

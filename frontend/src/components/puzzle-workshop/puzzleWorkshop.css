@@ -145,3 +145,23 @@
   .pzp-card { min-height: 56px; font-size: 13px; }
   .pzp-dialog { border-width: 6px; }
 }
+
+/* ---- phones: stack Pao + bubble, board and tray as plain flex rows so nothing is squeezed or overlaps ---- */
+@media (max-width: 699px) {
+  .pz { --hole: clamp(64px, min(22vw, 12.5dvh), 96px); --piece: clamp(42px, 8dvh, 58px); --pao: clamp(52px, 9dvh, 80px); --bubble-fs: 15px; --chip-fs: 11px; }
+  .pz-main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(6px, 1.4dvh, 12px); padding: 4px 10px clamp(36px, 7dvh, 60px); overflow: hidden; }
+  .pz-left, .pz-board, .pz-right { flex: none; max-width: 100%; }
+  .pz-left { flex-direction: row; align-items: center; justify-content: center; gap: 8px; }
+  .pz-bubble { padding: 6px 10px; gap: 8px; max-width: calc(100vw - 120px); }
+  .pz-say { width: 32px; height: 32px; font-size: 16px; }
+  .pz-board { padding: 8px; gap: 6px 8px; border-width: 4px; }
+  .pz-right { width: 100%; }
+  .pz-tray { flex-wrap: nowrap; align-items: flex-start; justify-content: space-around; gap: 4px; padding: 6px 4px; border-width: 4px; box-sizing: border-box; }
+  .pz-slot { flex: 0 1 auto; height: auto; min-width: 0; padding: 2px; gap: 3px; }
+  .pz-slot .pz-piece { flex: none; }
+  .pz-chip { padding: 1px 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .pz-poslabel { font-size: 10px; padding: 2px 8px; }
+  .pz-pill { min-height: 34px; min-width: 34px; padding: 0 10px; font-size: 14px; }
+  .pz-dots i { width: 11px; height: 11px; }
+  .pz-tool { display: none; }
+}

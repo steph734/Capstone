@@ -131,3 +131,10 @@
 @media (prefers-reduced-motion: reduce) {
   .rn *, .rn *::before { animation: none !important; transition: none !important; }
 }
+
+/* phones/tablets: lift Pao and his bubble clear of the browser's bottom bar so they are never cut off */
+@media (max-width: 1099px) {
+  .rn { height: 100dvh; }
+  .rn-paowrap { bottom: max(6dvh, calc(env(safe-area-inset-bottom) + 28px)); }
+  .rn-play { padding-bottom: calc(var(--pao) + 8dvh); }
+}

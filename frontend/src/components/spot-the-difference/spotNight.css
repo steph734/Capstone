@@ -1,4 +1,4 @@
-.sn-root { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; color: #fff; background: #1B2766 url('/games/spot/background/night-sky.svg') center / cover no-repeat; }
+.sn-root { position: fixed; inset: 0; height: 100dvh; z-index: 9999; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; color: #fff; background: #1B2766 url('/games/spot/background/night-sky.svg') center / cover no-repeat; }
 .sn-sky { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .sn-moon { position: absolute; right: 5%; top: 7%; width: clamp(70px, 10vw, 110px); height: auto; }
 .sn-cloud { position: absolute; left: 3%; top: 22%; width: clamp(110px, 15vw, 190px); height: auto; opacity: .9; }
@@ -14,7 +14,7 @@ button.sn-pill { cursor: pointer; justify-self: start; }
 .sn-pill:focus-visible, .sn-hint:focus-visible, .sn-pic:focus-visible, .sn-btn:focus-visible, .sn-say:focus-visible { outline: 4px solid #7DD3FC; outline-offset: 3px; }
 .sn-pics { position: relative; z-index: 2; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; gap: clamp(12px, 2vw, 24px); padding: 6px clamp(12px, 3vw, 40px) 0; }
 /* Fit: never wider than 40vw / 600px, and never taller than the space left after the top bar and bottom bar. */
-.sn-wrap { position: relative; width: min(40vw, 600px, calc((100dvh - 215px) * 1.4737)); min-width: 200px; }
+.sn-wrap { position: relative; width: min(40vw, 600px, calc((100dvh - 245px) * 1.4737)); min-width: 200px; }
 .sn-frame { border-radius: 18px; background: #fff; padding: 5px; box-shadow: 0 5px 0 rgba(0,0,0,.28); }
 .sn-pic { position: relative; display: block; width: 100%; aspect-ratio: 1120 / 760; padding: 0; border: 0; background: transparent; border-radius: 16px; overflow: hidden; cursor: pointer; }
 .sn-pic:disabled { cursor: default; }
@@ -57,13 +57,13 @@ button.sn-pill { cursor: pointer; justify-self: start; }
 @media (max-width: 760px), (orientation: portrait) {
   .sn-pics { flex-direction: column; gap: 10px; padding-top: 4px; }
   /* Two pictures share the height left after the top bar (~50px) and bottom bar (~130px). */
-  .sn-wrap { width: min(86vw, 560px, calc((100dvh - 250px) / 2 * 1.4737)); min-width: 0; }
+  .sn-wrap { width: min(86vw, 560px, calc((100dvh - 300px) / 2 * 1.4737)); min-width: 0; }
   .sn-frame { padding: 4px; border-radius: 14px; }
   .sn-top { grid-template-columns: auto 1fr auto; gap: 6px; padding-left: 10px; padding-right: 10px; }
   .sn-pill { padding: 0 12px; white-space: nowrap; }
   .sn-top h1.sn-pill { justify-self: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .sn-badge { width: 28px; height: 28px; left: -6px; top: -6px; }
-  .sn-bottom { padding: 6px 12px 10px 92px; min-height: 0; flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; }
+  .sn-bottom { padding: 6px 12px calc(10px + env(safe-area-inset-bottom)) 92px; min-height: 0; flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; }
   .sn-pao { left: 4px; }
   .sn-bubble { flex: 0 0 auto; max-width: none; min-height: 44px; font-size: 16px; } .sn-bubble::before { display: none; }
   .sn-say { width: 32px; height: 32px; } .sn-say img { width: 16px; height: 16px; }

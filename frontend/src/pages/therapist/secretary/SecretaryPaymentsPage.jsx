@@ -4,6 +4,8 @@ import { ChevronDown, ChevronRight, CircleDollarSign, Info, Search, ShieldCheck,
 import TherapistPageShell from '../TherapistPageShell'
 import { getTherapistMenuItems } from '../therapistSidebarConfig'
 import ReceiptThumb from '../../../components/requests/ReceiptThumb'
+import ReceiptLightbox from '../../../components/payments/ReceiptLightbox'
+import { getReceiptBlob } from '../../../utils/bookingPayments'
 import useDialogA11y from '../../../components/payments/useDialogA11y'
 import useSecretary from '../../../hooks/useSecretary'
 import { flowApi } from '../../../utils/bookingFlowApi'
@@ -57,15 +59,51 @@ function Stat({ tone, icon: Icon, value, label, sub }) {
 }
 
 // Needs-check rows, the same look as the Owner's list.
-function NeedsRow({ r, onReview }) {
+// Small receipt picture: fetched with the signed-in session (never a public link); click opens it full size.
+function MiniReceipt({ url, title }) {
+  const [src, setSrc] = useState('')
+  const [zoom, setZoom] = useState(false)
+  useEffect(() => {
+    if (!url) return undefined
+    let live = true; let made = ''
+    getReceiptBlob(url).then((b) => { if (live) { made = URL.createObjectURL(b); setSrc(made) } }).catch(() => {})
+    return () => { live = false; if (made) URL.revokeObjectURL(made) }
+  }, [url])
+  if (!url) return null
+  return (
+    <>
+      <button type="button" className="sp-thumb" disabled={!src} onClick={() => setZoom(true)} aria-label="View receipt full size">
+        {src ? <img src={src} alt="Receipt thumbnail" /> : <span className="sp-thumb-ph" />}
+      </button>
+      {zoom && <ReceiptLightbox src={src} title={title} onClose={() => setZoom(false)} />}
+    </>
+  )
+}
+
+// "Waiting 15 min" / "Waiting 3 hr"; orange after 12 hours, red after 22 (the therapist's 24-hour clock starts once it is confirmed).
+function waiting(paidAt, now) {
+  if (!paidAt) return null
+  const mins = Math.max(0, Math.floor((now - new Date(paidAt).getTime()) / 60000))
+  const label = mins < 60 ? `Waiting ${mins} min` : mins < 1440 ? `Waiting ${Math.floor(mins / 60)} hr` : `Waiting ${Math.floor(mins / 1440)} d`
+  return { label, tone: mins >= 22 * 60 ? 'red' : mins >= 12 * 60 ? 'amber' : '' }
+}
+
+// Needs-check rows: one full-width flex row; the text block takes the free space.
+function NeedsRow({ r, onReview, now }) {
+  const w = waiting(r.proof.paidAt, now)
   return (
     <li className="sp-row">
-      <span className="sp-face" aria-hidden="true">{initials(r.patientName)}</span>
-      <div className="sp-who"><strong>{r.patientName}</strong><em>{day(r.date)} · {fmt12(r.start)}</em>
-        <span className="sp-line2"><span className="sp-svc">{r.service}</span><span className="sp-meta">{r.proof.methodLabel} · {clock(r.proof.paidAt)}</span></span>
+      {r.avatar ? <img className="sp-face" src={r.avatar} alt="" /> : <span className="sp-face" aria-hidden="true">{initials(r.patientName)}</span>}
+      <div className="sp-who">
+        <span className="sp-name"><strong>{r.patientName}</strong>{r.guardianName && <span className="sp-guardian">Guardian: {r.guardianName}</span>}</span>
+        <em>{day(r.date)} · {fmt12(r.start)} session</em>
+        <span className="sp-line2"><span className="sp-svc">{r.service}</span><span className="sp-meta"><b>{r.proof.methodLabel}</b> · submitted {clock(r.proof.paidAt)}</span></span>
       </div>
-      <div className="sp-right"><b className="sp-money">{pesoFromCentavos(r.proof.amountCentavos)}</b><span className="sp-chip warn">Needs check</span></div>
-      <button type="button" className="sp-btn primary sm" onClick={() => onReview(r.id)}>Review <ChevronRight size={16} aria-hidden="true" /></button>
+      <MiniReceipt url={r.proof.receiptUrl} title={`${r.patientName} receipt`} />
+      <div className="sp-right"><b className="sp-money">{pesoFromCentavos(r.proof.amountCentavos)}</b>
+        <span className="sp-chips"><span className="sp-chip warn">Needs check</span>{w && <span className={`sp-chip wait ${w.tone}`}>{w.label}</span>}</span>
+      </div>
+      <button type="button" className="sp-btn primary sm sp-review" onClick={() => onReview(r.id)}>Review <ChevronRight size={16} aria-hidden="true" /></button>
     </li>
   )
 }
@@ -140,6 +178,8 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
   const [reviewId, setReviewId] = useState(null)
   const [done, setDone] = useState(null)
   const [detail, setDetail] = useState(null)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(id) }, [])
 
   const load = useCallback(() => { setError(''); return flowApi.ownerQueue().then(setData).catch((e) => setError(e.message || 'Could not load payments.')) }, [])
   useEffect(() => { load() }, [load])
@@ -150,7 +190,7 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
     const pass = (r, ref, m, when) => (!needle || `${r.patientName} ${r.guardianName || ''} ${ref || ''}`.toLowerCase().includes(needle)) && (method === 'all' || m === method) && inRange(when, date, from, to)
     const reviewed = data?.reviewed || []
     return {
-      needs: (data?.items || []).filter((r) => pass(r, r.proof.referenceNo, r.proof.method, r.proof.paidAt)),
+      needs: (data?.items || []).filter((r) => pass(r, r.proof.referenceNo, r.proof.method, r.proof.paidAt)).sort((x, y) => new Date(x.proof.paidAt || 0) - new Date(y.proof.paidAt || 0)),
       confirmed: reviewed.filter((r) => r.outcome !== 'sent_back' && pass(r, r.referenceNo, r.method, r.decidedAt)),
       rejected: reviewed.filter((r) => r.outcome === 'sent_back' && pass(r, r.referenceNo, r.method, r.decidedAt)),
     }
@@ -193,7 +233,10 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
         {loading && <Skeleton />}
 
         {data && tab === 'needs' && (shown.length > 0 ? (
-          <ul className="sp-list">{shown.map((r) => <NeedsRow key={r.id} r={r} onReview={setReviewId} />)}</ul>
+          <>
+            <ul className="sp-list">{shown.map((r) => <NeedsRow key={r.id} r={r} onReview={setReviewId} now={now} />)}</ul>
+            <p className="sp-hint"><Info size={15} aria-hidden="true" /> Compare the receipt with the session price before you confirm. The therapist is notified once you confirm.</p>
+          </>
         ) : (
           <>
             <section className="sp-empty-card">

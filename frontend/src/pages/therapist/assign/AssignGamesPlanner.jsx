@@ -304,7 +304,7 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
             </div>
           )}
           {showMonitor && <PlaytimeMonitor lv={lv} first={first} offset={live.offset} today={day} onAct={act} onExtend={extend} onEdit={() => setEditing(true)} onToast={toast} />}
-          {!showMonitor && (<>
+          {!showMonitor && (<div className="ag-two"><div className="ag-left">
           {/* Play time */}
           <section className="ag-card">
             <div className="ag-time-grid">
@@ -351,19 +351,17 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
             {homeOn && home && <HomeSettingsForm value={home} onChange={setHome} first={first} sessionEnd={sel.end} nextSession={nextSession} />}
           </section>
 
-          <div className="ag-lower">
-            {/* Games */}
+          {/* Games */}
             <section className="ag-card">
               <h3 className="ag-h">Games for {first}</h3>
               <p className="ag-sub">{sel.condition || 'No condition on file'} · {sel.therapyTypes.map((t) => TYPE_LABEL[t] || cap(t)).join(', ').toLowerCase() || 'session'} session</p>
               <div className="ag-filters">
                 <label className="ag-search"><Search size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search games…" /></label>
                 <div className="ag-seg">{['all', 'easy', 'medium', 'hard'].map((d) => <button key={d} type="button" className={diff === d ? 'on' : ''} onClick={() => setDiff(d)}>{cap(d)}</button>)}</div>
-                <label className="ag-select">Type: <select value={typeValue} onChange={(e) => setType(e.target.value === 'mine' ? '' : e.target.value)}>
-                  {defaultTypes.length > 1 && <option value="mine">Patient&apos;s types</option>}
-                  <option value="all">All types</option>
-                  {typeOptions.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
-                </select><ChevronDown size={14} /></label>
+                <div className="ag-areas" role="group" aria-label="Area">
+                  <button type="button" className={typeValue === 'all' ? 'on' : ''} onClick={() => setType('all')}>All</button>
+                  {typeOptions.map((t) => <button key={t} type="button" className={typeValue === t ? 'on' : ''} onClick={() => setType(t)}>{TYPE_LABEL[t]}</button>)}
+                </div>
                 <label className="ag-select">Sort: <select value={sort} onChange={(e) => setSort(e.target.value)}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><ChevronDown size={14} /></label>
               </div>
               <div className="ag-games">
@@ -373,6 +371,7 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
                   const fits = added || g.minutes <= free
                   return (
                     <div key={g.id} className={`ag-game${added ? ' added' : ''}`}>
+                      <span className="ag-gtile" style={{ background: colorOf(g.name)[1] }} aria-hidden="true">{g.name.charAt(0).toUpperCase()}</span>
                       <div className="ag-tags"><span className="t">{TYPE_LABEL[g.therapyType] || cap(g.therapyType)}</span><span className={`d ${g.difficulty}`}>{cap(g.difficulty)}</span></div>
                       <h4>{g.name}</h4><p>{g.description}</p>
                       <div className="ag-gfoot">
@@ -386,9 +385,10 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
                 })}
               </div>
             </section>
+          </div>
 
-            {/* Plan */}
-            <section className="ag-card ag-plan">
+            {/* Assigned exercises: the summary the patient's Assigned Exercises page shows */}
+            <aside className="ag-card ag-plan ag-side">
               <div className="ag-head"><span className="ag-icon"><Play size={20} /></span><div><h3>Today&apos;s game plan</h3><p>Patient plays in this order</p></div></div>
               {plan.length === 0 && <p className="ag-muted">Add games from the list.</p>}
               <ol>
@@ -409,11 +409,12 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
                   </li>
                 ))}
               </ol>
+              <div className={`ag-planbar${free < 0 ? ' over' : ''}`} role="img" aria-label={`${used} of ${windowMin} minutes planned`}><i style={{ width: `${windowMin ? Math.min(100, Math.round((used / windowMin) * 100)) : 0}%` }} /></div>
               <div className={`ag-total${free < 0 ? ' over' : ''}`}><b>{plan.length} game{plan.length === 1 ? '' : 's'}</b><span>{used} of {windowMin} min · <em>{free < 0 ? `${-free} min over` : `${free} min free`}</em></span></div>
               <button type="button" className="ag-assign" disabled={!plan.length || free < 0 || windowMin <= 0 || busy} onClick={assign}>
-                <Send size={18} /> {busy ? 'Saving…' : saved && active ? `Update plan for ${first}` : homeOn ? 'Assign for session + home' : `Assign & unlock for ${first}`}
+                <Send size={18} /> {busy ? 'Saving…' : saved && active ? `Update ${plan.length || ''} game${plan.length === 1 ? '' : 's'} for ${first}`.replace('  ', ' ') : `Assign ${plan.length || ''} game${plan.length === 1 ? '' : 's'} to ${first}`.replace('  ', ' ')}
               </button>
-              <p className="ag-note"><Info size={14} /> {first} sees only these {plan.length} game{plan.length === 1 ? '' : 's'} from {fmt12(start)} to {fmt12(end)}.</p>
+              <p className="ag-note"><Info size={14} /> These show in Assigned Exercises on {first}&apos;s account. {first} sees only these {plan.length} game{plan.length === 1 ? '' : 's'} from {fmt12(start)} to {fmt12(end)}.</p>
               {homeOn && home && <p className="hp-summary"><House size={14} aria-hidden="true" /> {homeGames.length ? `At home (${homeGames.length} game${homeGames.length === 1 ? '' : 's'}): ${homeSummary(home)}` : 'No game is set for home yet. Tick "Also at home" on a game.'}</p>}
 
               {saved && saved.status !== 'cancelled' && (
@@ -428,9 +429,8 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
                   </div>
                 </div>
               )}
-            </section>
-          </div>
-          </>)}
+            </aside>
+          </div>)}
         </div>
       )}
       {undo && <div className="ag-undo" role="status"><span>{undo.msg}</span><button type="button" onClick={async () => { try { await undo.action.run(); } catch (e) { onToast?.(e.message) } setUndo(null) }}>{undo.action.label}</button></div>}

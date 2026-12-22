@@ -205,6 +205,7 @@ import paoStyles from './_lib/routes/pao-styles.js'
 import paoStylesSelect from './_lib/routes/pao-styles-select.js'
 import paoStylesClear from './_lib/routes/pao-styles-clear.js'
 import * as gamePlans from './_lib/routes/game-plans.js'
+import patientAssignedExercises from './_lib/routes/patient-assigned-exercises.js'
 import * as homePractice from './_lib/routes/home-practice.js'
 import * as homeSets from './_lib/routes/home-sets.js'
 import clinicPlan from './_lib/routes/clinic-plan.js'
@@ -462,6 +463,7 @@ app.all('/api/game-plans/:id/:action', gamePlans.plansAction)
 app.all('/api/game-plans/:id', gamePlans.plansItem)
 app.all('/api/patient/game-plan/today', gamePlans.patientToday)
 app.all('/api/patient/game-access', gamePlans.patientGameAccess)
+app.all('/api/patient/assigned-exercises', patientAssignedExercises)
 app.all('/api/games/list', gamesList)
 app.all('/api/games/by-name', gamesByName) // must come before /api/games/:gameId, or "by-name" is read as an id
 app.all('/api/games', gamesAdminList)

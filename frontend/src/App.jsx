@@ -102,6 +102,7 @@ import PatientTextToSpeechPage from './pages/PatientTextToSpeechPage'
 import PatientSpeechFeaturesPage from './pages/PatientSpeechFeaturesPage'
 import PatientGamifiedActivitiesPage from './pages/PatientGamifiedActivitiesPage'
 import PatientProgressPage from './pages/PatientProgressPage'
+import PatientAssignedExercisesPage from './pages/PatientAssignedExercisesPage'
 import PatientEmailPage from './pages/PatientEmailPage'
 import TherapistDashboard from './pages/therapist/TherapistDashboard'
 import TherapistPatientsPage from './pages/therapist/TherapistPatientsPage'
@@ -1386,6 +1387,21 @@ function App() {
             isAuthenticated ? (
               currentUser?.role === 'Patient' ? (
                 <PatientGamifiedActivitiesPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
+              ) : (
+                <Navigate to={getHomePath(currentUser?.role)} replace />
+              )
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+
+        <Route
+          path="/patient/assigned-exercises"
+          element={
+            isAuthenticated ? (
+              currentUser?.role === 'Patient' ? (
+                <PatientAssignedExercisesPage user={currentUser} onLogout={handleLogout} betaTier={ownerBetaTier} />
               ) : (
                 <Navigate to={getHomePath(currentUser?.role)} replace />
               )

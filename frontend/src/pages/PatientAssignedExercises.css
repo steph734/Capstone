@@ -1,0 +1,55 @@
+/* Assigned Exercises (patient). Own prefix (ae-) so it never meets another page's styles. */
+.ae-shell .admin-page-content { background: #f2f8f6; }
+.ae-wrap { display: flex; flex-direction: column; gap: 18px; font-family: Inter, system-ui, sans-serif; color: #1f3d2f; font-size: 15px; background: transparent; box-shadow: none; padding: 0; min-height: 0; }
+.ae-banner { display: flex; align-items: center; gap: 16px; background: #eaf5ef; border: 1px solid #cfe6da; border-radius: 22px; padding: 16px 22px; }
+.ae-banner img { flex: none; }
+.ae-banner > div { flex: 1; min-width: 0; }
+.ae-banner h2 { margin: 0 0 3px; font-size: 21px; font-weight: 800; color: #1c3b2f; }
+.ae-banner p { margin: 0; font-size: 14px; color: #5c7167; line-height: 1.45; }
+.ae-count { flex: none; background: #ffecd2; color: #9a4b07; font-weight: 800; font-size: 13px; padding: 7px 14px; border-radius: 999px; white-space: nowrap; }
+.ae-count.active { background: #dff3e8; color: #1f6b49; } .ae-count.ended { background: #e8eeeb; color: #5c7167; } .ae-count.paused { background: #fde9c8; color: #8a5a00; }
+.ae-tabs { display: inline-flex; gap: 2px; background: #e4f0ea; border-radius: 14px; padding: 4px; align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.ae-tabs button { border: 0; background: transparent; border-radius: 10px; padding: 9px 16px; font: 700 14px Inter, system-ui, sans-serif; color: #3f5a4d; cursor: pointer; white-space: nowrap; }
+.ae-tabs button span { color: #7a8f84; margin-left: 3px; }
+.ae-tabs button.on { background: #fff; color: #1c3b2f; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
+.ae-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ae-card { background: #fff; border: 1px solid #e1ece6; border-radius: 22px; padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ae-card header { display: flex; gap: 12px; align-items: flex-start; }
+.ae-card header > div { min-width: 0; }
+.ae-tile { flex: none; width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 24px; }
+.ae-card h3 { margin: 0; font-size: 18px; font-weight: 800; color: #1c3b2f; }
+.ae-card header p { margin: 2px 0 6px; font-size: 13px; color: #5c7167; line-height: 1.35; }
+.ae-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ae-chip { border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 800; }
+.ae-chip.s { background: #e4ebfb; color: #2f4fa0; } .ae-chip.h { background: #dff3e8; color: #1f6b49; }
+.ae-status { margin: 0; display: flex; gap: 8px; align-items: flex-start; border-radius: 16px; padding: 10px 14px; font-size: 13px; line-height: 1.35; background: #eef3f0; color: #3f5a4d; }
+.ae-status svg { flex: none; margin-top: 2px; }
+.ae-status.lock { background: #fff0d9; color: #8a5200; } .ae-status.home { background: #e4f0fb; color: #1f4f86; }
+.ae-status.ready, .ae-status.live { background: #dff3e8; color: #1f6b49; } .ae-status.done { background: #e8f1ec; color: #2f6a4e; }
+.ae-plays { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ae-plays div { border: 1px dashed #d5e1db; border-radius: 12px; padding: 7px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; color: #7a8f84; }
+.ae-plays small { font-size: 10px; font-weight: 800; letter-spacing: .05em; } .ae-plays b { font-size: 14px; }
+.ae-plays div.done { border: 1px solid #bfe0cf; background: #eaf5ef; color: #1f6b49; }
+.ae-used { display: flex; justify-content: space-between; font-size: 14px; color: #5c7167; } .ae-used b { color: #1c3b2f; }
+.ae-btn { margin-top: auto; min-height: 48px; border: 0; border-radius: 14px; font: 800 16px Inter, system-ui, sans-serif; background: #e3ebe7; color: #7a8f84; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: not-allowed; }
+.ae-btn.go { background: #234b3f; color: #fff; cursor: pointer; } .ae-btn.go:hover { background: #1b3b32; }
+.ae-btn:focus-visible { outline: 3px solid #8fc9ab; outline-offset: 2px; }
+.ae-home { display: flex; align-items: center; gap: 14px; background: #fff; border: 1px solid #e1ece6; border-radius: 22px; padding: 16px 22px; flex-wrap: wrap; }
+.ae-home > div:nth-child(2) { flex: 1; min-width: 220px; }
+.ae-home-ico { width: 44px; height: 44px; border-radius: 12px; background: #e8ecfb; color: #3b4fa3; display: grid; place-items: center; flex: none; }
+.ae-home h3 { margin: 0; font-size: 17px; font-weight: 800; } .ae-home p { margin: 2px 0 0; font-size: 14px; color: #5c7167; }
+.ae-days { display: flex; gap: 8px; }
+.ae-days span { width: 40px; height: 40px; border-radius: 12px; border: 1px solid #dbe8e1; display: grid; place-items: center; font-weight: 800; font-size: 14px; color: #7a8f84; background: #fff; }
+.ae-days span.on { background: #2f62c4; border-color: #2f62c4; color: #fff; }
+.ae-empty { background: #fff; border: 1px solid #e1ece6; border-radius: 24px; padding: 40px 20px; text-align: center; }
+.ae-empty h2 { margin: 8px 0 4px; font-size: 24px; font-weight: 800; } .ae-empty p { margin: 0; color: #5c7167; font-size: 15px; }
+.ae-none, .ae-error { color: #5c7167; margin: 0; } .ae-error { background: #fde0e0; color: #a32525; padding: 12px 16px; border-radius: 14px; }
+.ae-error button { border: 0; background: none; font-weight: 800; text-decoration: underline; cursor: pointer; color: inherit; }
+.ae-skel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; } .ae-skel span { height: 260px; border-radius: 22px; background: linear-gradient(90deg, #e6efea 25%, #f1f7f4 50%, #e6efea 75%); background-size: 200% 100%; animation: ae-shine 1.2s infinite linear; }
+@keyframes ae-shine { to { background-position: -200% 0; } }
+@media (max-width: 1100px) { .ae-grid, .ae-skel { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .ae-grid, .ae-skel { grid-template-columns: 1fr; }
+  .ae-banner { flex-wrap: wrap; padding: 14px; } .ae-banner h2 { font-size: 18px; }
+  .ae-days span { width: 34px; height: 34px; }
+}

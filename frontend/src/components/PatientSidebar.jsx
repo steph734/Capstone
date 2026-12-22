@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import useClinicPlan from '../hooks/useClinicPlan'
 import useHomePractice from '../games/shared/home/useHomePractice'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { ShieldCheck } from 'lucide-react'
+import { ListChecks, ShieldCheck } from 'lucide-react'
 import useUnreadCount from '../stream/useUnreadCount'
 import useEmailUnreadCount from '../lib/useEmailUnreadCount'
 import './PatientSidebar.css'
@@ -116,6 +116,7 @@ const DEFAULT_MENU_ITEMS = [
   { id: 'home', label: 'Home', icon: <HomeIcon />, path: '/dashboard' },
   { id: 'progress', label: 'My Progress', icon: <ProgressIcon />, path: '/patient/progress' },
   { id: 'appointments', label: 'Appointments', icon: <AppointmentsIcon />, path: '/appointments' },
+  { id: 'assigned-exercises', label: 'Assigned Exercises', icon: <ListChecks size={24} aria-hidden="true" />, path: '/patient/assigned-exercises' },
   { id: 'notes', label: 'Notes', icon: <NotesIcon />, path: '/notes' },
   { id: 'messages', label: 'Messages', icon: <MessagesIcon />, path: '/messages' },
   { id: 'email', label: 'Email', icon: <EmailIcon />, path: '/patient/email' },
@@ -174,7 +175,7 @@ export default function PatientSidebar({
   const clinic = useClinicPlan(user?.role === 'Patient')
   const RANK = { free: 0, silver: 1, gold: 2 }
   const effectiveTier = (RANK[clinic.tier] || 0) >= (RANK[betaTier] || 0) ? clinic.tier : betaTier
-  const resolvedMenuItems = (menuItems ?? getPatientMenuItems(effectiveTier)).filter((it) => !(user?.role === 'Patient' && it.id === 'gamified-activities' && clinic.gamified === false)).map((it) => (it.id === 'gamified-activities' && homePractice.count > 0 ? { ...it, badge: homePractice.count } : it))
+  const resolvedMenuItems = (menuItems ?? getPatientMenuItems(effectiveTier)).filter((it) => !(user?.role === 'Patient' && (it.id === 'gamified-activities' || it.id === 'assigned-exercises') && clinic.gamified === false)).map((it) => (it.id === 'gamified-activities' && homePractice.count > 0 ? { ...it, badge: homePractice.count } : it))
   // Owner: payments to verify. Therapist: requests waiting for their answer.
   const flowCount = useFlowBadge(user?.role)
   // A branch Manager sees only their branch screens: no subscription, billing or clinic-wide pages.

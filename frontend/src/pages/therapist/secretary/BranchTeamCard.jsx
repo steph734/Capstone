@@ -15,14 +15,14 @@ export default function BranchTeamCard() {
   if (!team || (!team.manager && !team.secretary)) return null
   const people = [team.manager, team.secretary].filter(Boolean)
   return (
-    <section className="sp-team" aria-label="Your branch">
+    <section className="spy-team" aria-label="Your branch">
       <h3>Your branch{team.branchName ? ` · ${team.branchName}` : ''}</h3>
       <ul>
         {people.map((p) => (
           <li key={p.role}>
-            <span className="sp-face" aria-hidden="true">{initials(p.name)}</span>
+            <span className="spy-face" aria-hidden="true">{initials(p.name)}</span>
             <div><strong>{p.name}</strong><span className="role">{p.role}</span></div>
-            {p.email && <a className="sp-btn sm" href={`mailto:${p.email}`}><Mail size={15} aria-hidden="true" /> Message</a>}
+            {p.email && <a className="spy-btn sm" href={`mailto:${p.email}`}><Mail size={15} aria-hidden="true" /> Message</a>}
           </li>
         ))}
       </ul>

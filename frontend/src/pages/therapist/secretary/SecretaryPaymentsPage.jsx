@@ -42,7 +42,7 @@ function inRange(date, preset, from, to, now = new Date()) {
 
 function Select({ label, value, options, onChange }) {
   return (
-    <label className="sp-filter"><span>{label}</span>
+    <label className="spy-filter"><span>{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       <ChevronDown size={15} aria-hidden="true" />
     </label>
@@ -51,8 +51,8 @@ function Select({ label, value, options, onChange }) {
 
 function Stat({ tone, icon: Icon, value, label, sub }) {
   return (
-    <div className={`sp-stat ${tone}`}>
-      <span className="sp-stat-ico"><Icon size={26} aria-hidden="true" /></span>
+    <div className={`spy-stat ${tone}`}>
+      <span className="spy-stat-ico"><Icon size={26} aria-hidden="true" /></span>
       <div><b>{value}</b><strong>{label}</strong><small>{sub}</small></div>
     </div>
   )
@@ -72,8 +72,8 @@ function MiniReceipt({ url, title }) {
   if (!url) return null
   return (
     <>
-      <button type="button" className="sp-thumb" disabled={!src} onClick={() => setZoom(true)} aria-label="View receipt full size">
-        {src ? <img src={src} alt="Receipt thumbnail" /> : <span className="sp-thumb-ph" />}
+      <button type="button" className="spy-thumb" disabled={!src} onClick={() => setZoom(true)} aria-label="View receipt full size">
+        {src ? <img src={src} alt="Receipt thumbnail" /> : <span className="spy-thumb-ph" />}
       </button>
       {zoom && <ReceiptLightbox src={src} title={title} onClose={() => setZoom(false)} />}
     </>
@@ -92,18 +92,18 @@ function waiting(paidAt, now) {
 function NeedsRow({ r, onReview, now }) {
   const w = waiting(r.proof.paidAt, now)
   return (
-    <li className="sp-row">
-      {r.avatar ? <img className="sp-face" src={r.avatar} alt="" /> : <span className="sp-face" aria-hidden="true">{initials(r.patientName)}</span>}
-      <div className="sp-who">
-        <span className="sp-name"><strong>{r.patientName}</strong>{r.guardianName && <span className="sp-guardian">Guardian: {r.guardianName}</span>}</span>
+    <li className="spy-row">
+      {r.avatar ? <img className="spy-face" src={r.avatar} alt="" /> : <span className="spy-face" aria-hidden="true">{initials(r.patientName)}</span>}
+      <div className="spy-who">
+        <span className="spy-name"><strong>{r.patientName}</strong>{r.guardianName && <span className="spy-guardian">Guardian: {r.guardianName}</span>}</span>
         <em>{day(r.date)} · {fmt12(r.start)} session</em>
-        <span className="sp-line2"><span className="sp-svc">{r.service}</span><span className="sp-meta"><b>{r.proof.methodLabel}</b> · submitted {clock(r.proof.paidAt)}</span></span>
+        <span className="spy-line2"><span className="spy-svc">{r.service}</span><span className="spy-meta"><b>{r.proof.methodLabel}</b> · submitted {clock(r.proof.paidAt)}</span></span>
       </div>
       <MiniReceipt url={r.proof.receiptUrl} title={`${r.patientName} receipt`} />
-      <div className="sp-right"><b className="sp-money">{pesoFromCentavos(r.proof.amountCentavos)}</b>
-        <span className="sp-chips"><span className="sp-chip warn">Needs check</span>{w && <span className={`sp-chip wait ${w.tone}`}>{w.label}</span>}</span>
+      <div className="spy-right"><b className="spy-money">{pesoFromCentavos(r.proof.amountCentavos)}</b>
+        <span className="spy-chips"><span className="spy-chip warn">Needs check</span>{w && <span className={`spy-chip wait ${w.tone}`}>{w.label}</span>}</span>
       </div>
-      <button type="button" className="sp-btn primary sm sp-review" onClick={() => onReview(r.id)}>Review <ChevronRight size={16} aria-hidden="true" /></button>
+      <button type="button" className="spy-btn primary sm spy-review" onClick={() => onReview(r.id)}>Review <ChevronRight size={16} aria-hidden="true" /></button>
     </li>
   )
 }
@@ -111,20 +111,20 @@ function NeedsRow({ r, onReview, now }) {
 // Confirmed and Rejected tables. Under 700px every row becomes a card (see secretary.css).
 function PaymentsTable({ rows, rejected, onOpen }) {
   return (
-    <div className="sp-table-card">
-      <table className="sp-table">
+    <div className="spy-table-card">
+      <table className="spy-table">
         <thead><tr><th>Patient</th><th>Session</th><th>Method</th><th>{rejected ? 'Rejected' : 'Confirmed'}</th><th className="r">Amount</th><th>{rejected ? 'Reason' : 'Therapist'}</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const [label, tone] = THERAPIST[r.outcome] || THERAPIST.sent
             return (
               <tr key={r.id} tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(r) } }}>
-                <td data-label="Patient"><span className="sp-pt"><span className="sp-face sm" aria-hidden="true">{initials(r.patientName)}</span><strong>{r.patientName}</strong></span></td>
-                <td data-label="Session"><span className="sp-svc">{r.service}</span></td>
+                <td data-label="Patient"><span className="spy-pt"><span className="spy-face sm" aria-hidden="true">{initials(r.patientName)}</span><strong>{r.patientName}</strong></span></td>
+                <td data-label="Session"><span className="spy-svc">{r.service}</span></td>
                 <td data-label="Method">{r.methodLabel}</td>
                 <td data-label={rejected ? 'Rejected' : 'Confirmed'}>{stamp(r.decidedAt)}</td>
                 <td data-label="Amount" className="r"><b>{r.amountCentavos != null ? pesoFromCentavos(r.amountCentavos) : '—'}</b></td>
-                <td data-label={rejected ? 'Reason' : 'Therapist'}>{rejected ? <span className="sp-reason">{r.rejectedReason || '—'}</span> : <span className={`sp-tchip ${tone}`}>{label}</span>}</td>
+                <td data-label={rejected ? 'Reason' : 'Therapist'}>{rejected ? <span className="spy-reason">{r.rejectedReason || '—'}</span> : <span className={`spy-tchip ${tone}`}>{label}</span>}</td>
               </tr>
             )
           })}
@@ -140,19 +140,19 @@ function DetailDrawer({ r, onClose }) {
   const rejected = r.outcome === 'sent_back'
   const [label, tone] = THERAPIST[r.outcome] || THERAPIST.sent
   return (
-    <div className="sp-backdrop drawer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <aside ref={ref} className="sp-drawer" role="dialog" aria-modal="true" aria-labelledby="sp-drawer-title" tabIndex={-1}>
-        <header className="sp-modal-head">
-          <span className="sp-tile">{rejected ? <X size={20} aria-hidden="true" /> : <Check size={20} aria-hidden="true" />}</span>
-          <div><h2 id="sp-drawer-title">{r.patientName}</h2><p>{r.service} · {day(r.date)} · {fmt12(r.start)}</p></div>
-          <button type="button" className="sp-x" onClick={onClose} aria-label="Close" data-autofocus><X size={18} aria-hidden="true" /></button>
+    <div className="spy-backdrop drawer" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <aside ref={ref} className="spy-drawer" role="dialog" aria-modal="true" aria-labelledby="spy-drawer-title" tabIndex={-1}>
+        <header className="spy-modal-head">
+          <span className="spy-tile">{rejected ? <X size={20} aria-hidden="true" /> : <Check size={20} aria-hidden="true" />}</span>
+          <div><h2 id="spy-drawer-title">{r.patientName}</h2><p>{r.service} · {day(r.date)} · {fmt12(r.start)}</p></div>
+          <button type="button" className="spy-x" onClick={onClose} aria-label="Close" data-autofocus><X size={18} aria-hidden="true" /></button>
         </header>
-        <div className="sp-drawer-body">
-          {r.receiptUrl && <div className="sp-receipt-card"><ReceiptThumb key={r.attemptId} url={r.receiptUrl} title={`${r.patientName} receipt`} /></div>}
-          <dl className="sp-facts">
+        <div className="spy-drawer-body">
+          {r.receiptUrl && <div className="spy-receipt-card"><ReceiptThumb key={r.attemptId} url={r.receiptUrl} title={`${r.patientName} receipt`} /></div>}
+          <dl className="spy-facts">
             {[['Method', r.methodLabel], ['Amount', r.amountCentavos != null ? pesoFromCentavos(r.amountCentavos) : '—'], ['Reference no.', r.referenceNo || 'Not given'], ['Paid', stamp(r.paidAt)], [rejected ? 'Rejected by' : 'Confirmed by', r.reviewedBy || '—'], [rejected ? 'Rejected' : 'Confirmed', stamp(r.decidedAt)], ['Therapist', r.therapistName || '—']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
-          {rejected ? <p className="sp-msg bad"><Info size={16} aria-hidden="true" /> {r.rejectedReason || 'Sent back to the parent.'}</p> : <p className="sp-msg soft"><span className={`sp-tchip ${tone}`}>{label}</span></p>}
+          {rejected ? <p className="spy-msg bad"><Info size={16} aria-hidden="true" /> {r.rejectedReason || 'Sent back to the parent.'}</p> : <p className="spy-msg soft"><span className={`spy-tchip ${tone}`}>{label}</span></p>}
         </div>
       </aside>
     </div>
@@ -160,7 +160,7 @@ function DetailDrawer({ r, onClose }) {
 }
 
 function Skeleton() {
-  return <div className="sp-skel" aria-busy="true" aria-label="Loading payments">{[0, 1, 2].map((i) => <span key={i} />)}</div>
+  return <div className="spy-skel" aria-busy="true" aria-label="Loading payments">{[0, 1, 2].map((i) => <span key={i} />)}</div>
 }
 
 // "Payments to verify" for a branch secretary. Only this branch's payments ever reach this page: the server limits the list to
@@ -208,46 +208,46 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
 
   return (
     <TherapistPageShell user={user} onLogout={onLogout} title="Payments to verify" subtitle={`${branch} · confirm that the amount paid is correct`} menuItems={getTherapistMenuItems(betaTier)}>
-      <div className="sp-page">
-        <div className="sp-stats">
+      <div className="spy-page">
+        <div className="spy-stats">
           <Stat tone="amber" icon={ShieldCheck} value={stats.waiting} label="Waiting for you" sub={stats.waiting ? 'Needs your check' : 'Nothing to check'} />
           <Stat tone="green" icon={CircleDollarSign} value={pesoFromCentavos(stats.amountCentavos).replace('.00', '')} label="Amount waiting" sub={`Across ${stats.waiting} ${stats.waiting === 1 ? 'payment' : 'payments'}`} />
           <Stat tone="blue" icon={Check} value={stats.confirmedToday} label="Confirmed today" sub={`${confirmedWeek} this week`} />
         </div>
 
-        <div className="sp-toolbar">
-          <div className="sp-tabs" role="tablist">
+        <div className="spy-toolbar">
+          <div className="spy-tabs" role="tablist">
             {[['needs', 'To verify', lists.needs.length], ['confirmed', 'Confirmed', lists.confirmed.length], ['rejected', 'Rejected', lists.rejected.length]].map(([id, label, n]) => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label} <span>{n}</span></button>
             ))}
           </div>
-          <label className="sp-search"><Search size={17} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patient or reference no..." aria-label="Search payments" /></label>
+          <label className="spy-search"><Search size={17} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search patient or reference no..." aria-label="Search payments" /></label>
           <Select label="Method" value={method} options={METHODS} onChange={setMethod} />
           <Select label="Date" value={date} options={DATES} onChange={setDate} />
           {date === 'custom' && (
-            <span className="sp-range"><input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" /><span>to</span><input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" /></span>
+            <span className="spy-range"><input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" /><span>to</span><input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" /></span>
           )}
         </div>
 
-        {error && <p className="sp-msg bad" role="alert">{error} <button type="button" className="sp-link" onClick={load}>Retry</button></p>}
+        {error && <p className="spy-msg bad" role="alert">{error} <button type="button" className="spy-link" onClick={load}>Retry</button></p>}
         {loading && <Skeleton />}
 
         {data && tab === 'needs' && (shown.length > 0 ? (
           <>
-            <ul className="sp-list">{shown.map((r) => <NeedsRow key={r.id} r={r} onReview={setReviewId} now={now} />)}</ul>
-            <p className="sp-hint"><Info size={15} aria-hidden="true" /> Compare the receipt with the session price before you confirm. The therapist is notified once you confirm.</p>
+            <ul className="spy-list">{shown.map((r) => <NeedsRow key={r.id} r={r} onReview={setReviewId} now={now} />)}</ul>
+            <p className="spy-hint"><Info size={15} aria-hidden="true" /> Compare the receipt with the session price before you confirm. The therapist is notified once you confirm.</p>
           </>
         ) : (
           <>
-            <section className="sp-empty-card">
+            <section className="spy-empty-card">
               <img src="/pao/svg/pao-great.svg" alt="" width="120" height="120" />
               <h2>{(data.items || []).length ? 'No payments match' : 'You are all caught up'}</h2>
               <p>{(data.items || []).length ? 'Try a different search or filter.' : `Nothing is waiting for your check. New payments from ${branch} will show up here and you will get a notification.`}</p>
-              <button type="button" className="sp-btn" onClick={() => setTab('confirmed')}>View confirmed payments</button>
+              <button type="button" className="spy-btn" onClick={() => setTab('confirmed')}>View confirmed payments</button>
             </section>
             {recent.length > 0 && (
-              <section className="sp-recent">
-                <div className="sp-recent-head"><h2>Recently confirmed</h2><button type="button" className="sp-link" onClick={() => setTab('confirmed')}>See all</button></div>
+              <section className="spy-recent">
+                <div className="spy-recent-head"><h2>Recently confirmed</h2><button type="button" className="spy-link" onClick={() => setTab('confirmed')}>See all</button></div>
                 <PaymentsTable rows={recent} onOpen={setDetail} />
               </section>
             )}
@@ -257,9 +257,9 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
         {data && tab !== 'needs' && (shown.length > 0 ? (
           <>
             <PaymentsTable rows={shown} rejected={tab === 'rejected'} onOpen={setDetail} />
-            {tab === 'confirmed' && <p className="sp-hint"><Info size={15} aria-hidden="true" /> After you confirm a payment, the therapist has 24 hours to accept or decline the booking.</p>}
+            {tab === 'confirmed' && <p className="spy-hint"><Info size={15} aria-hidden="true" /> After you confirm a payment, the therapist has 24 hours to accept or decline the booking.</p>}
           </>
-        ) : <p className="sp-empty">{q || method !== 'all' ? 'No payments match your search.' : tab === 'rejected' ? 'No rejected payments.' : 'Nothing confirmed yet in this period.'}</p>)}
+        ) : <p className="spy-empty">{q || method !== 'all' ? 'No payments match your search.' : tab === 'rejected' ? 'No rejected payments.' : 'Nothing confirmed yet in this period.'}</p>)}
       </div>
 
       {review && <ReviewPaymentModal item={review} onClose={() => setReviewId(null)} onConfirmed={async (it) => { setReviewId(null); setDone(it); await load() }} onRejected={afterDecision} />}

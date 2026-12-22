@@ -57,70 +57,70 @@ export default function ReviewPaymentModal({ item, onClose, onConfirmed, onRejec
 
   const p = item.proof
   return createPortal(
-    <div className="sp-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
-      <div ref={ref} className="sp-modal" role="dialog" aria-modal="true" aria-labelledby="sp-review-title" tabIndex={-1}>
-        <header className="sp-modal-head">
-          <span className="sp-tile"><ShieldCheck size={20} aria-hidden="true" /></span>
-          <div><h2 id="sp-review-title">Review payment</h2><p>Check the receipt against the session price</p></div>
-          <span className="sp-chip warn">Needs check</span>
-          <button type="button" className="sp-x" onClick={onClose} aria-label="Close" disabled={busy}><X size={18} aria-hidden="true" /></button>
+    <div className="spy-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
+      <div ref={ref} className="spy-modal" role="dialog" aria-modal="true" aria-labelledby="spy-review-title" tabIndex={-1}>
+        <header className="spy-modal-head">
+          <span className="spy-tile"><ShieldCheck size={20} aria-hidden="true" /></span>
+          <div><h2 id="spy-review-title">Review payment</h2><p>Check the receipt against the session price</p></div>
+          <span className="spy-chip warn">Needs check</span>
+          <button type="button" className="spy-x" onClick={onClose} aria-label="Close" disabled={busy}><X size={18} aria-hidden="true" /></button>
         </header>
 
-        <div className="sp-modal-body">
-          <aside className="sp-receipt">
-            <div className="sp-receipt-card">
+        <div className="spy-modal-body">
+          <aside className="spy-receipt">
+            <div className="spy-receipt-card">
               <ReceiptThumb key={p.attemptId} url={p.receiptUrl} title={`${item.patientName} receipt`} />
             </div>
           </aside>
 
-          <section className="sp-detail">
-            <dl className="sp-facts">
+          <section className="spy-detail">
+            <dl className="spy-facts">
               {[['Patient', item.patientName], ['Session', item.service], ['Date', `${day(item.date)} · ${fmt12(item.start)}`], ['Method', p.methodLabel], ['Reference no.', p.referenceNo || 'Not given'], ['Submitted', stamp(p.paidAt)]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
             </dl>
 
-            <div className="sp-amounts">
-              <div><span className="sp-label">Expected</span><div className="sp-money-box">{pesoFromCentavos(expected)}</div></div>
+            <div className="spy-amounts">
+              <div><span className="spy-label">Expected</span><div className="spy-money-box">{pesoFromCentavos(expected)}</div></div>
               <div>
-                <label className="sp-label" htmlFor="sp-amount">Amount on receipt</label>
-                <input id="sp-amount" className={`sp-money-input${mismatch || invalid ? ' bad' : matches ? ' good' : ''}`} inputMode="decimal" autoComplete="off" placeholder="₱0.00" value={amountText}
+                <label className="spy-label" htmlFor="spy-amount">Amount on receipt</label>
+                <input id="spy-amount" className={`spy-money-input${mismatch || invalid ? ' bad' : matches ? ' good' : ''}`} inputMode="decimal" autoComplete="off" placeholder="₱0.00" value={amountText}
                   onChange={(e) => { setAmountText(e.target.value); setChecked(false); setReason(''); setError('') }} disabled={busy} data-autofocus />
               </div>
             </div>
 
-            {invalid && <p className="sp-msg bad" role="alert"><AlertCircle size={16} aria-hidden="true" /> Type the amount as a number, for example 300 or 300.00.</p>}
-            {matches && !rejecting && <p className="sp-msg good" role="status"><Check size={16} aria-hidden="true" /> Amount matches the session price.</p>}
-            {mismatch && <p className="sp-msg bad" role="alert"><X size={16} aria-hidden="true" /> {received < expected ? `Short by ${pesoFromCentavos(expected - received)}` : `Over by ${pesoFromCentavos(received - expected)}`}. The amount does not match the session price.</p>}
+            {invalid && <p className="spy-msg bad" role="alert"><AlertCircle size={16} aria-hidden="true" /> Type the amount as a number, for example 300 or 300.00.</p>}
+            {matches && !rejecting && <p className="spy-msg good" role="status"><Check size={16} aria-hidden="true" /> Amount matches the session price.</p>}
+            {mismatch && <p className="spy-msg bad" role="alert"><X size={16} aria-hidden="true" /> {received < expected ? `Short by ${pesoFromCentavos(expected - received)}` : `Over by ${pesoFromCentavos(received - expected)}`}. The amount does not match the session price.</p>}
 
             {!showReject && (
-              <label className="sp-check">
+              <label className="spy-check">
                 <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} disabled={!matches || busy} />
                 <span>I checked the amount, reference number and date on the receipt.</span>
               </label>
             )}
 
             {showReject && (
-              <div className="sp-reject">
-                <label className="sp-label" htmlFor="sp-reason">Reason for rejecting</label>
-                <select id="sp-reason" value={code} onChange={(e) => setReason(e.target.value)} disabled={busy}>
+              <div className="spy-reject">
+                <label className="spy-label" htmlFor="spy-reason">Reason for rejecting</label>
+                <select id="spy-reason" value={code} onChange={(e) => setReason(e.target.value)} disabled={busy}>
                   {OWNER_REJECT_REASONS.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
                 </select>
                 {code === 'other' && <textarea rows={3} maxLength={REJECT_MESSAGE_MAX} placeholder="Write a short message for the parent" value={note} onChange={(e) => setNote(e.target.value)} />}
-                {message && <p className="sp-preview"><b>The parent will see:</b> &quot;{message}&quot;</p>}
+                {message && <p className="spy-preview"><b>The parent will see:</b> &quot;{message}&quot;</p>}
               </div>
             )}
 
-            {error && <p className="sp-msg bad" role="alert"><AlertCircle size={16} aria-hidden="true" /> {error}</p>}
+            {error && <p className="spy-msg bad" role="alert"><AlertCircle size={16} aria-hidden="true" /> {error}</p>}
 
-            <div className="sp-actions">
+            <div className="spy-actions">
               {showReject ? (
                 <>
-                  <button type="button" className="sp-btn" onClick={() => { setRejecting(false); setReason(''); setAmountText(''); setError('') }} disabled={busy}>Cancel</button>
-                  <button type="button" className="sp-btn danger" onClick={reject} disabled={busy || !message}><X size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Reject payment'}</button>
+                  <button type="button" className="spy-btn" onClick={() => { setRejecting(false); setReason(''); setAmountText(''); setError('') }} disabled={busy}>Cancel</button>
+                  <button type="button" className="spy-btn danger" onClick={reject} disabled={busy || !message}><X size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Reject payment'}</button>
                 </>
               ) : (
                 <>
-                  <button type="button" className="sp-btn soft-danger" onClick={() => setRejecting(true)} disabled={busy}>Reject</button>
-                  <button type="button" className="sp-btn primary" onClick={confirm} disabled={busy || !matches || !checked}><Check size={16} aria-hidden="true" /> {busy ? 'Saving…' : 'Confirm payment'}</button>
+                  <button type="button" className="spy-btn soft-danger" onClick={() => setRejecting(true)} disabled={busy}>Reject</button>
+                  <button type="button" className="spy-btn primary" onClick={confirm} disabled={busy || !matches || !checked}><Check size={16} aria-hidden="true" /> {busy ? 'Saving…' : 'Confirm payment'}</button>
                 </>
               )}
             </div>
@@ -137,19 +137,19 @@ export function PaymentConfirmedPopup({ item, onBack, onNext, hasNext }) {
   const ref = useDialogA11y({ onEscape: onBack })
   const first = (item.therapistName || 'the therapist').split(' ')[0]
   return createPortal(
-    <div className="sp-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onBack() }}>
-      <div ref={ref} className="sp-modal sp-confirmed" role="dialog" aria-modal="true" aria-labelledby="sp-done-title" tabIndex={-1}>
+    <div className="spy-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onBack() }}>
+      <div ref={ref} className="spy-modal spy-confirmed" role="dialog" aria-modal="true" aria-labelledby="spy-done-title" tabIndex={-1}>
         <img src="/pao/svg/pao-great.svg" alt="" width="76" height="76" />
-        <h2 id="sp-done-title">Payment confirmed</h2>
-        <p className="sp-sub">{pesoFromCentavos(item.proof.amountCentavos)} from {item.patientName} matches the session price.</p>
-        <ul className="sp-steps">
+        <h2 id="spy-done-title">Payment confirmed</h2>
+        <p className="spy-sub">{pesoFromCentavos(item.proof.amountCentavos)} from {item.patientName} matches the session price.</p>
+        <ul className="spy-steps">
           <li><span className="done"><Check size={14} aria-hidden="true" /></span><div><b>Payment checked</b><small>You confirmed it just now.</small></div></li>
           <li><span className="done"><Check size={14} aria-hidden="true" /></span><div><b>Therapist notified</b><small>{item.therapistName || 'The therapist'} got an email and an app notification.</small></div></li>
           <li><span className="wait" /><div><b>Waiting for {first} to accept</b><small>The parent is told once they answer. If they do not reply in 24 hours, the Owner is alerted.</small></div></li>
         </ul>
-        <div className="sp-actions even">
-          <button type="button" className="sp-btn" onClick={onBack} data-autofocus>Back to payments</button>
-          {hasNext && <button type="button" className="sp-btn primary" onClick={onNext}>Next payment</button>}
+        <div className="spy-actions even">
+          <button type="button" className="spy-btn" onClick={onBack} data-autofocus>Back to payments</button>
+          {hasNext && <button type="button" className="spy-btn primary" onClick={onNext}>Next payment</button>}
         </div>
       </div>
     </div>,

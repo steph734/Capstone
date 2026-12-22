@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Bell, BellOff, Calendar, Check, ChevronDown, Clock, GripVertical, Hand, Info, Pause, Play, Plus, Search, Send, Square, Timer, WifiOff, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { House } from 'lucide-react'
+import { fmt12 as fmtHome } from './homeSettings'
 import PlaytimeMonitor from './PlaytimeMonitor'
 import HomeSettingsForm from './HomeSettingsForm'
 import { defaultHome, homeBody, homeFromPlan, homeSummary } from './homeSettings'
@@ -33,7 +34,7 @@ function Toggle({ on, onChange, label, disabled }) {
   )
 }
 
-export default function AssignGamesPlanner({ onToast, onAssigned }) {
+export default function AssignGamesPlanner({ onToast, onAssigned, modeSwitch }) {
   const [day, setDay] = useState('')
   const [sessions, setSessions] = useState(null)
   const [error, setError] = useState('')
@@ -52,7 +53,7 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
   const [defaultTypes, setDefaultTypes] = useState([])
   const [q, setQ] = useState('')
   const [diff, setDiff] = useState('all')
-  const [type, setType] = useState('')
+  const [type, setType] = useState('all')
   const [sort, setSort] = useState('shortest')
   const [plan, setPlan] = useState([]) // [{ gameId, name, difficulty, minutes }]
 
@@ -102,7 +103,7 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
   // Selecting a session: default window = 10 min after the session starts, length = session length − 20.
   useEffect(() => {
     if (!sel) return
-    setPlan([]); setSaved(null); setQ(''); setDiff('all'); setType(''); setCustom(false)
+    setPlan([]); setSaved(null); setQ(''); setDiff('all'); setType('all'); setCustom(false)
     const s = toMin(sel.start) + 10
     const len = Math.max(15, toMin(sel.end) - toMin(sel.start) - 20)
     setStart(toHHMM(s)); setEnd(toHHMM(Math.min(toMin(sel.end), s + len)))
@@ -172,7 +173,7 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
   const first = sel ? sel.patientName.split(' ')[0] : ''
   const active = saved && (saved.status === 'active' || saved.status === 'paused' || saved.status === 'scheduled')
   const typeOptions = useMemo(() => ['cognitive', 'speech', 'physical', 'occupational'], [])
-  const typeValue = type || (defaultTypes.length === 1 ? defaultTypes[0] : defaultTypes.length ? 'mine' : 'all')
+  const typeValue = type || 'all'
 
   const quick = (m) => { setCustom(false); setEnd(toHHMM(Math.min(toMin(sel.end), toMin(start) + m))) }
   const add = (g) => setPlan((p) => [...p, { gameId: g.id, name: g.name, difficulty: g.difficulty, minutes: g.minutes, atHome: true }])
@@ -246,10 +247,176 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
       : saved.status === 'scheduled' ? (saved.startManually ? 'Not started — press Start play time' : `Starts at ${fmt12(manilaHHMM(saved.playStart))}`)
         : playing ? `Playing ${playing.name} · ${doneCount} of ${saved.games.length} done` : `Open now · ${doneCount} of ${saved.games.length} done`
 
-  if (error) return <p className="ag-error">{error}</p>
-  if (!sessions) return <p className="ag-muted">Loading your schedule…</p>
+  // "Save as draft": the picked games and play time are kept on this device until the plan is assigned.
+  const draftKey = sel ? `assignDraft:${sel.id}:${day}` : null
+  const saveDraft = () => {
+    try { localStorage.setItem(draftKey, JSON.stringify({ plan, start, end })); onToast?.(`Draft saved on this device for ${first}.`) } catch { onToast?.('Could not save a draft here.') }
+  }
+  useEffect(() => {
+    if (!draftKey || saved) return
+    try {
+      const d = JSON.parse(localStorage.getItem(draftKey) || 'null')
+      if (d?.plan?.length) { setPlan((p) => (p.length ? p : d.plan)); if (d.start) setStart(d.start); if (d.end) setEnd(d.end) }
+    } catch { /* ignore a bad draft */ }
+  }, [draftKey, saved]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (draftKey && saved) { try { localStorage.removeItem(draftKey) } catch { /* private mode */ } } }, [draftKey, saved])
+
+  // Without the new planner on screen (loading, an error, or a running play time) the mode switch still has to be reachable.
+  const lone = modeSwitch ? <div className="ag-top-lone">{modeSwitch}</div> : null
+  if (error) return <>{lone}<p className="ag-error">{error}</p></>
+  if (!sessions) return <>{lone}<p className="ag-muted">Loading your schedule…</p></>
+
+  // The redesigned planner (Assign Games mockup): patient picker + mode switch, play time, pick games, where to play, and the
+  // sticky "Assigned exercises" panel. The live monitor (a plan that is running) keeps its own screen below.
+  if (sel && !showMonitor) {
+    const AREA = { cognitive: 'Cognitive', speech: 'Language', physical: 'Motor', occupational: 'Occupational' }
+    const TILE = ['#f6b93b', '#5bbd8c', '#e8845a', '#e86aa8', '#5b8def', '#a07be0']
+    const tile = (n) => TILE[[...String(n || '')].reduce((h, c) => (h + c.charCodeAt(0)) % TILE.length, 0)]
+    const Sw = ({ on, onChange, label, disabled }) => (
+      <label className={`ag-sw${disabled ? ' off' : ''}`}>
+        <button type="button" role="switch" aria-checked={on} disabled={disabled} className={on ? 'on' : ''} onClick={() => onChange(!on)}><i /></button>
+        <span>{label}</span>
+      </label>
+    )
+    const planned = Math.min(100, windowMin ? Math.round((used / windowMin) * 100) : 0)
+    const label = (g) => `${AREA[g.therapyType] || cap(g.therapyType || 'Activity')} · about ${g.minutes} min`
+    return (
+      <div className="ag-new">
+        <div className="ag-top">
+          <span className="ag-top-label">Patient</span>
+          <label className="ag-pt-select">
+            <span className="ag-avatar sm" style={{ background: colorOf(sel.patientName)[0], color: colorOf(sel.patientName)[1] }}>{initials(sel.patientName)}</span>
+            <select value={selId || ''} onChange={(e) => setSelId(e.target.value)} aria-label="Patient">
+              {sessions.map((x) => <option key={x.id} value={x.id}>{x.patientName} · {fmt12(x.start)}</option>)}
+            </select>
+            <ChevronDown size={16} aria-hidden="true" />
+          </label>
+          {modeSwitch}
+          {lv && editing && <button type="button" className="ag-link" onClick={() => setEditing(false)}>Back to live view</button>}
+        </div>
+
+        {(sel.plan || lv || sel.completed || sel.home || homePlan) && (
+          <div className="hp-session-block">
+            <div>
+              <b><House size={16} aria-hidden="true" style={{ verticalAlign: '-3px', marginRight: 6 }} />{homePlan || sel.home ? `${first} has home practice` : sel.completed ? `${first}'s session is complete` : 'Send games home after the session'}</b>
+              <small>{homePlan ? `${homePlan.games.length} game${homePlan.games.length === 1 ? '' : 's'} · ${homeSummary(homeFromPlan(homePlan))}` : 'Pick which games to keep practicing at home, based on how the session went.'}</small>
+            </div>
+            <button type="button" className="hp-btn" onClick={() => navigate(`/therapist/assign-games/${sel.id}/home`)}><House size={16} aria-hidden="true" /> {homePlan || sel.home ? 'Manage home practice' : 'Send games home'}</button>
+          </div>
+        )}
+
+        <div className="ag-two">
+          <div className="ag-left">
+            <section className="ag-card ag-time-card">
+              <div className="ag-head"><span className="ag-icon"><Timer size={20} aria-hidden="true" /></span><div><h3>Play time for {first}</h3><p>Games unlock only inside this window</p></div></div>
+              <div className="ag-times">
+                <label className="ag-timebox"><small>STARTS</small><input type="time" value={start} onChange={(e) => { setStart(e.target.value); setCustom(true) }} /></label>
+                <span className="ag-arrow" aria-hidden="true">→</span>
+                <label className="ag-timebox"><small>ENDS</small><input type="time" value={end} onChange={(e) => { setEnd(e.target.value); setCustom(true) }} /></label>
+              </div>
+              <div className="ag-quick">
+                {QUICK.map((m) => <button key={m} type="button" className={!custom && windowMin === m ? 'on' : ''} onClick={() => quick(m)}>{m} min</button>)}
+                <button type="button" className={custom || !QUICK.includes(windowMin) ? 'on' : ''} onClick={() => setCustom(true)}>Custom</button>
+              </div>
+              <div className="ag-sws">
+                <Sw on={warn} onChange={setWarn} label="Warn 5 min before time ends" />
+                <Sw on={finish} onChange={setFinish} label="Let patient finish the current game" />
+                <Sw on disabled onChange={() => {}} label="Lock other games during the session" />
+                <Sw on={manual} onChange={setManual} label={'Start only when I press "Start play time"'} />
+              </div>
+            </section>
+
+            <section className="ag-card ag-pick">
+              <div className="ag-pick-head">
+                <div><h3>Pick games</h3><p>Only the games you tick unlock for {first}</p></div>
+                <div className="ag-areas" role="group" aria-label="Area">
+                  <button type="button" className={typeValue === 'all' ? 'on' : ''} onClick={() => setType('all')}>All</button>
+                  {typeOptions.map((t) => <button key={t} type="button" className={typeValue === t ? 'on' : ''} onClick={() => setType(t)}>{AREA[t]}</button>)}
+                </div>
+              </div>
+              <div className="ag-picks">
+                {shownGames.length === 0 && <p className="ag-muted">No games match.</p>}
+                {shownGames.map((g) => {
+                  const added = plan.some((p) => p.gameId === g.id)
+                  const fits = added || g.minutes <= free
+                  return (
+                    <button key={g.id} type="button" role="checkbox" aria-checked={added} disabled={!fits} title={fits ? '' : `Needs ${g.minutes} min, ${Math.max(free, 0)} min free`}
+                      className={`ag-pick-card${added ? ' on' : ''}`} onClick={() => (added ? remove(g.id) : add(g))}>
+                      <span className="ag-gtile2" style={{ background: tile(g.name) }} aria-hidden="true">{g.name.charAt(0).toUpperCase()}</span>
+                      <span className="ag-pick-txt"><b>{g.name}</b><small>{label(g)}</small></span>
+                      <span className="ag-box" aria-hidden="true">{added && <Check size={16} />}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+
+            <section className="ag-card ag-where">
+              <h3>Where can {first} play these games? <span className="hp-new">NEW</span></h3>
+              <div className="ag-where-opts" role="radiogroup" aria-label="Where can the patient play these games">
+                <button type="button" role="radio" aria-checked={!homeOn} className={`ag-opt${!homeOn ? ' on' : ''}`} onClick={() => setHomeOn(false)}>
+                  <span className="dot" /><span><b>Therapy session only</b><small>Games lock again at {fmt12(end)} when play time ends.</small></span>
+                </button>
+                <button type="button" role="radio" aria-checked={homeOn} className={`ag-opt${homeOn ? ' on' : ''}`} onClick={() => setHomeOn(true)}>
+                  <span className="dot" /><span><b>Session + home practice</b><small>{home ? homeSummary(home) : 'Same games stay unlocked at home after the session.'}</small></span>
+                </button>
+              </div>
+              {homeOn && home && <HomeSettingsForm value={home} onChange={setHome} first={first} sessionEnd={sel.end} nextSession={nextSession} />}
+            </section>
+          </div>
+
+          <aside className="ag-card ag-plan ag-side">
+            <div className="ag-head ag-side-head">
+              <span className="ag-icon"><Check size={20} aria-hidden="true" /></span>
+              <div><h3>Assigned exercises</h3><p>for {sel.patientName}</p></div>
+              <span className="ag-count">{plan.length} game{plan.length === 1 ? '' : 's'}</span>
+            </div>
+            {plan.length === 0 && <p className="ag-muted">Tick games to add them here.</p>}
+            <ol className="ag-list">
+              {plan.map((g, i) => (
+                <li key={g.gameId}>
+                  <span className="n">{i + 1}</span>
+                  <span className="ag-gtile2" style={{ background: tile(g.name) }} aria-hidden="true">{g.name.charAt(0).toUpperCase()}</span>
+                  <span className="ag-li-txt"><b>{g.name}</b>
+                    <span className="ag-li-chips">
+                      <span className="hp-chip s">Session</span>
+                      {homeOn && <button type="button" className={`hp-chip h ag-chip-btn${g.atHome === false ? ' off' : ''}`} aria-pressed={g.atHome !== false} title={g.atHome === false ? 'Not at home. Tap to add' : 'At home. Tap to remove'} onClick={() => setAtHome(g.gameId, g.atHome === false)}>Home</button>}
+                    </span>
+                  </span>
+                  <button type="button" className="ag-x" onClick={() => remove(g.gameId)} aria-label={`Remove ${g.name}`}><X size={16} /></button>
+                </li>
+              ))}
+            </ol>
+            <div className={`ag-minutes${free < 0 ? ' over' : ''}`}><b>{used} of {windowMin} min planned</b><span>{free < 0 ? `${-free} min over` : `${free} min free`}</span></div>
+            <div className={`ag-planbar${free < 0 ? ' over' : ''}`} role="img" aria-label={`${used} of ${windowMin} minutes planned`}><i style={{ width: `${planned}%` }} /></div>
+            <p className="ag-info"><Info size={15} aria-hidden="true" /><span>These show in <b>Assigned Exercises</b> on {first}&apos;s account{homeOn ? ', for the session and for home practice' : ' for the session'}.</span></p>
+            {homeOn && home && <Sw on={home.notify} onChange={(v) => setHome({ ...home, notify: v })} label="Tell the parent by email" />}
+            <button type="button" className="ag-assign" disabled={!plan.length || free < 0 || windowMin <= 0 || busy} onClick={assign}>
+              <Check size={18} aria-hidden="true" /> {busy ? 'Saving…' : saved && active ? `Update ${plan.length} game${plan.length === 1 ? '' : 's'} for ${first}` : `Assign ${plan.length} game${plan.length === 1 ? '' : 's'} to ${first}`}
+            </button>
+            <button type="button" className="ag-draft" disabled={!plan.length || busy} onClick={saveDraft}>Save as draft</button>
+            {saved && saved.status !== 'cancelled' && (
+              <div className={`ag-live ${saved.status}`}>
+                <b>{statusText}</b>
+                <div className="ag-live-btns">
+                  {saved.status === 'scheduled' && saved.startManually && <button type="button" onClick={() => act('start')}><Play size={14} /> Start play time</button>}
+                  {saved.status === 'active' && <button type="button" onClick={() => act('pause')}><Pause size={14} /> Pause</button>}
+                  {saved.status === 'paused' && <button type="button" onClick={() => act('resume')}><Play size={14} /> Resume</button>}
+                  {(saved.status === 'active' || saved.status === 'paused' || saved.status === 'scheduled') && <button type="button" className="danger" onClick={() => act('end')}><Square size={14} /> End now</button>}
+                  {active && <button type="button" onClick={() => act('cancel')}>Cancel plan</button>}
+                </div>
+              </div>
+            )}
+          </aside>
+        </div>
+        {undo && <div className="ag-undo" role="status"><span>{undo.msg}</span><button type="button" onClick={async () => { try { await undo.action.run(); } catch (e) { onToast?.(e.message) } setUndo(null) }}>{undo.action.label}</button></div>}
+      </div>
+    )
+  }
 
   return (
+    <>
+    {lone}
     <div className="ag-grid">
       {/* Today's schedule */}
       <section className="ag-card ag-schedule">
@@ -435,5 +602,6 @@ export default function AssignGamesPlanner({ onToast, onAssigned }) {
       )}
       {undo && <div className="ag-undo" role="status"><span>{undo.msg}</span><button type="button" onClick={async () => { try { await undo.action.run(); } catch (e) { onToast?.(e.message) } setUndo(null) }}>{undo.action.label}</button></div>}
     </div>
+    </>
   )
 }

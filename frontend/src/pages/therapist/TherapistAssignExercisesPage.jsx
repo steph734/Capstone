@@ -124,6 +124,14 @@ export default function TherapistAssignExercisesPage({ user, onLogout, betaTier 
     }
   }
 
+  // One compact switch (Therapy session | Home practice). On the Therapy session tab it sits next to the patient picker.
+  const modeSwitch = (
+    <div className="ag-modes" role="tablist" aria-label="Assign games">
+      <button ref={(el) => { tabRefs.current[0] = el }} type="button" role="tab" id="tab-therapy" aria-selected={tab === 'therapy'} aria-controls="panel-therapy" tabIndex={tab === 'therapy' ? 0 : -1} onClick={() => setTab('therapy')} onKeyDown={(e) => onTabKey(e, 0)}>Therapy session</button>
+      <button ref={(el) => { tabRefs.current[1] = el }} type="button" role="tab" id="tab-home" aria-selected={tab === 'home'} aria-controls="panel-home" tabIndex={tab === 'home' ? 0 : -1} onClick={() => setTab('home')} onKeyDown={(e) => onTabKey(e, 1)}>Home practice{needsNew.length > 0 && <span className="hs-count-badge">{needsNew.length}</span>}</button>
+    </div>
+  )
+
   const todayLong = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })
 
   return (
@@ -131,26 +139,18 @@ export default function TherapistAssignExercisesPage({ user, onLogout, betaTier 
       user={user}
       onLogout={onLogout}
       title="Assign Games"
-      subtitle={tab === 'home' ? `${todayLong} · manage the games each patient plays at home.` : `${todayLong} · pick today's games for each session. Only these games unlock for the patient.`}
+      subtitle={tab === 'home' ? `${todayLong} · manage the games each patient plays at home.` : `${todayLong} · pick the games for each patient`}
       icon="🎯"
       menuItems={getTherapistMenuItems(betaTier)}
     >
       <div className="tae-page">
-        <div className="hs-tabs" role="tablist" aria-label="Assign games">
-          <button ref={(el) => { tabRefs.current[0] = el }} type="button" role="tab" id="tab-therapy" aria-selected={tab === 'therapy'} aria-controls="panel-therapy" tabIndex={tab === 'therapy' ? 0 : -1} className="hs-tab-btn therapy" onClick={() => setTab('therapy')} onKeyDown={(e) => onTabKey(e, 0)}>
-            <span className="ico" aria-hidden="true">📅</span><span className="txt"><b>Therapy session</b><small>Games for today&apos;s session</small></span>
-          </button>
-          <button ref={(el) => { tabRefs.current[1] = el }} type="button" role="tab" id="tab-home" aria-selected={tab === 'home'} aria-controls="panel-home" tabIndex={tab === 'home' ? 0 : -1} className="hs-tab-btn home" onClick={() => setTab('home')} onKeyDown={(e) => onTabKey(e, 1)}>
-            <span className="ico" aria-hidden="true">🏠</span><span className="txt"><b>Home practice</b><small>Games each patient plays at home</small></span>
-            {needsNew.length > 0 && <span className="hs-count-badge">{needsNew.length} needs your review</span>}
-          </button>
-        </div>
+        {tab === 'home' && modeSwitch}
 
         {tab === 'home' ? (
           <HomePracticeTab overview={home.data} loading={home.loading} error={home.error} onReload={home.reload} onSetupHome={() => setTab('therapy')} />
         ) : (
         <TherapySessionTab needsNew={needsNew} onGoHome={() => setTab('home')}>
-        <AssignGamesPlanner onToast={showToast} onAssigned={home.reload} />
+        <AssignGamesPlanner onToast={showToast} onAssigned={home.reload} modeSwitch={modeSwitch} />
 
         <section className="tae-card tae-assigned-card">
           <div className="tae-card-head">

@@ -723,7 +723,7 @@ function GamifiedFullPageInner({ backPath = '/dashboard', patientId = 'alvrin', 
   }
 
   if (phase === 'puzzle-pieces') {
-    return <PuzzlePiecesGame patientId={patientId} patientEmail={patientEmail} lang={lang} setId={puzzleConfig.setId} level={puzzleConfig.level} onExit={backToGames}/>
+    return <PuzzlePiecesGame patientId={patientId} patientEmail={patientEmail} lang={lang} setId={puzzleConfig.setId} level={puzzleConfig.level} preview={Boolean(previewGameId)} onExit={backToGames}/>
   }
 
   if (phase === 'money-match') {

@@ -1,59 +1,51 @@
 import { useEffect, useRef } from 'react'
+import { EchoPicture } from './echoArt'
+import { ECHO_ART } from '../../games/echo/paoReactions'
 
-// ─── Pond scenery: pale teal sky into turquoise water, lily pads, cattails, ripples, a smiling sun ───────────
+// ─── Echo Mountain scenery: lavender-to-peach sky, glowing sun with echo rings, layered mountains, pines, purple ground ───
+// One SVG anchored to the bottom (xMidYMax slice) so the ground always hugs the bottom edge on any screen shape.
+// Decorative only. The echo rings and the sun glow stop under prefers-reduced-motion (see echo.css).
 
-const Pad = ({ style, w = 150, flower }) => (
-  <svg className="ec-pad" style={style} width={w} height={w * 0.34} viewBox="0 0 100 34" aria-hidden="true">
-    <ellipse cx="50" cy="20" rx="46" ry="12" fill="#5FC97A" stroke="#3FA85C" strokeWidth="2" />
-    <path d="M50 20L86 14" stroke="#3FA85C" strokeWidth="2" />
-    {flower && <g transform="translate(46 11)"><circle r="8" fill="#FF8FC2" /><circle r="3.4" fill="#FFD43B" /></g>}
-  </svg>
-)
-const Cattail = ({ style, h = 300 }) => (
-  <svg className="ec-cattail" style={style} width={h * 0.13} height={h} viewBox="0 0 26 200" aria-hidden="true">
-    <path d="M13 200C11 150 15 100 13 52" stroke="#2F9A52" strokeWidth="5" strokeLinecap="round" fill="none" />
-    <path d="M13 150C26 138 28 118 22 100" stroke="#2F9A52" strokeWidth="4" strokeLinecap="round" fill="none" />
-    <ellipse cx="13" cy="34" rx="7" ry="26" fill="#8B5A2B" stroke="#6B4220" strokeWidth="2" />
-  </svg>
-)
-const Cloud = ({ style, w = 150 }) => (
-  <svg className="ec-cloud" style={style} width={w} height={w * 0.6} viewBox="0 0 100 60" aria-hidden="true">
-    <ellipse cx="30" cy="38" rx="26" ry="18" fill="#fff" /><ellipse cx="55" cy="26" rx="23" ry="21" fill="#fff" />
-    <ellipse cx="76" cy="40" rx="20" ry="15" fill="#fff" /><rect x="16" y="36" width="68" height="18" rx="9" fill="#fff" />
-  </svg>
+const Pine = ({ x, y, s = 1, fill = '#4A3596' }) => (
+  <g transform={`translate(${x} ${y}) scale(${s})`} fill={fill}>
+    <path d="M0 -92L22 -52H9L30 -18H11L36 18H-36L-11 -18H-30L-9 -52H-22Z" />
+    <rect x="-5" y="18" width="10" height="14" rx="2" fill="#2F2273" />
+  </g>
 )
 
-export function EcSky() {
+export function EcScene() {
   return (
-    <div className="ec-sky" aria-hidden="true">
-      <div className="ec-water" />
-      <svg className="ec-hills" viewBox="0 0 1440 120" preserveAspectRatio="none"><path d="M0,70 C240,20 480,30 720,60 C960,90 1200,40 1440,56 L1440,120 L0,120 Z" fill="#CFF0E4" /></svg>
-      <svg className="ec-sun" width="190" height="190" viewBox="-95 -95 190 190">
-        <g stroke="#FFD43B" strokeWidth="9" strokeLinecap="round">
-          {Array.from({ length: 12 }, (_, i) => { const a = (i * Math.PI) / 6; return <path key={i} d={`M${Math.cos(a) * 62} ${Math.sin(a) * 62}L${Math.cos(a) * 82} ${Math.sin(a) * 82}`} /> })}
-        </g>
-        <circle r="50" fill="#FFC82E" /><circle cx="-26" cy="8" r="9" fill="#FF8FA8" opacity=".7" /><circle cx="26" cy="8" r="9" fill="#FF8FA8" opacity=".7" />
-        <path d="M-18 6c10 12 26 12 36 0" fill="none" stroke="#C97A00" strokeWidth="4" strokeLinecap="round" />
+    <div className="ec-scene" aria-hidden="true">
+      <div className="ec-sun-wrap">
+        <i className="ec-ring" /><i className="ec-ring r2" /><i className="ec-ring r3" />
+        <span className="ec-sun" />
+      </div>
+      <svg className="ec-land" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMax slice" focusable="false">
+        <defs>
+          <linearGradient id="ec-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#7152BE" /><stop offset="1" stopColor="#4B3490" /></linearGradient>
+        </defs>
+        <path d="M0 760V560L160 450L300 540L470 400L650 560L820 430L1000 550L1180 410L1320 520L1440 470V760Z" fill="#CDBDF0" />
+        <path d="M470 400L430 440L470 428L505 452ZM820 430L785 470L822 456L858 478ZM1180 410L1145 450L1182 438L1216 462Z" fill="#EDE4FB" opacity=".85" />
+        <path d="M0 760V620L200 520L380 620L560 500L760 630L960 530L1160 640L1300 560L1440 620V760Z" fill="#A98FE2" />
+        <path d="M0 770C220 690 470 700 720 735C970 770 1200 700 1440 725V780H0Z" fill="#8A6AD0" />
+        <Pine x={90} y={742} s={1.15} /><Pine x={170} y={752} s={0.8} /><Pine x={250} y={745} s={0.95} />
+        <Pine x={1180} y={745} s={0.95} /><Pine x={1265} y={738} s={1.2} /><Pine x={1350} y={750} s={0.85} /><Pine x={1415} y={742} s={1.05} />
+        <rect x="0" y="735" width="1440" height="170" fill="url(#ec-ground)" />
+        <path d="M0 735C300 722 540 740 760 732C1000 724 1220 742 1440 730V748H0Z" fill="#8A6AD0" opacity=".55" />
       </svg>
-      <Cloud style={{ right: '6%', top: '3%' }} w={110} />
-      <Cloud style={{ right: '14%', top: '17%' }} w={130} />
-      {[['8%', '50%', 460, 170], ['72%', '62%', 460, 120], ['20%', '74%', 600, 110], ['48%', '84%', 560, 90]].map(([l, t, w, h], i) => (
-        <svg key={i} className="ec-ripple" style={{ left: l, top: t }} width={w} height={h} viewBox="0 0 100 30" preserveAspectRatio="none"><ellipse cx="50" cy="15" rx="49" ry="13" fill="none" stroke="#fff" strokeOpacity=".45" strokeWidth=".6" /></svg>
-      ))}
-      <Pad style={{ left: '2%', bottom: '4%' }} w={170} />
-      <Pad style={{ left: '14%', bottom: '10%' }} w={150} flower />
-      <Pad style={{ right: '8%', top: '55%' }} w={170} flower />
-      <Pad style={{ right: '6%', top: '75%' }} w={130} />
-      <Pad style={{ left: '52%', bottom: '5%' }} w={110} />
-      <Cattail style={{ left: '2%', bottom: '-2%' }} h={330} />
-      <Cattail style={{ left: '5%', bottom: '-2%' }} h={250} />
-      <Cattail style={{ right: '2%', bottom: '-2%' }} h={360} />
-      <Cattail style={{ right: '5%', bottom: '-2%' }} h={270} />
     </div>
   )
 }
 
-// Modal: white card, 30px radius, dimmed pond behind. Esc closes; Tab stays inside the card.
+// A word's picture: the new illustrated PNG when there is one, the existing drawn art for the others.
+const WORD_IMG = { window: 'window', butterfly: 'butterfly', elephant: 'elephant', banana: 'banana', strawberry: 'strawberry', 'big dog': 'dog' }
+export function WordPic({ word, size = 120 }) {
+  const file = WORD_IMG[word]
+  if (file) return <img className="ec-wordimg" src={`${ECHO_ART}/words/${file}.png`} alt="" draggable={false} aria-hidden="true" />
+  return <EchoPicture word={word} size={size} />
+}
+
+// Modal: white card, dimmed mountain behind. Esc closes; Tab stays inside the card.
 export function EcModal({ onClose, width = 780, label, className = '', children }) {
   const ref = useRef(null)
   useEffect(() => {
@@ -92,31 +84,18 @@ export function TurtleIcon({ size = 28 }) {
   )
 }
 
-// The big turtle on the setup card.
-export function TurtleHero({ width = 130 }) {
-  return (
-    <svg width={width} height={width * 0.52} viewBox="0 0 160 84" aria-hidden="true" style={{ display: 'block', margin: '0 auto' }}>
-      <ellipse cx="46" cy="72" rx="16" ry="9" fill="#5FBF7A" stroke="#2F8F55" strokeWidth="3" /><ellipse cx="110" cy="72" rx="16" ry="9" fill="#5FBF7A" stroke="#2F8F55" strokeWidth="3" />
-      <circle cx="146" cy="44" r="14" fill="#7ED494" stroke="#2F8F55" strokeWidth="3" /><circle cx="151" cy="40" r="2.8" fill="#1B3B2A" />
-      <path d="M12 70C12 20 48 6 80 6C112 6 140 20 140 70z" fill="#34A56A" stroke="#1F7A4A" strokeWidth="3.4" strokeLinejoin="round" />
-      <path d="M80 6L62 28L80 52L98 28zM62 28L30 34M98 28L130 34M80 52L80 70" fill="none" stroke="#1F7A4A" strokeWidth="2.6" strokeLinejoin="round" opacity=".7" />
-      <path d="M80 6L62 28L80 52L98 28z" fill="#5FD08C" />
-    </svg>
-  )
-}
-
 const I = ({ size = 22, children, sw = 2.4 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 )
 export const ArrowLeft = (p) => <I {...p}><path d="M19 12H5M11 18l-6-6 6-6" /></I>
 export const ArrowRight = (p) => <I {...p}><path d="M5 12h14M13 6l6 6-6 6" /></I>
+export const Chevron = (p) => <I {...p}><path d="M9 6l6 6-6 6" /></I>
 export const CheckI = (p) => <I {...p} sw={3}><path d="M5 13l4 4L19 7" /></I>
 export const Replay = (p) => <I {...p}><path d="M4 12a8 8 0 1 0 3-6.2" /><path d="M4 4v5h5" /></I>
 export const Speaker = (p) => <I {...p}><path d="M4 9v6h4l5 4V5L8 9H4Z" /><path d="M17 8a5 5 0 0 1 0 8" /><path d="M19.5 5.5a9 9 0 0 1 0 13" /></I>
 export const Mic = (p) => <I {...p}><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></I>
 export const Play = (p) => <I {...p}><path d="M8 5.5v13l11-6.5-11-6.5Z" /></I>
 export const Home = (p) => <I {...p}><path d="M4 11l8-7 8 7v9H4z" /></I>
-export const Info = (p) => <I {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></I>
 export const Clock = (p) => <I {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></I>
 export const Bars = (p) => <I {...p}><path d="M5 20V10M12 20V4M19 20v-7" /></I>
 export const StarI = ({ size = 24, className = '', filled = true }) => (

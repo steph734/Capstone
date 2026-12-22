@@ -367,7 +367,7 @@ function SortTheBasketPlay({ game, onExit, patientId = 'alvrin', exerciseId = 's
           </button>
           <div>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.1, textTransform: 'uppercase', opacity: .75 }}>Cognitive · Sorting</div>
-            <div style={{ fontSize: 'clamp(17px,2.6vh,22px)', fontWeight: 900, lineHeight: 1.1 }}>
+            <div style={{ fontSize: 'clamp(18px,3vh,26px)', fontWeight: 900, lineHeight: 1.1 }}>
               {game.name} <span style={{ fontSize: 11, background: '#2DB36A', borderRadius: 12, padding: '2px 9px', verticalAlign: 'middle', textTransform: 'capitalize' }}>{game.difficulty || 'easy'}</span>
             </div>
           </div>
@@ -402,15 +402,15 @@ function SortTheBasketPlay({ game, onExit, patientId = 'alvrin', exerciseId = 's
             <div
               draggable={!locked && !paused}
               onDragStart={(e) => e.dataTransfer.setData('text/plain', 'item')}
-              style={{ ...card, cursor: locked ? 'default' : 'grab', width: 'min(760px, 100%)', boxSizing: 'border-box', padding: 'clamp(10px,1.8vh,16px)', gap: 'clamp(12px,2vw,22px)' }}
+              style={{ ...card, cursor: locked ? 'default' : 'grab', width: 'min(860px, 100%)', boxSizing: 'border-box', padding: 'clamp(10px,1.8vh,16px)', gap: 'clamp(12px,2vw,22px)' }}
             >
-              <div style={{ width: 'clamp(96px, 21vh, 190px)', maxWidth: '36%', aspectRatio: '1', borderRadius: 14, background: 'linear-gradient(#CDEBFA 60%, #A2D98A 60%)', border: '3px solid #F2DDB0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <div style={{ width: 'clamp(100px, 25vh, 230px)', maxWidth: '36%', aspectRatio: '1', borderRadius: 14, background: 'linear-gradient(#CDEBFA 60%, #A2D98A 60%)', border: '3px solid #F2DDB0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <img key={`${levelIdx}-${current}`} src={item.image_url} alt={item.label} draggable={false} style={{ width: '70%', height: '70%', objectFit: 'contain', animation: flash?.type === 'wrong' ? 'sbShake .45s' : 'sbBob 2.4s ease-in-out infinite' }} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'clamp(6px,1.2vh,10px)', minWidth: 0 }}>
-                <div style={{ fontSize: 'clamp(10px,1.5vh,12px)', fontWeight: 800, letterSpacing: 1, textTransform: 'uppercase', color: '#5B3FD0' }}>Look at the picture. Which basket does it go in?</div>
-                <div style={{ fontSize: 'clamp(26px, 5.4vh, 46px)', fontWeight: 900, color: '#25222F', lineHeight: 1.05 }}>{item.label}</div>
-                <button className="sb-btn" onClick={() => say(itemSpeech(), 'listen')} style={{ ...softBtn, background: '#6D4AE0', color: '#fff', alignSelf: 'flex-start', height: 38, fontSize: 15, padding: '0 16px' }}>
+                <div style={{ fontSize: 'clamp(10px,1.7vh,13px)', fontWeight: 800, letterSpacing: 1, textTransform: 'uppercase', color: '#5B3FD0' }}>Look at the picture. Which basket does it go in?</div>
+                <div style={{ fontSize: 'clamp(28px, 6.2vh, 56px)', fontWeight: 900, color: '#25222F', lineHeight: 1.05 }}>{item.label}</div>
+                <button className="sb-btn" onClick={() => say(itemSpeech(), 'listen')} style={{ ...softBtn, background: '#6D4AE0', color: '#fff', alignSelf: 'flex-start', height: 'clamp(40px,5.6vh,50px)', fontSize: 'clamp(15px,2.2vh,19px)', padding: '0 16px' }}>
                   <img src={`${ASSETS}/ui/icon-speaker.svg`} alt="" width={20} height={20} style={{ filter: 'brightness(0) invert(1)' }} /> Hear the word
                 </button>
               </div>
@@ -431,7 +431,7 @@ function SortTheBasketPlay({ game, onExit, patientId = 'alvrin', exerciseId = 's
                     onDrop={(e) => { e.preventDefault(); pickZone(z.zone_key) }}
                     aria-label={`${z.label}${use ? `: ${use.legend}` : ''}`}
                     style={{
-                      position: 'relative', width: 'clamp(92px, min(26vw, 25vh), 190px)', border: 'none', borderRadius: 16,
+                      position: 'relative', width: 'clamp(92px, min(26vw, 29vh), 230px)', border: 'none', borderRadius: 16,
                       background: BASKET_TINT[z.zone_key] || '#fff', cursor: 'pointer', padding: '10px 6px 8px',
                       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 4,
                       boxShadow: `0 6px 0 ${z.color || '#999'}`,
@@ -440,14 +440,14 @@ function SortTheBasketPlay({ game, onExit, patientId = 'alvrin', exerciseId = 's
                     }}
                   >
                     <img src={BASKET(z.zone_key)} alt="" draggable={false} style={{ width: '82%', height: 'auto' }} onError={(e) => { e.currentTarget.src = `${ASSETS}/baskets/basket-empty.svg` }} />
-                    <span style={{ fontSize: 'clamp(16px, 3.2vh, 26px)', fontWeight: 900, color: BASKET_TEXT[z.zone_key] || '#2B2366' }}>{ZONE_NAME(z)}</span>
+                    <span style={{ fontSize: 'clamp(16px, 3.6vh, 30px)', fontWeight: 900, color: BASKET_TEXT[z.zone_key] || '#2B2366' }}>{ZONE_NAME(z)}</span>
                     {glow && <span aria-hidden="true" style={{ position: 'absolute', top: -12, right: -6, background: '#FFC93C', color: '#2B2366', borderRadius: 12, padding: '1px 8px', fontSize: 12, fontWeight: 900 }}>Here!</span>}
                   </button>
                 )
               })}
             </div>
 
-            <div style={{ display: 'flex', gap: '4px 18px', flexWrap: 'wrap', justifyContent: 'center', fontSize: 'clamp(11px,1.7vh,13px)', fontWeight: 800 }}>
+            <div style={{ display: 'flex', gap: '4px 18px', flexWrap: 'wrap', justifyContent: 'center', fontSize: 'clamp(11px,1.9vh,15px)', fontWeight: 800 }}>
               {zones.map((z) => (
                 <span key={z.zone_key} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ width: 14, height: 14, borderRadius: 4, background: z.color }} />{ZONE_USE[z.zone_key]?.legend || ZONE_NAME(z)}
@@ -459,9 +459,9 @@ function SortTheBasketPlay({ game, onExit, patientId = 'alvrin', exerciseId = 's
       </div>
 
       {/* ── Pao bar ── */}
-      <div style={{ flexShrink: 0, borderTop: '4px solid #FFC93C', background: '#2A1F80', display: 'flex', alignItems: 'flex-end', gap: 10, padding: '0 clamp(10px,2vw,20px) 8px', flexWrap: 'wrap', minHeight: 'clamp(70px, 12vh, 110px)' }}>
-        <img src={PAO(pose)} alt="Pao the panda" style={{ width: 'clamp(70px, 13vh, 112px)', height: 'auto', marginTop: 'clamp(-40px,-4vh,-24px)', flexShrink: 0, animation: 'sbBob 3s ease-in-out infinite' }} />
-        <div role="status" aria-live="polite" style={{ flex: '1 1 200px', alignSelf: 'center', background: '#fff', color: '#25222F', borderRadius: '14px 14px 14px 4px', padding: '8px 14px', fontSize: 'clamp(14px, 2.3vh, 18px)', fontWeight: 800, lineHeight: 1.3, maxWidth: 640 }}>
+      <div style={{ flexShrink: 0, borderTop: '4px solid #FFC93C', background: '#2A1F80', display: 'flex', alignItems: 'flex-end', gap: 10, padding: '0 clamp(10px,2vw,20px) 8px', flexWrap: 'wrap', minHeight: 'clamp(76px, 13vh, 120px)' }}>
+        <img src={PAO(pose)} alt="Pao the panda" style={{ width: 'clamp(72px, 14vh, 128px)', height: 'auto', marginTop: 'clamp(-40px,-4vh,-24px)', flexShrink: 0, animation: 'sbBob 3s ease-in-out infinite' }} />
+        <div role="status" aria-live="polite" style={{ flex: '1 1 200px', alignSelf: 'center', background: '#fff', color: '#25222F', borderRadius: '14px 14px 14px 4px', padding: '8px 14px', fontSize: 'clamp(15px, 2.6vh, 22px)', fontWeight: 800, lineHeight: 1.3, maxWidth: 640 }}>
           {line || 'Hi! I am Pao.'}
         </div>
         <div style={{ display: 'flex', gap: 10, marginLeft: 'auto', alignSelf: 'center', flexWrap: 'wrap', paddingTop: 6 }}>
@@ -486,12 +486,12 @@ function SortTheBasketPlay({ game, onExit, patientId = 'alvrin', exerciseId = 's
 
 const stage = {
   position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', flexDirection: 'column', color: '#fff', overflow: 'hidden',
-  background: 'radial-gradient(circle at 20% 15%, rgba(255,255,255,.07) 0 2px, transparent 3px) 0 0/90px 90px, #4A35C8', '--sb-ctl': 'clamp(38px, 5.6vh, 48px)',
+  background: 'radial-gradient(circle at 20% 15%, rgba(255,255,255,.07) 0 2px, transparent 3px) 0 0/90px 90px, #4A35C8', '--sb-ctl': 'clamp(42px, 6vh, 56px)',
   fontFamily: "'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif",
 }
 const card = { display: 'flex', alignItems: 'center', gap: 28, background: '#FFF7EA', color: '#25222F', borderRadius: 24, padding: 22, boxShadow: '0 6px 0 rgba(0,0,0,.15)' }
 const pill = { display: 'flex', alignItems: 'center', gap: 6, height: 'var(--sb-ctl)', background: '#3A2AA6', border: '2px solid rgba(255,255,255,.18)', borderRadius: 14, padding: '0 12px', color: '#fff' }
 const roundBtn = { display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#3A2AA6', border: '2px solid rgba(255,255,255,.18)', borderRadius: 14, cursor: 'pointer' }
-const softBtn = { display: 'flex', alignItems: 'center', gap: 6, height: 'clamp(36px, 5vh, 44px)', padding: '0 14px', background: '#C9BFF5', color: '#3B2A9A', border: 'none', borderRadius: 14, fontSize: 15, fontWeight: 900, cursor: 'pointer', fontFamily: 'inherit' }
+const softBtn = { display: 'flex', alignItems: 'center', gap: 6, height: 'clamp(40px, 5.6vh, 52px)', padding: '0 14px', background: '#C9BFF5', color: '#3B2A9A', border: 'none', borderRadius: 14, fontSize: 'clamp(15px, 2.2vh, 18px)', fontWeight: 900, cursor: 'pointer', fontFamily: 'inherit' }
 const yellowBtn = { ...softBtn, background: '#FFC93C', color: '#2B2366' }
 const topBtnStyle = { background: 'rgba(255,255,255,.12)', border: '1.5px solid rgba(255,255,255,.3)', color: '#fff', borderRadius: 12, padding: '10px 20px', fontSize: 15, fontWeight: 800, cursor: 'pointer' }

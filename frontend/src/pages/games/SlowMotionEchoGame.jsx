@@ -5,34 +5,30 @@ import { ECHO_GAME_LINES, pickLine, pickRandomLine } from '../../utils/paoLines'
 import { pickBrowserVoiceForLang } from '../../utils/paoLanguage'
 import { fetchGameBadge } from '../../utils/gameProgress'
 import { useGameSession } from '../../hooks/useGameSession'
-import { EcSky, ArrowLeft, ArrowRight, CheckI, Mic, Replay, Speaker, StarI, TurtleIcon } from '../../components/echo-game/echoUi'
-import { EchoPicture } from '../../components/echo-game/echoArt'
+import { EcScene, WordPic, ArrowLeft, ArrowRight, CheckI, Mic, Replay, StarI, TurtleIcon } from '../../components/echo-game/echoUi'
 import { PaoBubble, PaoStage, useEchoPao } from '../../components/echo-game/EchoPao'
 import { ResultsScreen, SetupScreen } from '../../components/echo-game/EchoScreens'
-import usePwStage from '../../components/picture-word-game/usePwStage'
-import { PAO_PROP_CSS } from '../../games/echo/PaoProps'
-import { PAO_PROP_CSS as PICTURE_WORD_PROP_CSS } from '../../games/pictureWord/PaoProps'
 import { STREAK_EVERY } from '../../games/echo/paoReactions'
 import '../../components/echo-game/echo.css'
 
 // ─── Word bank, grouped by in-game level (words and syllable splits are unchanged) ───────────────────────────
 
 const WORD_LEVELS = [
-  { id: 1, label: 'Level 1', sub: '2-syllable words', words: [
+  { id: 1, label: 'Level 1', sub: '2 syllables', words: [
     { word: 'table',  syllables: ['ta', 'ble'] },
     { word: 'window', syllables: ['win', 'dow'] },
     { word: 'monkey', syllables: ['mon', 'key'] },
     { word: 'candle', syllables: ['can', 'dle'] },
     { word: 'pencil', syllables: ['pen', 'cil'] },
   ]},
-  { id: 2, label: 'Level 2', sub: '3-syllable words', words: [
+  { id: 2, label: 'Level 2', sub: '3 syllables', words: [
     { word: 'butterfly', syllables: ['but', 'ter', 'fly'] },
     { word: 'elephant',  syllables: ['el', 'e', 'phant'] },
     { word: 'umbrella',  syllables: ['um', 'brel', 'la'] },
     { word: 'banana',    syllables: ['ba', 'na', 'na'] },
     { word: 'dinosaur',  syllables: ['di', 'no', 'saur'] },
   ]},
-  { id: 3, label: 'Level 3', sub: 'Tricky consonant blends', words: [
+  { id: 3, label: 'Level 3', sub: 'Tricky blends', words: [
     { word: 'strawberry',  syllables: ['straw', 'ber', 'ry'] },
     { word: 'spaghetti',   syllables: ['spa', 'ghet', 'ti'] },
     { word: 'grasshopper', syllables: ['grass', 'hop', 'per'] },
@@ -51,7 +47,7 @@ const WORD_LEVELS = [
 const PACE_PRESETS = [
   { id: 'slow',   label: 'Slow',         rate: 0.85, gapMs: 600 },
   { id: 'slower', label: 'Slower',       rate: 0.7,  gapMs: 750 },
-  { id: 'turtle', label: 'Turtle-speed', rate: 0.55, gapMs: 900 },
+  { id: 'turtle', label: 'Turtle', rate: 0.55, gapMs: 900 },
 ]
 
 const WORDS_PER_SESSION = 5
@@ -138,7 +134,6 @@ const hyphen = (syl) => cap(syl.join('-'))
 
 export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patientEmail = null, exerciseId = 'slow-motion-echo', domain = 'Speech', lang = 'en', preview = false, patientName = 'friend' }) {
   const gameSession = useGameSession({ gameName: 'Slow-Motion Echo' })
-  const stageBox = usePwStage()
   const [settings, setSettings] = useState(null) // { levelId, paceId, scaffold }
   const [words, setWords]       = useState([])
   const [current, setCurrent]   = useState(0)
@@ -161,6 +156,8 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
   const finalTierRef   = useRef([]) // final (post-retry) tier per word index — clarity, not attempt count
   const missedSyllablesRef = useRef({})
   const cancelSeqRef    = useRef(null)
+  const finishingRef    = useRef(false)
+  const timersRef       = useRef([]) // short delays (new-word cue, replay cue, level-done cue) cleared on exit
   const recognizerRef   = useRef(null)
   const listenStartRef  = useRef(null)
   // New counters for the results screen (presentation only; they are added to the result post as optional fields).
@@ -187,6 +184,7 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
 
   useEffect(() => () => {
     cancelSeqRef.current?.()
+    timersRef.current.forEach(clearTimeout)
     recognizerRef.current?.abort?.()
     window.speechSynthesis?.cancel()
     logExitOnce()
@@ -201,12 +199,13 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
     pgSpeak(text, { rate, pitch: 1.6, lang: speakLang, onEnd: () => onEnd?.() })
   }
 
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); timersRef.current.push(t); return t }
+
   const pace = PACE_PRESETS.find(p => p.id === wordPaceId) || PACE_PRESETS[0]
 
   const startWord = (paceId = wordPaceId) => {
     if (!word) return
     const pc = PACE_PRESETS.find(p => p.id === paceId) || PACE_PRESETS[0]
-    const n = word.syllables.length
     setStage('narrate')
     setSyllableIdx(-1)
     setEchoStep(0)
@@ -217,10 +216,10 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
     cancelSeqRef.current = playSyllableSequence(
       word.syllables, pc.rate, pc.gapMs,
       (text, rate, onDone) => speak(text, { rate, onEnd: onDone }),
-      (i) => { setSyllableIdx(i); pao.hold('beats', { count: n, active: i }, { withLine: false }); pao.say(`${word.syllables.slice(0, i + 1).join('... ')}...`) },
+      (i) => { setSyllableIdx(i); pao.hold('asking', {}, { withLine: false }); pao.say(`${word.syllables.slice(0, i + 1).join('... ')}...`) },
       () => {
         setTimeout(() => {
-          pao.hold('listening')
+          pao.hold('asking', {}, { withLine: false })
           speak(word.word, { rate: pc.rate * 1.05, onEnd: () => {
             pao.hold('yourTurn')
             setAnnounce('Your turn')
@@ -233,14 +232,20 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
   }
 
   useEffect(() => {
-    if (settings && words.length) { setWordPaceId(settings.paceId); startWord(settings.paceId) }
-    return () => cancelSeqRef.current?.()
+    if (!(settings && words.length)) return undefined
+    setWordPaceId(settings.paceId)
+    // A new word gets a short "A new word!" cue before Pao starts saying it (the first word follows "Let us echo!").
+    let t
+    if (current > 0) { setStage('narrate'); setSyllableIdx(-1); setFeedback(null); pao.fx('newWord', {}, 1100); t = setTimeout(() => startWord(settings.paceId), 1100) }
+    else startWord(settings.paceId)
+    return () => { clearTimeout(t); cancelSeqRef.current?.() }
   }, [current, words]) // eslint-disable-line
 
   const replayWord = () => {
     replaysRef.current += 1
     cancelSeqRef.current?.()
-    startWord()
+    pao.fx('hint', {}, 1000)
+    later(() => startWord(), 1000)
   }
 
   const hearSlower = () => {
@@ -249,7 +254,8 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
     slowerRef.current[current] = (slowerRef.current[current] || 0) + 1
     setWordPaceId(next)
     cancelSeqRef.current?.()
-    startWord(next)
+    pao.fx('hint', {}, 1000)
+    later(() => startWord(next), 1000)
   }
 
   // Speech recognition can hang with no callback at all — no mic device, an
@@ -301,11 +307,15 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
     if (tier === 'full') {
       if (n === 1) { firstTryRef.current[current] = true; streakRef.current += 1 } else streakRef.current = 0
       const isStreak = n === 1 && streakRef.current > 0 && streakRef.current % STREAK_EVERY === 0
-      text = pao.fx(isStreak ? 'streak' : 'great', { word: hyphen(word.syllables), n: streakRef.current })
+      const key = isStreak ? 'streak' : 'great'
+      text = pao.fx(key, { word: hyphen(word.syllables), n: streakRef.current })
+      pao.hold(key, {}, { withLine: false }) // Pao keeps this pose after the cue ends
       setAnnounce('Great echo')
     } else {
       streakRef.current = 0
-      text = pao.fx((slowerRef.current[current] || 0) >= 2 ? 'encourage' : 'slower')
+      const key = (slowerRef.current[current] || 0) >= 2 ? 'encourage' : 'slower'
+      text = pao.fx(key)
+      pao.hold(key, {}, { withLine: false })
       setAnnounce('Try again slower')
     }
     if (lang !== 'en') {
@@ -353,7 +363,12 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
   const nextWord = () => {
     window.speechSynthesis?.cancel()
     if (current + 1 >= words.length) {
-      finishSession()
+      if (finishingRef.current) return
+      finishingRef.current = true
+      // "Level done!" with Pao's all-done pose, then the results.
+      const t = pao.fx('levelDone', {}, 1800)
+      speak(t, { rate: 1.05 })
+      later(finishSession, 1800)
     } else {
       setCurrent(c => c + 1)
     }
@@ -445,6 +460,7 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
     missedSyllablesRef.current = {}
     attemptsRef.current = []; firstTryRef.current = []; slowerRef.current = []; replaysRef.current = 0; streakRef.current = 0
     sessionEndedRef.current = false
+    finishingRef.current = false
     sessionIdRef.current = createSessionId()
     loggerRef.current = createEventLogger({ patientId, exerciseId, sessionId: sessionIdRef.current, domain, onFlush: submitEventBatch })
     setDone(false); setBadgeEarned(false); setRealBadge(null); setResultInfo(null); setFeedback(null)
@@ -470,90 +486,90 @@ export default function SlowMotionEchoGame({ onExit, patientId = 'alvrin', patie
     if (stage === 'echo-syllable') return echoStep === i ? 'active' : i < echoStep ? 'done' : 'idle'
     return 'idle'
   }
-  const sylNow = word ? word.syllables[stage === 'echo-syllable' ? echoStep : Math.max(0, syllableIdx)] : ''
+
+  const totalChars = word ? word.syllables.join('').length : 0
+  const fit = totalChars <= 6 ? 1 : totalChars <= 8 ? 0.9 : totalChars <= 10 ? 0.78 : 0.68 // long words shrink a little so they stay on one row
+  const playing = Boolean(settings && !done && word)
+  const turn = stage === 'echo-syllable' || stage === 'your-turn'
+  const good = stage === 'feedback' && feedback?.tier === 'full'
+  const retry = stage === 'feedback' && feedback?.tier !== 'full'
+  const micClick = stage === 'echo-syllable' ? handleEchoSyllable : handleYourTurn
+  const manualOk = () => { if (stage === 'echo-syllable') { if (echoStep + 1 >= word.syllables.length) setStage('your-turn'); else setEchoStep(s => s + 1) } else handleManualMark(true) }
 
   return (
     <div className="ec-root">
-      <style>{PAO_PROP_CSS + PICTURE_WORD_PROP_CSS}</style>
-      <EcSky />
-      <div className={`ec-stage${stageBox.narrow ? ' narrow' : ''}`} style={stageBox.style}>
-
-        {!settings && <SetupScreen levels={WORD_LEVELS} paces={PACE_PRESETS} onStart={handleStart} onExit={handleExit} preview={preview} narrow={stageBox.narrow} />}
-
-        {settings && !done && word && (
-          <>
-            <button type="button" className="ec-pill ec-back" onClick={handleExit}><ArrowLeft size={18} /> All Games</button>
+      <EcScene />
+      {preview && <div className="ec-preview">Preview · scores are not saved</div>}
+      <div className="ec-main">
+        <div className="ec-top">
+          <button type="button" className="ec-pill ec-back" onClick={handleExit} aria-label="All games" title="All games"><ArrowLeft size={18} /><span className="ec-back-t">All Games</span></button>
+          {playing ? (
             <div className="ec-progress" role="img" aria-label={`Word ${current + 1} of ${words.length}`}>
-              <span className="ec-cat">Word</span>
-              {words.map((_, i) => (
-                <span key={i} className={`ec-dot${i < current ? ' done' : i === current ? ' now' : ''}`}>{i < current ? <CheckI size={20} /> : i === current ? i + 1 : ''}</span>
-              ))}
+              {words.map((_, i) => <span key={i} className={`ec-dot${i < current ? ' done' : i === current ? ' now' : ''}`}>{i < current && <CheckI size={10} />}</span>)}
             </div>
-            {preview && <div className="ec-preview">Preview mode: scores are not saved</div>}
-            <div className="ec-pill ec-levelpill"><TurtleIcon size={34} /> {level.label} · {pace.label}</div>
+          ) : <span />}
+          {playing ? <div className="ec-pill ec-levelpill">{level.label} · {pace.label}</div> : <span />}
+        </div>
 
-            <section className="ec-card">
-              <span className="ec-kicker">{stage === 'feedback' && feedback?.tier !== 'full' ? 'Try again' : `Word ${current + 1} of ${words.length}`}</span>
-              <div className={`ec-circle${stage === 'feedback' ? (feedback?.tier === 'full' ? ' good' : ' retry') : ''}`}><EchoPicture word={word.word} size={134} /></div>
+        <div className="ec-mid">
+          {!settings && <SetupScreen levels={WORD_LEVELS} paces={PACE_PRESETS} onStart={handleStart} />}
 
-              <div className="ec-chips">
+          {playing && (
+            <section className="ec-card" aria-label={`Word ${current + 1} of ${words.length}`}>
+              <span className="ec-kicker">{retry ? 'Try again' : `Word ${current + 1} of ${words.length}`}</span>
+              <div className={`ec-circle${good ? ' good' : retry ? ' retry' : ''}`}><WordPic word={word.word} size={110} /></div>
+
+              <div className="ec-chips" style={{ '--fit': fit }}>
                 {word.syllables.map((syl, i) => {
                   const st = chipState(i)
-                  return (
-                    <span key={i} className="ec-chip-wrap">
-                      {i > 0 && <span className="ec-sep" aria-hidden="true" />}
-                      <span className={`ec-chip ${st}`}>{syl}{st === 'done' && <span className="ec-chip-check"><CheckI size={20} /></span>}</span>
-                    </span>
-                  )
+                  return <span key={i} className={`ec-chip ${st}`}>{syl}{st === 'done' && <span className="ec-chip-check"><CheckI size={14} /></span>}</span>
                 })}
               </div>
 
-              <div className={`ec-status ${stage === 'feedback' ? (feedback?.tier === 'full' ? 'good' : 'retry') : stage === 'narrate' ? 'hear' : 'turn'}`}>
-                {stage === 'narrate' && <><span>Now hearing</span><span className="ec-wave" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 5) * 0.08}s` }} />)}</span><b>{syllableIdx >= 0 ? sylNow : word.word}</b></>}
-                {(stage === 'echo-syllable' || stage === 'your-turn') && <><Mic size={22} /><span>Your turn! Say <b>{stage === 'echo-syllable' ? sylNow : word.word}</b></span>{listening && <span className="ec-wave amber" aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 4) * 0.1}s` }} />)}</span>}</>}
-                {stage === 'feedback' && feedback?.tier === 'full' && <><StarI size={34} className="ec-gold" /><b className="ec-great">{hyphen(word.syllables)}! Great echo!</b></>}
-                {stage === 'feedback' && feedback?.tier !== 'full' && <><TurtleIcon size={34} /><span>Let us try that again, even slower</span></>}
-              </div>
+              {stage === 'narrate' && (
+                <div className="ec-status hear"><span>Listening</span><span className="ec-wave" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 5) * 0.08}s` }} />)}</span></div>
+              )}
+              {good && <div className="ec-stars" role="img" aria-label="3 stars">{[1, 2, 3].map((n) => <StarI key={n} size={n === 2 ? 52 : 42} className="ec-gold" />)}</div>}
+              {retry && <div className="ec-status retry"><TurtleIcon size={30} /><span>Let us try it slow</span></div>}
+
+              {turn && (micSupported ? (
+                <div className="ec-mic-wrap">
+                  <button type="button" className={`ec-mic${listening ? ' on' : ''}`} onClick={micClick} disabled={listening} aria-label={listening ? 'Listening' : 'Say it back'} data-autofocus><Mic size={44} /></button>
+                  <span className="ec-miclabel">Say it back</span>
+                </div>
+              ) : (
+                <div className="ec-actions">
+                  <button type="button" className="ec-btn green" onClick={manualOk} data-autofocus><CheckI size={20} /> I said it!</button>
+                  {stage === 'your-turn' && <button type="button" className="ec-btn" onClick={() => handleManualMark(false)}><Replay size={20} /> Try again</button>}
+                </div>
+              ))}
 
               <div className="ec-actions">
-                {stage === 'narrate' && <>
-                  <button type="button" className="ec-btn light" onClick={replayWord}><Replay size={22} /> Replay</button>
-                  <button type="button" className="ec-btn light" onClick={hearSlower}><TurtleIcon size={26} /> Slower</button>
+                {(stage === 'narrate' || turn) && <>
+                  <button type="button" className="ec-btn" onClick={replayWord} disabled={listening}><Replay size={20} /> Replay</button>
+                  <button type="button" className="ec-btn" onClick={hearSlower} disabled={listening}><TurtleIcon size={24} /> Slower</button>
                 </>}
-                {(stage === 'echo-syllable' || stage === 'your-turn') && <>
-                  <button type="button" className="ec-btn light" onClick={replayWord}><Speaker size={22} /> Hear it again</button>
-                  {micSupported
-                    ? <button type="button" className="ec-btn green" onClick={stage === 'echo-syllable' ? handleEchoSyllable : handleYourTurn} disabled={listening} data-autofocus><Mic size={22} /> {listening ? 'Listening...' : 'Tap and say it'}</button>
-                    : <>
-                        <button type="button" className="ec-btn green" onClick={() => { if (stage === 'echo-syllable') { if (echoStep + 1 >= word.syllables.length) setStage('your-turn'); else setEchoStep(s => s + 1) } else handleManualMark(true) }} data-autofocus><CheckI size={22} /> I said it!</button>
-                        {stage === 'your-turn' && <button type="button" className="ec-btn light" onClick={() => handleManualMark(false)}><Replay size={22} /> Try again</button>}
-                      </>}
-                </>}
-                {stage === 'feedback' && feedback?.tier === 'full' && <>
-                  <button type="button" className="ec-btn light" onClick={replayWord}><Speaker size={22} /> Hear it again</button>
-                  <button type="button" className="ec-btn green" onClick={nextWord} data-autofocus>{current + 1 >= words.length ? 'Finish' : 'Next word'} <ArrowRight size={22} /></button>
-                </>}
-                {stage === 'feedback' && feedback?.tier !== 'full' && <>
-                  <button type="button" className="ec-btn amber" onClick={hearSlower} data-autofocus><TurtleIcon size={26} /> Hear it slower</button>
-                  <button type="button" className="ec-btn light" onClick={nextWord}><ArrowRight size={22} /> Skip word</button>
+                {good && <button type="button" className="ec-btn green wide" onClick={nextWord} data-autofocus>{current + 1 >= words.length ? 'Finish' : 'Next word'} <ArrowRight size={20} /></button>}
+                {retry && <>
+                  <button type="button" className="ec-btn amber" onClick={hearSlower} data-autofocus><TurtleIcon size={24} /> Hear it slower</button>
+                  <button type="button" className="ec-btn" onClick={nextWord}><ArrowRight size={20} /> Skip word</button>
                 </>}
               </div>
-              {stage === 'feedback' && feedback?.tier === 'full' && Array.from({ length: 9 }, (_, i) => <i key={i} className="ec-burst" style={{ '--a': `${i * 40}deg`, color: ['#FFD43B', '#4ADE80', '#F472B6', '#38BDF8'][i % 4] }}><StarI size={18} /></i>)}
             </section>
-          </>
-        )}
+          )}
+        </div>
 
         {!done && (
           <div className="ec-pao-wrap">
-            <PaoStage view={pao.view} extra={pao.extra} height={stageBox.narrow ? 180 : 300} />
-            <PaoBubble text={pao.line} className={!settings ? 'above' : ''} />
+            <PaoBubble text={pao.line} />
+            <PaoStage view={pao.view} />
           </div>
         )}
       </div>
 
       {settings && done && resultInfo && (
         <ResultsScreen
-          stats={resultInfo} patientName={patientName} stars={stars} paceLabel={PACE_PRESETS.find(p => p.id === settings.paceId)?.label || ''}
+          stats={resultInfo} stars={stars} paceLabel={PACE_PRESETS.find(p => p.id === settings.paceId)?.label || ''}
           nextLevel={nextLevel} sayLine={finishLine} preview={preview}
           badge={badgeEarned ? { real: realBadge, totalLevels: WORD_LEVELS.length } : null}
           onReplay={() => handleStart(settings)} onNext={() => handleStart({ ...settings, levelId: nextLevel.id })} onExit={handleExit}

@@ -2,9 +2,8 @@ import { useMemo, useRef, useState } from 'react'
 import './game.css'
 import './pictureWord.css'
 import { CATEGORIES, buildQuestions } from './data'
-import { CategoryScreen, ResultsScreen } from './Modals'
+import { PickScreen, PlayScreen, DoneScreen } from './reading-nook/ReadingNook'
 import { ModalShell, PressableButton } from './ui'
-import GameScreen from './GameScreen'
 import { useAnalytics } from '../../context/AnalyticsContext'
 import { createSessionId, createEventLogger } from '../../utils/gameplayLogger'
 import { fetchBadgeRow } from '../../utils/gameBadgeRow'
@@ -151,10 +150,10 @@ export default function PictureWordGame({
         <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setPhase('category')}/>
       )}
       {phase === 'category' && (
-        <CategoryScreen onSelect={startCategory} onClose={handleExit} onOpenSettings={() => setPhase('settings')} patientName={patientName} wordsPerRound={settings.questionsPerRound} mastered={masteredCounts}/>
+        <PickScreen preview={preview} onSelect={startCategory} onClose={handleExit} onOpenSettings={() => setPhase('settings')} patientName={patientName} wordsPerRound={settings.questionsPerRound} mastered={masteredCounts}/>
       )}
       {phase === 'game' && questions.length > 0 && (
-        <GameScreen
+        <PlayScreen
           onWrongTry={() => { wrongTriesRef.current += 1 }}
           questions={questions}
           categoryLabel={category?.label}
@@ -168,7 +167,7 @@ export default function PictureWordGame({
         />
       )}
       {phase === 'results' && resultStats && (
-        <ResultsScreen
+        <DoneScreen
           categoryLabel={category?.label}
           patientName={patientName}
           stats={resultStats}

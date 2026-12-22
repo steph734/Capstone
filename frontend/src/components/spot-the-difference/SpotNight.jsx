@@ -34,7 +34,8 @@ export default function SpotNight({ scenes: rawScenes, onExit, onComplete, previ
   const [banked, setBanked] = useState(0); // stars from finished pictures
   const [screen, setScreen] = useState("play"); // play | results
   const [announce, setAnnounce] = useState("");
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 760);
+  const isNarrow = () => typeof window !== "undefined" && (window.innerWidth < 760 || window.innerHeight > window.innerWidth);
+  const [narrow, setNarrow] = useState(isNarrow);
   const timers = useRef([]);
   const idleRef = useRef(null);
   const widthRef = useRef(600); // drawn width of a picture, for the 44 px minimum hit area
@@ -57,7 +58,7 @@ export default function SpotNight({ scenes: rawScenes, onExit, onComplete, previ
   };
 
   useEffect(() => {
-    const onResize = () => setNarrow(window.innerWidth < 760);
+    const onResize = () => setNarrow(isNarrow());
     window.addEventListener("resize", onResize);
     return () => { window.removeEventListener("resize", onResize); clearTimers(); clearTimeout(idleRef.current); stopPaoVoice(); };
   }, []);
@@ -284,7 +285,7 @@ export default function SpotNight({ scenes: rawScenes, onExit, onComplete, previ
               {CONFETTI.map(([x, y, c], i) => <i key={i} style={{ left: `${x}%`, top: `${y}%`, background: c, borderRadius: i % 2 ? "50%" : 3, animationDelay: `${i * 0.15}s` }} />)}
             </div>
           )}
-          <PaoSpot pose={pose} height={narrow ? 84 : 180} />
+          <PaoSpot pose={pose} height={narrow ? 76 : 140} />
         </div>
 
         <div className="sn-bubble" aria-live="polite">

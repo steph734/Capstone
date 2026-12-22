@@ -7,6 +7,7 @@ import PatientSidebar from '../components/PatientSidebar'
 import './PageWithSidebar.css'
 import './patient/PatientProgress.css'
 import { speakPao, stopPaoVoice } from '../utils/paoVoice'
+import PaoPanda from '../components/PaoPanda'
 
 // Patient "My Progress". Real data only (GET /api/patient/progress, see
 // api/_lib/routes/patient-progress.js): levels, badges and skill percents are
@@ -36,7 +37,7 @@ function whenText(daysAgo) {
 }
 
 function PaoImg({ size }) {
-  return <img src="/pao/svg/pao-great.svg" alt="" draggable={false} width={size} height={size} />
+  return <PaoPanda name="look-right" height={size} />
 }
 
 function Stars({ n }) {

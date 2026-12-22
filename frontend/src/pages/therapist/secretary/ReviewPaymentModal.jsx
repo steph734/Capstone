@@ -6,6 +6,7 @@ import useDialogA11y from '../../../components/payments/useDialogA11y'
 import { flowApi } from '../../../utils/bookingFlowApi'
 import { OWNER_REJECT_REASONS, REJECT_MESSAGE_MAX, pesoFromCentavos } from '../../../../api/_lib/bookingFlowRules'
 import './secretary.css'
+import PaoPanda from '../../../components/PaoPanda'
 
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) : '')
 const fmt12 = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}` : '' }
@@ -200,7 +201,7 @@ export function PaymentConfirmedPopup({ item, onBack, onNext, hasNext }) {
   return createPortal(
     <div className="spy-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onBack() }}>
       <div ref={ref} className="spy-modal spy-confirmed" role="dialog" aria-modal="true" aria-labelledby="spy-done-title" tabIndex={-1}>
-        <img src="/pao/svg/pao-great.svg" alt="" width="76" height="76" />
+        <PaoPanda name="thumbsup" height={96} />
         <h2 id="spy-done-title">Payment confirmed</h2>
         <p className="spy-sub">{pesoFromCentavos(item.proof.amountCentavos)} from {item.patientName} matches the session price.</p>
         <ul className="spy-steps">

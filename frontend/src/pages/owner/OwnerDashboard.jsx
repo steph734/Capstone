@@ -7,6 +7,7 @@ import { authFetch } from '../../utils/session'
 import { getBranchScope, setBranchScope } from '../../utils/branchScope'
 import { Sparkline, RevenueChart, MixDonut, WeekChart } from './dashboard/DashboardWidgets'
 import './dashboard/OwnerDashboard.css'
+import PaoPanda from '../../components/PaoPanda'
 
 export const peso = (centavos) => `₱${(Number(centavos || 0) / 100).toLocaleString('en-PH', { maximumFractionDigits: 2 })}`
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -66,7 +67,7 @@ function Operations({ ops, where }) {
         </ul>
       ) : (
         <div className="od-empty-day">
-          <img src="/pao/png/pao-idle.png" alt="" />
+          <PaoPanda name="look-right" height={96} />
           <div>
             <strong>No sessions today</strong>
             <p>{ops.next ? <>Next up: <b>{shortDay(ops.next.date)} · {fmt12(ops.next.start)}</b> {ops.next.patient}, {ops.next.service}</> : 'Nothing confirmed ahead yet.'}</p>

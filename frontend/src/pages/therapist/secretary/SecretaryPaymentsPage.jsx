@@ -12,6 +12,7 @@ import { flowApi } from '../../../utils/bookingFlowApi'
 import { pesoFromCentavos } from '../../../../api/_lib/bookingFlowRules'
 import ReviewPaymentModal, { PaymentConfirmedPopup, PaymentRejectedPopup } from './ReviewPaymentModal'
 import './secretary.css'
+import PaoPanda from '../../../components/PaoPanda'
 
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) : '')
 const fmt12 = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}` : '' }
@@ -241,7 +242,7 @@ export default function SecretaryPaymentsPage({ user, onLogout, betaTier }) {
         ) : (
           <>
             <section className="spy-empty-card">
-              <img src="/pao/svg/pao-great.svg" alt="" width="120" height="120" />
+              <PaoPanda name="thumbsup" height={120} />
               <h2>{(data.items || []).length ? 'No payments match' : 'You are all caught up'}</h2>
               <p>{(data.items || []).length ? 'Try a different search or filter.' : `Nothing is waiting for your check. New payments from ${branch} will show up here and you will get a notification.`}</p>
               <button type="button" className="spy-btn" onClick={() => setTab('confirmed')}>View confirmed payments</button>

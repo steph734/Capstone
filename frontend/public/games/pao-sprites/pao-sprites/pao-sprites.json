@@ -1,0 +1,117 @@
+{
+  "build": {
+    "file": "build.png",
+    "width": 159,
+    "height": 223
+  },
+  "cup-ear": {
+    "file": "cup-ear.png",
+    "width": 181,
+    "height": 223
+  },
+  "encourage": {
+    "file": "encourage.png",
+    "width": 192,
+    "height": 230
+  },
+  "heart-eyes": {
+    "file": "heart-eyes.png",
+    "width": 187,
+    "height": 230
+  },
+  "idea": {
+    "file": "idea.png",
+    "width": 174,
+    "height": 282
+  },
+  "look-down": {
+    "file": "look-down.png",
+    "width": 159,
+    "height": 228
+  },
+  "look-left": {
+    "file": "look-left.png",
+    "width": 159,
+    "height": 228
+  },
+  "look-right": {
+    "file": "look-right.png",
+    "width": 159,
+    "height": 228
+  },
+  "look-up": {
+    "file": "look-up.png",
+    "width": 159,
+    "height": 228
+  },
+  "paint": {
+    "file": "paint.png",
+    "width": 162,
+    "height": 223
+  },
+  "point-down": {
+    "file": "point-down.png",
+    "width": 184,
+    "height": 228
+  },
+  "point-side": {
+    "file": "point-side.png",
+    "width": 192,
+    "height": 223
+  },
+  "point-up": {
+    "file": "point-up.png",
+    "width": 183,
+    "height": 242
+  },
+  "read": {
+    "file": "read.png",
+    "width": 159,
+    "height": 223
+  },
+  "rhyme": {
+    "file": "rhyme.png",
+    "width": 192,
+    "height": 268
+  },
+  "say-ah": {
+    "file": "say-ah.png",
+    "width": 180,
+    "height": 249
+  },
+  "say-ee": {
+    "file": "say-ee.png",
+    "width": 180,
+    "height": 249
+  },
+  "say-mm": {
+    "file": "say-mm.png",
+    "width": 180,
+    "height": 249
+  },
+  "say-oo": {
+    "file": "say-oo.png",
+    "width": 180,
+    "height": 249
+  },
+  "slow": {
+    "file": "slow.png",
+    "width": 183,
+    "height": 272
+  },
+  "spot": {
+    "file": "spot.png",
+    "width": 159,
+    "height": 223
+  },
+  "star-eyes": {
+    "file": "star-eyes.png",
+    "width": 195,
+    "height": 256
+  },
+  "thumbsup": {
+    "file": "thumbsup.png",
+    "width": 181,
+    "height": 230
+  }
+}

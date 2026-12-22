@@ -9,6 +9,7 @@ import PaymentConfirmedModal from './PaymentConfirmedModal'
 import AcceptModal from './AcceptModal'
 import DeclineModal from './DeclineModal'
 import ViewEmailModal from './ViewEmailModal'
+import PaoPanda from '../PaoPanda'
 
 // "Requests to review" on the therapist's Appointments page: the request cards, the five review modals, and "Recently handled".
 // Flow: check the payment (Payment received -> confirm -> "Payment confirmed" -> step 2) or "Payment not received" (ask for new proof
@@ -109,7 +110,7 @@ export default function RequestsSection({ therapistName, showToast, onChanged, o
 
       {data && requests.length === 0 && (
         <div className="mb-4 flex flex-col items-center rounded-3xl border border-solid border-[#E3EDE8] bg-white px-4 py-8 text-center shadow-sm">
-          <img src="/pao/pao-game-poses/pao-game-thumbsup.png" alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} className="h-24 w-auto" />
+          <PaoPanda name="thumbsup" height={96} />
           <h3 className="m-0 mt-2 text-xl font-extrabold text-[#1E3A31]">All caught up!</h3>
           <p className="m-0 mt-1 text-sm text-[#5B7469]">No requests need your response right now.</p>
         </div>

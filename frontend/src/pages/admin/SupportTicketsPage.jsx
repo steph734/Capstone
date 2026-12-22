@@ -13,6 +13,7 @@ import { onDeskChange } from './tickets/ticketStore'
 import { useToast } from './tickets/useToast'
 import { DEFAULT_ATTENTION_DAYS } from './tickets/ticketConfig'
 import './tickets/tickets.css'
+import PaoPanda from '../../components/PaoPanda'
 
 const FILTER_KEYS = ['tab', 'q', 'status', 'category', 'priority', 'role', 'sort']
 const WIDE = '(min-width: 1100px)'
@@ -140,7 +141,7 @@ export default function SupportTicketsPage({ user, onLogout }) {
             <section className="tk-pane-wrap" aria-label="Ticket reading pane">
               {selected ? <TicketReadingPane key={selected} number={selected} now={now} onToast={flash} /> : (
                 <div className="tk-pane tk-pane-empty">
-                  <img src="/pao/pao-game-poses/pao-game-read.png" alt="" width="150" onError={(e) => { e.currentTarget.style.display = 'none' }} />
+                  <PaoPanda name="read" height={190} />
                   <h3>Select a ticket to read and reply</h3>
                   <p>Oldest tickets are listed first so nothing waits too long.</p>
                   {stats?.waitingPastThreshold > 0 && <span className="tk-chip tk-age tk-pill">{stats.waitingPastThreshold} ticket{stats.waitingPastThreshold === 1 ? '' : 's'} waiting {attentionDays}+ days</span>}

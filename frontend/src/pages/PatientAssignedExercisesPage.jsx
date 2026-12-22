@@ -7,6 +7,7 @@ import { authFetch } from '../utils/session'
 import './PageWithSidebar.css'
 import '../pages/admin/AdminPages.css'
 import './PatientAssignedExercises.css'
+import PaoPanda from '../components/PaoPanda'
 
 const TILES = ['#f6b93b', '#5bbd8c', '#e8845a', '#5b8def', '#a07be0', '#e0709a']
 const tileOf = (name) => TILES[[...String(name || '')].reduce((h, c) => (h + c.charCodeAt(0)) % TILES.length, 0)]
@@ -105,7 +106,7 @@ export default function PatientAssignedExercisesPage({ user, onLogout, betaTier 
 
           {data && b && (
             <section className="ae-banner">
-              <img src="/pao/svg/pao-great.svg" alt="" width="64" height="64" />
+              <PaoPanda name="look-right" height={72} />
               <div>
                 <h2>Today&apos;s play time is {b.startText} to {b.endText}</h2>
                 <p>Your therapist, {therapist}, picked {b.gamesCount} game{b.gamesCount === 1 ? '' : 's'} for today. They unlock when play time starts{b.homeFrom ? `, then stay open at home after ${b.homeFrom}` : ''}.</p>
@@ -116,7 +117,7 @@ export default function PatientAssignedExercisesPage({ user, onLogout, betaTier 
 
           {data && data.games.length === 0 && (
             <section className="ae-empty">
-              <img src="/pao/svg/pao-great.svg" alt="" width="110" height="110" />
+              <PaoPanda name="encourage" height={120} />
               <h2>No exercises yet</h2>
               <p>Your therapist will assign games after your session.</p>
             </section>

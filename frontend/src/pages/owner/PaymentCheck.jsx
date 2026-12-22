@@ -6,6 +6,7 @@ import useDialogA11y from '../../components/payments/useDialogA11y'
 import { flowApi } from '../../utils/bookingFlowApi'
 import { OWNER_REJECT_REASONS, REJECT_HOLD_HOURS, REJECT_MESSAGE_MAX, pesoFromCentavos, validateOwnerReject } from '../../../api/_lib/bookingFlowRules'
 import './PaymentCheck.css'
+import PaoPanda from '../../components/PaoPanda'
 
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }) : '')
 const fmt12 = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}` : '' }
@@ -309,7 +310,7 @@ export function VerifyPaymentModal({ items, reviewed = [], initialId, onClose, o
   const detail = !shown ? (
     allChecked ? (
       <div className="pcq-allgood" role="status">
-        <img src="/pao/svg/pao-great.svg" alt="" width="96" height="96" />
+        <PaoPanda name="thumbsup" height={96} />
         <h3>All payments are checked</h3>
         <p>Nothing is waiting for you. New payments will show up here.</p>
       </div>

@@ -1,6 +1,7 @@
 import { Check, X } from 'lucide-react'
 import { useState } from 'react'
 import ModalShell, { SummaryRows } from './ModalShell'
+import PaoPanda from '../PaoPanda'
 
 const peso = (n) => '₱' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -12,7 +13,7 @@ export default function PaymentConfirmedModal({ request, onAccept, onDecline, on
   return (
     <ModalShell labelledBy="pcm-title" onClose={onLater} size="md" flush>
       <div className="flex items-center gap-3 border-b border-solid border-[#D8EEDF] bg-[#EAF8EF] px-4 py-2.5">
-        {paoOk ? <img src="/pao/letsgo.png" alt="" onError={() => setPaoOk(false)} className="h-10 w-10 shrink-0 object-contain" /> : null}
+        <PaoPanda name="thumbsup" height={64} />
         <div className="min-w-0">
           <p className="m-0 flex items-center gap-1.5 text-sm font-bold text-[#15803D]"><Check size={15} strokeWidth={3.5} aria-hidden="true" /> Payment confirmed</p>
           <p className="m-0 truncate text-xs text-[#5B7469]">{peso(p.amount)} · {p.methodLabel}{p.referenceLast4 ? ` · Ref ending ${p.referenceLast4}` : ''}</p>

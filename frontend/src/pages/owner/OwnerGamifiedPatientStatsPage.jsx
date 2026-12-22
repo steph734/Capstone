@@ -7,6 +7,7 @@ import {
   GREEN_900, GREEN_700, MUTED, BORDER, CARD, FONT, RANGE_OPTIONS,
   CardTitle, CompareBar, Donut, ErrorBanner, PrimaryButton, SecondaryButton, SkeletonBlock, fmtDate, initials,
 } from './gamified/shared'
+import PaoPanda from '../../components/PaoPanda'
 
 // /owner/gamified-activities/patients/:patientId — read-only per-patient
 // dashboard for the clinic owner. Real data from
@@ -134,7 +135,7 @@ function IndependenceChart({ hintsWeekly }) {
   if (pts.length === 0) {
     return (
       <div className="flex flex-col items-center py-6 text-center">
-        <img src="/pao/png/pao-think.png" alt="" style={{ width: 72, height: 72, objectFit: 'contain' }} />
+        <PaoPanda name="idea" height={72} />
         <p className="mt-2 text-[13px]" style={{ color: MUTED, maxWidth: '30ch' }}>No games played in this range yet, so there are no hints to chart.</p>
       </div>
     )
@@ -511,7 +512,7 @@ export default function OwnerGamifiedPatientStatsPage({ user, onLogout, betaTier
             {/* Pao's summary (owner actions only) */}
             <div style={{ ...CARD, background: 'linear-gradient(135deg,#E3F0FD,#E3F6EA)' }}>
               <div className="flex flex-wrap items-start gap-4">
-                <img src="/pao/png/pao-hooray.png" alt="" className="h-16 w-16 flex-shrink-0 object-contain" />
+                <PaoPanda name="star-eyes" height={64} />
                 <div className="min-w-0 flex-1" style={{ minWidth: 220 }}>
                   <p style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: MUTED, margin: 0 }}>Pao's summary</p>
                   <p style={{ fontSize: 15, fontWeight: 600, color: GREEN_900, lineHeight: 1.45, margin: '4px 0 0' }}>{data.paoSummary}</p>

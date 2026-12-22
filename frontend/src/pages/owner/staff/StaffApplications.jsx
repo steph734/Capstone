@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ChevronRight, Eye, FileText, Lock, RefreshCw, Send, U
 import { authFetch } from '../../../utils/session'
 import { openSignedFile } from '../../../utils/api'
 import { Modal, StaffAvatar, fmtDay, manilaToday, useMedia } from './staffKit'
+import PaoPanda from '../../../components/PaoPanda'
 
 // "For review": the panel on the Staff page (two rows) and the "Staff applications" modal (every applicant).
 export const APP_CHIP = {
@@ -241,7 +242,7 @@ export function ApplicationsModal({ initialId, branches, onClose, onChanged, toa
   else if (!ordered.length) {
     body = (
       <div className="sd-modal-state pao">
-        <img src="/pao/svg/pao-great.svg" alt="" width="110" height="110" />
+        <PaoPanda name="look-right" height={110} />
         <h3>No applications to review</h3><p>New applicants will show up here once they upload their documents.</p>
         <button type="button" className="sd-btn-solid" onClick={onClose}>Close</button>
       </div>

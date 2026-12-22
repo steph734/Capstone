@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import PandaMascot from "../../pages/games/PandaMascot";
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Info, Star, X } from "lucide-react";
+import PaoPanda from "../PaoPanda";
 import GameFinishScreen from "../GameFinishScreen";
 import { SkyBackground, PressableButton, GhostButton, ModalShell, CloseButton, useSpeech } from "../picture-word-game/ui";
 import { buildConfig, fullName, startGame, showFinished, replay, tapPad, hintPad, initGame, SPEEDS } from "./copyColors";
@@ -10,8 +11,6 @@ import { buildConfig, fullName, startGame, showFinished, replay, tapPad, hintPad
 const HEADING = { fontFamily: "'Baloo 2', system-ui, sans-serif" };
 const BODY = { fontFamily: "'Atkinson Hyperlegible', system-ui, sans-serif" };
 const FLASH_MS = 250;
-const GROW_MS = 1800;
-const MISS_MS = 1500;
 
 // White shape drawn in code, so every pad has a shape as well as a colour.
 function ShapeIcon({ shape, size = 52 }) {
@@ -33,67 +32,67 @@ export default function CopyColors({ game, onExit, onComplete }) {
   const [speed, setSpeed] = useState(cfg.speed);
   const [s, setS] = useState(initGame);
   const [lit, setLit] = useState(-1);
+  const [shown, setShown] = useState(0); // how many shapes of the pattern have lit up so far (the slot that is "on")
   const [flash, setFlash] = useState(-1);
-  const [bubble, setBubble] = useState("Let's play! Watch what I do.");
-  const [tone, setTone] = useState("good");
+  const [wrong, setWrong] = useState(null); // { slot, pad } the tap that was not right
+  const [thumb, setThumb] = useState(false); // Pao's thumbs-up for 600 ms after a right tap
+  const [score, setScore] = useState(0); // stars shown at the top: 3 for a round, 2 after two mistakes, 1 after more (the first mistake costs nothing)
+  const [roundStars, setRoundStars] = useState(3);
   const [finished, setFinished] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [paoH, setPaoH] = useState(() => paoHeight());
   const reportedRef = useRef(false);
+  const missesRef = useRef(0); // mistakes in this round
+  const scoredRef = useRef(-1); // the attempt count a round was last scored at (so it is scored once)
   const timers = useRef([]);
   const { speak, cancel } = useSpeech(game?.support?.read_aloud !== false);
 
   const level = cfg.levels[levelIdx];
   const padCount = cfg.pads.length;
-  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  // Web layout (md and up) opens the How-to card and uses bigger shapes; phones collapse the card.
-  const [isDesktop] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.("(min-width: 768px)").matches);
   const hint = hintPad(s, level);
   const timing = SPEEDS[speed];
+  const totalRounds = Math.max(1, level.goal - level.start + 1);
+  const round = Math.min(totalRounds, Math.max(1, s.seq.length - level.start + (s.phase === "feedback" && s.event === "grow" ? 0 : 1)));
+  const copied = s.phase === "done" ? s.seq : s.phase === "feedback" && s.event === "grow" ? s.seq.slice(0, -1) : s.seq;
+  const success = s.phase === "done" || (s.phase === "feedback" && s.event === "grow");
+  const miss = s.phase === "feedback" && s.event === "miss";
 
   const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.current.push(id); return id; };
   const clearTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
 
-  // Clear every timeout and speech on unmount, so nothing fires after leaving.
   useEffect(() => () => { clearTimers(); cancel(); }, [cancel]);
+  useEffect(() => {
+    const onResize = () => setPaoH(paoHeight());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
-  // Pao plays the pattern: each pad lights up, and Pao says its name.
+  // Watch: each shape lights up in turn (one answer button glows) and Pao says its name.
   useEffect(() => {
     if (!started || s.phase !== "show") return undefined;
     let t = 600;
-    s.seq.forEach((p) => {
-      later(() => { setLit(p); speak(fullName(cfg.pads[p])); }, t);
+    setShown(0);
+    s.seq.forEach((p, i) => {
+      later(() => { setLit(p); setShown(i); speak(fullName(cfg.pads[p])); }, t);
       t += timing.on;
       later(() => setLit(-1), t);
       t += timing.off;
     });
-    later(() => {
-      setLit(-1);
-      setBubble("Your turn! Copy me.");
-      setTone("good");
-      setS((prev) => showFinished(prev));
-    }, t);
+    later(() => { setLit(-1); setS((prev) => showFinished(prev)); }, t);
     return clearTimers;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [started, s.phase, s.seq, speed]);
 
-  // After a copy or a miss, wait a moment, then replay the pattern.
+  // A copied pattern: score the round once, then wait for "Next round" (nothing moves on by itself).
   useEffect(() => {
-    if (!started) return undefined;
-    if (s.phase === "feedback" && s.event === "grow") {
-      setBubble("Yes! You copied it! Now the pattern gets longer.");
-      setTone("good");
-      later(() => setS((prev) => replay(prev)), GROW_MS);
-    } else if (s.phase === "feedback" && s.event === "miss") {
-      setBubble("Almost! Watch again.");
-      setTone("try");
-      later(() => setS((prev) => replay(prev)), MISS_MS);
-    } else if (s.phase === "done") {
-      setBubble(`Super memory! You copied ${s.seq.length} shapes.`);
-      setTone("good");
-      later(() => setFinished(true), 600);
-    }
-    return undefined;
+    if (!started || !success || scoredRef.current === s.attempts) return;
+    scoredRef.current = s.attempts;
+    const stars = missesRef.current <= 1 ? 3 : missesRef.current === 2 ? 2 : 1;
+    setRoundStars(stars);
+    setScore((v) => v + stars);
+    speak(s.phase === "done" ? `Super memory! You copied ${s.seq.length} shapes.` : "Yes! You copied it!");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.phase, s.event, s.attempts, started]);
+  }, [success, s.attempts, started]);
 
   // Report the finished goal once, through the game session.
   useEffect(() => {
@@ -113,169 +112,205 @@ export default function CopyColors({ game, onExit, onComplete }) {
     clearTimers();
     cancel();
     reportedRef.current = false;
+    scoredRef.current = -1;
+    missesRef.current = 0;
     setFinished(false);
+    setWrong(null);
     setLevelIdx(idx);
-    setBubble("Let's play! Watch what I do.");
-    setTone("good");
     const next = cfg.levels[idx];
     setS(startGame(initGame(), next, padCount, Math.random));
   };
-
-  const start = () => { setStarted(true); beginLevel(levelIdx); };
+  const start = () => { setStarted(true); setScore(0); beginLevel(levelIdx); };
 
   const tap = (p) => {
     if (s.phase !== "input") return;
     const next = tapPad(s, level, p, padCount, Math.random);
     if (next === s) return;
-    const name = fullName(cfg.pads[p]);
     setFlash(p);
     later(() => setFlash(-1), FLASH_MS);
+    speak(fullName(cfg.pads[p]));
     if (next.event === "miss") {
-      setBubble("Almost! Watch again.");
-      setTone("try");
-      speak(name);
+      missesRef.current += 1;
+      setWrong({ slot: s.pos, pad: p });
     } else {
-      setBubble(`${name}!`);
-      setTone("good");
-      speak(name);
+      setThumb(true);
+      later(() => setThumb(false), 600);
     }
     setS(next);
   };
 
-  const showAgain = () => {
-    clearTimers();
-    cancel();
+  const watchAgain = () => { clearTimers(); cancel(); setWrong(null); setS((prev) => replay(prev)); };
+  const undo = () => {
+    if (s.phase === "input" && s.pos > 0) setS({ ...s, pos: s.pos - 1 });
+    else if (miss) { setS({ ...s, phase: "input", pos: wrong?.slot ?? 0, event: null }); setWrong(null); }
+  };
+  const clear = () => {
+    if (s.phase === "input" || miss) { setS({ ...s, phase: "input", pos: 0, event: null }); setWrong(null); }
+  };
+  const nextRound = () => {
+    if (s.phase === "done") { setFinished(true); return; }
+    missesRef.current = 0;
+    setWrong(null);
     setS((prev) => replay(prev));
   };
-
+  const playAgain = () => { setScore(0); beginLevel(levelIdx); };
   const leave = () => { clearTimers(); cancel(); onExit?.(); };
 
   if (!started) return <StartModal game={game} cfg={cfg} onStart={start} onCancel={leave} />;
 
-  const bannerLook = s.phase === "show"
-    ? { text: "Watch Pao", color: "#F59E0B", icon: "👀" }
-    : s.phase === "input"
-      ? { text: "Your turn", color: "#7C3AED", icon: "✋" }
-      : s.event === "done" ? { text: "Great!", color: "#16A34A", icon: "⭐" }
-      : s.event === "miss" ? { text: "Watch again", color: "#F59E0B", icon: "👀" }
-      : { text: "Great!", color: "#16A34A", icon: "⭐" };
-
-  const copiedCount = s.phase === "input" ? s.pos : 0;
+  // Phase badge, speech bubble (22px bold, at most 8 words) and Pao's pose for each moment.
+  const look = success
+    ? { badge: "GREAT JOB", color: "#2E9E4F", say: `Wow, you remembered ${copied.length === 2 ? "both" : "all " + copied.length}!`, pao: "star-eyes" }
+    : miss
+      ? { badge: "TRY AGAIN", color: "#E5484D", say: "Oops! Let's look again together.", pao: "spot" }
+      : s.phase === "input"
+        ? { badge: "YOUR TURN", color: "#7C3AED", say: "Now you! Tap the next shape.", pao: thumb ? "thumbsup" : "encourage" }
+        : { badge: "WATCH ME", color: "#FF8A1F", say: "Watch the shapes light up!", pao: "point-side" };
+  const heading = success ? "Your pattern" : s.phase === "input" || miss ? "Copy the pattern" : "Watch the pattern";
+  const count = success ? `${copied.length} of ${copied.length} done`
+    : miss ? `${wrong?.slot ?? 0} of ${s.seq.length} done · try again`
+      : s.phase === "input" ? `${s.pos} of ${s.seq.length} done`
+        : `Shape ${Math.min(shown + 1, s.seq.length)} of ${s.seq.length}`;
+  const watching = s.phase === "show";
 
   return (
     <div className="cc-screen fixed inset-0 z-[9999] overflow-y-auto" style={BODY}>
-      <style>{`
-        .cc-pao { transform-origin: top center; }
-        @media (max-width: 767px) { .cc-pao { zoom: .72; } }
-      `}</style>
+      <style>{CSS}</style>
       <SkyBackground />
 
-      <div className="relative z-10 mx-auto flex min-h-full w-full max-w-[1100px] flex-col gap-3 px-3 pb-6 pt-3 md:px-6">
-        {/* Top bar: one row on web; on phones the title drops to its own row */}
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" onClick={leave} className="flex h-11 items-center rounded-full bg-white px-4 text-[15px] font-extrabold text-[#2B2366] shadow-md focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]" style={HEADING}>← Games</button>
-          <h1 className="order-last flex w-full items-center justify-center gap-2 rounded-full bg-white px-4 py-2 text-[16px] font-extrabold text-[#2B2366] shadow-md md:order-none md:w-auto md:justify-start" style={HEADING}>
+      <div className="cc-wrap relative z-10 mx-auto flex min-h-full w-full max-w-[1400px] flex-col gap-3 px-3 pb-4 pt-3 md:px-7">
+        <header className="cc-top">
+          <button type="button" onClick={leave} className="cc-pill cc-back"><ChevronLeft size={18} aria-hidden="true" /> Games</button>
+          <h1 className="cc-pill cc-title" style={HEADING}>
             Copy the Colors
-            <span className="rounded-full bg-[#ede9fe] px-2.5 py-0.5 text-[13px] font-bold text-[#5b21b6]">Pattern of {s.seq.length} · goal {level.goal}</span>
+            <span className="cc-dots" aria-hidden="true">
+              {Array.from({ length: totalRounds }, (_, i) => <i key={i} className={i < round - 1 || (success && i === round - 1) ? "done" : i === round - 1 ? "now" : ""} />)}
+            </span>
+            <small>Round {round} of {totalRounds}</small>
           </h1>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={speed === "normal"}
-              onClick={() => setSpeed((v) => (v === "slow" ? "normal" : "slow"))}
-              className="h-11 rounded-full bg-white px-4 text-[14px] font-extrabold text-[#2B2366] shadow-md focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]"
-              style={HEADING}
-            >
-              Speed: {speed}
-            </button>
-            <div className="flex h-11 items-center rounded-full bg-white px-4 text-[17px] font-extrabold text-[#C97A00] shadow-md" style={HEADING} aria-label={`${s.stars} stars`}>⭐ {s.stars}</div>
+          <div className="cc-tools">
+            <label className="cc-pill cc-speed" style={HEADING}>
+              <span>Speed: </span>
+              <select value={speed} onChange={(e) => setSpeed(e.target.value)} aria-label="Speed">
+                <option value="slow">slow</option><option value="normal">normal</option>
+              </select>
+              <ChevronDown size={16} aria-hidden="true" />
+            </label>
+            <button type="button" className="cc-pill cc-icon" onClick={watchAgain} disabled={watching} aria-label="Watch the pattern again"><Eye size={20} aria-hidden="true" /></button>
+            <div className="cc-pill cc-stars" style={HEADING} aria-label={`${score} stars`}><Star size={22} fill="#FFC21A" color="#FFC21A" aria-hidden="true" /> {score}</div>
           </div>
         </header>
 
-        <div className="flex flex-1 flex-col gap-4 md:flex-row md:items-start">
-          {/* Left: banner, bubble, Pao, how to play */}
-          <aside className="flex w-full flex-col items-center gap-2 md:w-[340px] md:flex-shrink-0 md:gap-3">
-            <div className="flex items-center gap-2 rounded-full px-4 py-1.5 text-[15px] font-extrabold text-white shadow-md" style={{ ...HEADING, background: bannerLook.color }}>
-              <span aria-hidden="true">{bannerLook.icon}</span>{bannerLook.text}
-            </div>
-            <div aria-live="polite" className={`w-full max-w-[360px] rounded-[18px] border-2 px-4 py-2 text-center text-[16px] font-bold ${tone === "try" ? "border-[#F59E0B] bg-[#FFF4D6] text-[#92400E]" : "border-[#E4DFCE] bg-white text-[#2B2A4C]"}`} style={BODY}>{bubble}</div>
-            <div className="cc-pao">
-              <PandaMascot entered pandaState={s.phase === "input" ? "happy" : "normal"} pxWidth={150} />
-            </div>
-
-            <details open={isDesktop} className="w-full max-w-[360px] rounded-[20px] bg-white p-4 shadow-md">
-              <summary className="cursor-pointer text-[15px] font-extrabold text-[#2B2366]" style={HEADING}>How to play</summary>
-              <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-[14px] text-[#2B2A4C]">
-                <li>Watch the shapes light up.</li>
-                <li>Say each one: “red circle, blue square”.</li>
-                <li>Tap the same shapes in the same order.</li>
-              </ol>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {cfg.pads.map((p) => (
-                  <span key={p.key} className="flex items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-[12px] font-extrabold text-[#2B2A4C]" style={{ borderColor: p.color, ...HEADING }}>
-                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: p.color }} aria-hidden="true" />{fullName(p)}
-                  </span>
-                ))}
-              </div>
-            </details>
-            {s.phase === "input" && (
-              <button type="button" onClick={showAgain} className="h-12 w-full max-w-[360px] rounded-2xl border-2 border-[#E4DFCE] bg-white px-4 text-[15px] font-bold text-[#5A5670] focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6]">🔊 Show me again</button>
-            )}
+        <div className="cc-grid">
+          {/* Left: phase badge, speech bubble, Pao standing on a CSS shadow */}
+          <aside className="cc-left">
+            <span className="cc-badge" style={{ ...HEADING, background: look.color }}>{look.badge}</span>
+            <p className="cc-bubble" aria-live="polite" style={HEADING}>{look.say}</p>
+            <PaoPanda name={look.pao} height={paoH} label={`Pao the Panda, ${look.pao}`} />
           </aside>
 
-          {/* Right: pattern track + pads */}
-          <main className="flex w-full min-w-0 flex-1 flex-col gap-3">
-            <section className="flex flex-col gap-2 rounded-[22px] bg-white p-4 shadow-lg">
-              <p className="text-[15px] font-extrabold text-[#2B2366]" style={HEADING}>Pattern</p>
-              <div className="flex min-h-[44px] flex-wrap gap-2" aria-label="Pattern">
-                {s.seq.map((p, i) => {
-                  const filled = i < copiedCount;
-                  const next = s.phase === "input" && i === s.pos;
+          {/* Right: the pattern, then the answer buttons (or the result) */}
+          <main className="cc-right">
+            {success && <Confetti />}
+            <section className="cc-card cc-pattern">
+              <div className="cc-card-head"><h2 style={HEADING}>{heading}</h2><span>{count}</span></div>
+              <div className="cc-slots" aria-label="Pattern">
+                {s.seq.slice(0, success ? copied.length : s.seq.length).map((p, i) => {
+                  const pad = cfg.pads[p];
+                  const filled = success ? true : (s.phase === "input" && i < s.pos) || (miss && i < (wrong?.slot ?? 0));
+                  const bad = miss && wrong && i === wrong.slot;
+                  const badPad = bad ? cfg.pads[wrong.pad] : null;
+                  const on = watching ? i === shown : s.phase === "input" ? i === s.pos : false;
+                  const tile = filled ? pad : badPad;
                   return (
-                    <span
-                      key={i}
-                      className={`flex h-11 w-11 items-center justify-center rounded-full md:h-12 md:w-12 ${filled ? "" : "border-[3px] border-dashed border-[#B9B3CF]"} ${next ? "ring-4 ring-[#7C3AED]" : ""}`}
-                      style={filled ? { background: cfg.pads[p].color } : undefined}
-                      aria-hidden="true"
-                    >
-                      {filled && <ShapeIcon shape={cfg.pads[p].shape} size={24} />}
+                    <span key={i} className={`cc-slot${tile ? " filled" : ""}${on ? " on" : ""}${bad ? " bad" : ""}${watching && i > shown ? " later" : ""}`} style={tile ? { background: tile.color, boxShadow: `0 8px 0 ${tile.ring}` } : undefined}>
+                      <b className="cc-num" style={HEADING}>{i + 1}</b>
+                      {tile ? <ShapeIcon shape={tile.shape} size={64} /> : <span className="cc-q" style={HEADING}>?</span>}
+                      {bad && <span className="cc-x" aria-label="Not this one"><X size={18} aria-hidden="true" /></span>}
                     </span>
                   );
                 })}
               </div>
             </section>
 
-            <div className="grid w-full grid-cols-2 gap-3 md:gap-4">
-              {cfg.pads.map((p, i) => {
-                const isLit = lit === i || flash === i;
-                const isHint = hint === i;
-                const disabled = s.phase !== "input";
-                return (
-                  <button
-                    key={p.key}
-                    type="button"
-                    aria-label={fullName(p)}
-                    disabled={disabled}
-                    onClick={() => tap(i)}
-                    className={`relative flex min-h-[120px] flex-col items-center justify-center gap-1 rounded-[28px] p-3 text-white transition-transform focus-visible:outline focus-visible:outline-4 focus-visible:outline-[#3B82F6] disabled:cursor-default md:min-h-[170px] md:rounded-[32px] ${isLit && !reduced ? "scale-[1.04]" : ""}`}
-                    style={{
-                      background: isLit ? p.lit : p.color,
-                      border: `4px solid ${isLit ? "#fff" : p.ring}`,
-                      boxShadow: isLit ? `0 0 22px ${p.lit}` : `0 7px 0 ${p.ring}`,
-                      opacity: disabled && !isLit ? 0.85 : 1,
-                    }}
-                  >
-                    {isHint && <span className="absolute -top-3 rounded-full bg-[#F59E0B] px-2 py-0.5 text-[12px] font-extrabold text-white">Next one</span>}
-                    <ShapeIcon shape={p.shape} size={isDesktop ? 56 : 42} />
-                    <span className="text-[17px] font-extrabold md:text-[20px]" style={HEADING}>{p.label}</span>
-                    <span className="text-[13px] font-bold opacity-90 md:text-[15px]">{p.shape}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {success ? (
+              <section className="cc-card cc-result">
+                <div className="cc-big-stars" aria-label={`${roundStars} stars`}>
+                  {[0, 1, 2].map((i) => <Star key={i} size={54} fill={i < roundStars ? "#FFC21A" : "#E5E7EB"} color={i < roundStars ? "#FFC21A" : "#E5E7EB"} aria-hidden="true" />)}
+                </div>
+                <h2 style={HEADING}>{roundStars === 3 ? "You copied it perfectly!" : "You copied it!"}</h2>
+                <p style={HEADING}>+{roundStars} stars · Round {round} complete</p>
+                <div className="cc-result-btns">
+                  <button type="button" className="cc-btn ghost" onClick={playAgain} style={HEADING}>Play again</button>
+                  <button type="button" className="cc-btn purple" onClick={nextRound} style={HEADING}>{s.phase === "done" ? "Finish" : "Next round"} <ChevronRight size={18} aria-hidden="true" /></button>
+                </div>
+              </section>
+            ) : (
+              <>
+                <div className={`cc-pads${watching ? " watching" : ""}`}>
+                  {cfg.pads.map((p, i) => {
+                    const isLit = lit === i || flash === i;
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        aria-label={fullName(p)}
+                        disabled={s.phase !== "input"}
+                        onClick={() => tap(i)}
+                        className={`cc-pad${isLit ? " lit" : ""}${watching && !isLit ? " dim" : ""}`}
+                        style={{ background: isLit ? p.lit : p.color, boxShadow: isLit ? `0 0 0 6px #fff, 0 0 0 11px ${p.color}, 0 0 28px ${p.lit}` : `0 9px 0 ${p.ring}`, "--ring": p.ring }}
+                      >
+                        {hint === i && <span className="cc-next">Next one</span>}
+                        <ShapeIcon shape={p.shape} size={84} />
+                        <b style={HEADING}>{p.label}</b>
+                        <small>{p.shape}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {watching ? (
+                  <p className="cc-caption" style={HEADING}>
+                    Look and listen. Say it out loud{lit >= 0 ? <>: <span style={{ color: cfg.pads[lit].color }}>{fullName(cfg.pads[lit]).toLowerCase()}</span></> : "."}
+                  </p>
+                ) : (
+                  <div className="cc-actions">
+                    <button type="button" className="cc-pill cc-act" onClick={undo} style={HEADING}><ChevronLeft size={18} aria-hidden="true" /> Undo</button>
+                    <button type="button" className="cc-pill cc-act" onClick={clear} style={HEADING}><X size={18} aria-hidden="true" /> Clear</button>
+                    {miss
+                      ? <button type="button" className="cc-pill cc-act orange" onClick={watchAgain} style={HEADING}><Eye size={18} aria-hidden="true" /> Watch again</button>
+                      : <button type="button" className="cc-pill cc-act" onClick={watchAgain} style={HEADING}><Eye size={18} aria-hidden="true" /> Hear it again</button>}
+                    <span className="cc-grow" />
+                    <button type="button" className="cc-pill cc-act" onClick={() => setHelp(true)} style={HEADING}><Info size={18} aria-hidden="true" /> How to play</button>
+                  </div>
+                )}
+              </>
+            )}
           </main>
         </div>
       </div>
+
+      {help && (
+        <ModalShell onClose={() => setHelp(false)} label="How to play">
+          <CloseButton onClose={() => setHelp(false)} />
+          <div className="flex flex-col gap-3">
+            <h2 className="text-[26px] font-extrabold text-[#2B2366]" style={HEADING}>How to play</h2>
+            <ol className="list-decimal space-y-1 pl-6 text-[17px] text-[#2B2A4C]">
+              <li>Watch the shapes light up.</li>
+              <li>Say each one out loud: “red circle, blue square”.</li>
+              <li>Tap the same shapes in the same order.</li>
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              {cfg.pads.map((p) => (
+                <span key={p.key} className="flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-[14px] font-extrabold text-[#2B2A4C]" style={{ borderColor: p.color, ...HEADING }}>
+                  <span className="inline-block h-3 w-3 rounded-full" style={{ background: p.color }} aria-hidden="true" />{fullName(p)}
+                </span>
+              ))}
+            </div>
+            <PressableButton color="#7C3AED" shadow="#5b21b6" className="h-12 text-[17px]" onClick={() => setHelp(false)}>Got it</PressableButton>
+          </div>
+        </ModalShell>
+      )}
 
       {finished && (
         <GameFinishScreen
@@ -293,6 +328,92 @@ export default function CopyColors({ game, onExit, onComplete }) {
     </div>
   );
 }
+
+// Pao is about 1.45x the old sprite size (about 330px tall) on a big screen, and shrinks with the window so the screen never scrolls.
+function paoHeight() {
+  if (typeof window === "undefined") return 330;
+  if (window.innerWidth < 768) return 210;
+  return Math.round(Math.min(330, Math.max(220, window.innerHeight * 0.4)));
+}
+
+// Confetti sits behind the result card (z-index 0 under the cards), so it never covers text.
+function Confetti() {
+  const bits = [[8, 4, "#E5484D", 0], [24, 62, "#FFC21A", .2], [70, 2, "#FFC21A", .4], [90, 40, "#7C3AED", .1], [48, 90, "#2E9E4F", .3], [82, 78, "#2E9E4F", .5], [12, 48, "#E5484D", .6], [60, 30, "#7C3AED", .7], [36, 8, "#FF8A1F", .35], [96, 12, "#E5484D", .15]];
+  return (
+    <div className="cc-confetti" aria-hidden="true">
+      {bits.map(([x, y, c, d], i) => <i key={i} style={{ left: x + "%", top: y + "%", background: c, animationDelay: d + "s", borderRadius: i % 2 ? "50%" : "3px" }} />)}
+    </div>
+  );
+}
+
+const CSS = `
+.cc-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cc-pill { display: inline-flex; align-items: center; gap: 8px; background: #fff; color: #1F1B5C; border: 0; border-radius: 999px; min-height: 52px; padding: 0 22px; font-weight: 800; font-size: 18px; box-shadow: 0 4px 0 rgba(40,80,140,.25); }
+button.cc-pill { cursor: pointer; } button.cc-pill:disabled { opacity: .6; cursor: default; }
+.cc-pill:focus-visible, .cc-pad:focus-visible, .cc-btn:focus-visible { outline: 4px solid #3B82F6; outline-offset: 2px; }
+.cc-title { gap: 14px; padding: 0 28px; font-size: 26px; }
+.cc-title small { font-size: 16px; color: #5C6190; font-weight: 800; }
+.cc-dots { display: inline-flex; gap: 6px; }
+.cc-dots i { width: 18px; height: 18px; border-radius: 50%; background: #D7DCF0; }
+.cc-dots i.done { background: #FFC21A; } .cc-dots i.now { background: #7C3AED; box-shadow: 0 0 0 4px #E4DCFB; }
+.cc-tools { display: flex; align-items: center; gap: 10px; }
+.cc-speed { position: relative; padding-right: 36px; font-size: 17px; }
+.cc-speed select { appearance: none; border: 0; background: transparent; font: inherit; color: inherit; outline: 0; cursor: pointer; padding: 0 14px 0 0; }
+.cc-speed svg { position: absolute; right: 14px; pointer-events: none; }
+.cc-icon { width: 52px; padding: 0; justify-content: center; }
+.cc-stars { color: #C97A00; font-size: 22px; padding: 0 22px; }
+.cc-grid { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 22px; align-items: start; flex: 1; }
+.cc-left { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 4px; }
+.cc-badge { color: #fff; font-weight: 800; letter-spacing: .04em; font-size: 20px; border-radius: 999px; padding: 10px 28px; box-shadow: 0 4px 0 rgba(0,0,0,.18); }
+.cc-bubble { position: relative; background: #fff; color: #1F1B5C; border-radius: 26px; padding: 18px 26px; font-size: 22px; font-weight: 800; text-align: center; margin: 0 0 14px; max-width: 100%; box-shadow: 0 4px 0 rgba(40,80,140,.2); }
+.cc-bubble::after { content: ""; position: absolute; left: 50%; bottom: -12px; margin-left: -14px; border: 14px solid transparent; border-bottom: 0; border-top-color: #fff; }
+.cc-right { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.cc-card { position: relative; z-index: 1; background: #fff; border-radius: 28px; padding: 22px 30px; box-shadow: 0 8px 0 rgba(40,80,140,.18); }
+.cc-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.cc-card-head h2 { margin: 0; font-size: 28px; font-weight: 800; color: #1F1B5C; } .cc-card-head span { font-size: 17px; font-weight: 800; color: #6B6FA0; }
+.cc-slots { display: flex; justify-content: center; flex-wrap: wrap; gap: 28px; padding: 12px 0 8px; }
+.cc-slot { position: relative; width: clamp(96px, 15vh, 140px); height: clamp(96px, 15vh, 140px); border-radius: 26px; border: 3px dashed #CFCBEF; background: #F7F6FF; display: grid; place-items: center; }
+.cc-slot.later { border-color: #DDE0F3; background: #FAFAFF; }
+.cc-slot.on { border-color: #7C3AED; background: #F1EDFF; }
+.cc-slot.filled { border: 0; }
+.cc-slot.bad { box-shadow: 0 8px 0 #B8323A; outline: 5px solid #E5484D; outline-offset: 3px; transform: rotate(3deg); }
+.cc-q { font-size: 54px; font-weight: 800; color: #A59BE8; } .cc-slot.later .cc-q { color: #C9CCE8; }
+.cc-num { position: absolute; left: -10px; top: -12px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #D5D9EF; color: #fff; font-size: 17px; }
+.cc-slot.on .cc-num { background: #7C3AED; } .cc-slot.filled .cc-num { background: #fff; color: #1F1B5C; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.cc-x { position: absolute; right: -14px; bottom: -14px; width: 36px; height: 36px; border-radius: 50%; background: #E5484D; color: #fff; display: grid; place-items: center; border: 3px solid #fff; }
+.cc-pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding-bottom: 10px; }
+.cc-pad { position: relative; border: 0; border-radius: 34px; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: clamp(150px, 27vh, 290px); cursor: pointer; transition: transform .12s, filter .2s, opacity .2s; }
+.cc-pad b { font-size: clamp(22px, 2.4vw, 32px); font-weight: 800; } .cc-pad small { font-size: clamp(16px, 1.6vw, 22px); font-weight: 800; opacity: .95; }
+.cc-pad:active:not(:disabled) { transform: translateY(5px); }
+.cc-pad:disabled { cursor: default; }
+.cc-pad.dim { opacity: .62; filter: saturate(.7) brightness(1.08); }
+.cc-pad.lit { transform: scale(1.03); z-index: 2; }
+.cc-next { position: absolute; top: -14px; background: #FF8A1F; color: #fff; font-size: 14px; font-weight: 800; border-radius: 999px; padding: 3px 12px; }
+.cc-caption { text-align: center; margin: 6px 0 0; font-size: 20px; font-weight: 800; color: #1F1B5C; }
+.cc-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cc-grow { flex: 1; }
+.cc-act { min-height: 52px; padding: 0 22px; font-size: 18px; }
+.cc-act.orange { background: #FF8A1F; color: #fff; box-shadow: 0 4px 0 #C25F00; }
+.cc-result { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 26px 30px 30px; }
+.cc-big-stars { display: flex; gap: 14px; }
+.cc-result h2 { margin: 6px 0 0; font-size: clamp(30px, 3.4vw, 44px); font-weight: 800; color: #1F1B5C; }
+.cc-result p { margin: 0 0 12px; font-size: 20px; font-weight: 800; color: #6B6FA0; }
+.cc-result-btns { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+.cc-btn { min-height: 62px; padding: 0 38px; border-radius: 999px; font-weight: 800; font-size: 22px; border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.cc-btn.ghost { background: #fff; color: #1F1B5C; box-shadow: 0 0 0 3px #E3E3F4, 0 5px 0 #CFD2EA; }
+.cc-btn.purple { background: #7C3AED; color: #fff; box-shadow: 0 6px 0 #5B21B6; }
+.cc-confetti { position: absolute; inset: -20px 0 0; z-index: 0; pointer-events: none; }
+.cc-confetti i { position: absolute; width: 14px; height: 14px; animation: cc-float 2.2s ease-in-out infinite alternate; }
+@keyframes cc-float { from { transform: translateY(0) rotate(0); } to { transform: translateY(14px) rotate(40deg); } }
+@media (prefers-reduced-motion: reduce) { .cc-confetti i { animation: none; } .cc-pad, .cc-pad.lit { transition: none; } }
+@media (max-width: 1100px) { .cc-pad small { display: none; } .cc-slots { gap: 18px; } }
+@media (max-width: 860px) {
+  .cc-grid { grid-template-columns: 1fr; }
+  .cc-pads { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-pad { height: 140px; }
+  .cc-title { order: 3; width: 100%; justify-content: center; font-size: 20px; padding: 0 16px; } .cc-pill { min-height: 46px; font-size: 16px; padding: 0 16px; }
+  .cc-bubble { font-size: 19px; } .cc-card { padding: 16px; }
+}
+`;
 
 function StartModal({ game, cfg, onStart, onCancel }) {
   const gains = Object.entries(game?.stat_gains || {}).filter(([, v]) => v > 0);

@@ -3,6 +3,7 @@ import { formatManilaDate } from '../utils/manilaTime'
 import { groupSlotRanges } from '../utils/availabilitySlots'
 import './AvailabilityModal.css'
 import './AvailabilityDialogs.css'
+import PaoPanda from './PaoPanda'
 
 function CheckCircleIcon({ size = 22 }) {
   return (
@@ -108,7 +109,7 @@ export function AvailabilitySuccessModal({ dateKey, starts, onDone }) {
         onKeyDown={onKeyDown}
         onClick={(e) => e.stopPropagation()}
       >
-        {paoOk && <img className="avd-pao" src="/pao/letsgo.png" alt="" onError={() => setPaoOk(false)} />}
+        <span className="avd-pao"><PaoPanda name="thumbsup" height={130} /></span>
         <div className="avd-title-row">
           <span className="avd-badge"><CheckCircleIcon size={16} /></span>
           <h3 className="avd-title" id="avd-success-title">Availability saved!</h3>

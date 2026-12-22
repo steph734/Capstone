@@ -123,3 +123,62 @@ function pickHealthy(state, round, key) {
     },
   };
 }
+
+// ---- Foods (images 583): the game's food set, with the colour word the hint uses ----
+export const FOODS = {
+  banana: { label: "banana", color_word: "yellow" },
+  milk: { label: "milk", color_word: "white" },
+  carrot: { label: "carrot", color_word: "orange" },
+  apple: { label: "apple", color_word: "red" },
+  bread: { label: "bread", color_word: "brown" },
+  egg: { label: "egg", color_word: "white" },
+  rice: { label: "rice", color_word: "white" },
+  fish: { label: "fish", color_word: "silver" },
+  water: { label: "water", color_word: "blue" },
+  cookie: { label: "cookie", color_word: "brown" },
+};
+const EXTRA_PICTURES = ["red-apple", "green-apple"]; // the "look closely" round
+const FOOD_BASE = "/games/feed/foods";
+const fileKey = (k) => String(k).trim().toLowerCase().replace(/\s+/g, "-");
+
+/** Picture for a food, or null (the caller then shows a plate icon). Therapist uploads keep their own image_url. */
+export function foodImage(opt) {
+  if (!opt) return null;
+  const u = opt.image_url;
+  if (u && (u.startsWith("/games/feed/") || /^(https?:|data:|blob:)/.test(u) || u.startsWith("/uploads/"))) return u;
+  const k = fileKey(opt.key || opt.label);
+  if (FOODS[k] || EXTRA_PICTURES.includes(k)) return `${FOOD_BASE}/${k}.svg`;
+  return null;
+}
+/** The colour word for the hint ("It is yellow"), or null. */
+export function colorWord(opt) {
+  if (!opt) return null;
+  return opt.color_word || FOODS[fileKey(opt.key || opt.label)]?.color_word || null;
+}
+
+function shuffle(list, rng) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * One-step rounds get fresh random distractors from the food set each play, in a random order
+ * (the target stays one of the cards). Two-step, healthy and "look closely" rounds are left as authored.
+ */
+export function randomizeRounds(rounds, rng = Math.random) {
+  return rounds.map((r) => {
+    const wantedOpt = r.options.find((o) => o.key === r.wanted[0]);
+    const plain = r.mode === "follow" && r.wanted.length === 1 && wantedOpt && FOODS[wantedOpt.key]
+      && r.options.every((o) => FOODS[o.key]);
+    if (!plain) return r;
+    const pool = Object.keys(FOODS).filter((k) => k !== wantedOpt.key);
+    const others = shuffle(pool, rng).slice(0, r.options.length - 1).map((k) => ({
+      key: k, label: FOODS[k].label, image_url: `${FOOD_BASE}/${k}.svg`, color_word: FOODS[k].color_word, is_correct: false,
+    }));
+    return { ...r, options: shuffle([wantedOpt, ...others], rng) };
+  });
+}

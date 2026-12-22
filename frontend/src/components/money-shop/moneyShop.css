@@ -1,0 +1,83 @@
+.ms { --pao: 345px; --bub: 28px; --name: 22px; --bill: 175px; --binw: 410px; --binh: 280px; --binname: 28px; --bincount: 22px; --top: 52px; --counter: 104px; --gap: 18px;
+  position: fixed; inset: 0; z-index: 9999; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; color: #2B1A0C;
+  font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; background: #FFF0D2 url('/games/money/background/wall-stripes.svg') 0 0 / 120px 120px; }
+.ms-awning { position: absolute; left: 0; top: 0; width: 100%; height: clamp(44px, 6.7vw, 96px); background: url('/games/money/background/awning.svg') top center / 100% 100% no-repeat; pointer-events: none; z-index: 1; }
+.ms-counter { position: absolute; left: 0; bottom: 0; width: 100%; height: var(--counter); background: url('/games/money/background/counter-wood.svg') center / 100% 100% no-repeat; z-index: 3; pointer-events: none; }
+.ms-lamp { position: absolute; left: 46%; top: 5vw; width: 70px; opacity: .9; z-index: 0; pointer-events: none; }
+.ms-preview { position: relative; z-index: 6; background: #234C40; color: #E3F4E8; text-align: center; font-size: 12px; font-weight: 800; padding: 3px 10px; padding-top: max(3px, env(safe-area-inset-top)); }
+.ms-top { position: relative; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px max(clamp(14px, 3.5vw, 50px), env(safe-area-inset-right)) 4px max(clamp(14px, 3.5vw, 50px), env(safe-area-inset-left)); }
+.ms-pill { display: inline-flex; align-items: center; gap: 8px; height: var(--top); padding: 0 24px; border: 0; border-radius: 999px; background: #fff; color: #2B1A0C; font: 800 20px 'Baloo 2', system-ui, sans-serif; box-shadow: 0 4px 0 rgba(120,80,30,.25); }
+button.ms-pill { cursor: pointer; }
+.ms-pill img { width: 22px; height: 22px; }
+.ms-stars { color: #8A5A00; }
+.ms-pill:focus-visible, .ms-item:focus-visible, .ms-bin:focus-visible, .ms-btn:focus-visible, .ms-say:focus-visible { outline: 4px solid #3B82F6; outline-offset: 3px; }
+.ms-main { position: relative; z-index: 4; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 40%) minmax(0, 1fr); gap: clamp(14px, 3vw, 44px); padding: 6px max(clamp(14px, 3.5vw, 50px), env(safe-area-inset-right)) calc(var(--counter) - 6px) max(clamp(14px, 3.5vw, 50px), env(safe-area-inset-left)); }
+.ms-left { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 14px; min-height: 0; }
+.ms-right { display: flex; flex-direction: column; justify-content: center; gap: var(--gap); min-width: 0; min-height: 0; }
+.ms-bubble { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 520px; padding: 12px 24px 12px 12px; border-radius: 28px; background: #fff; box-shadow: 0 5px 0 #E2CFAE; font: 800 var(--bub) 'Baloo 2', system-ui, sans-serif; line-height: 1.1; }
+.ms-say { flex: none; width: 52px; height: 52px; border: 0; border-radius: 50%; background: #7C3AED; box-shadow: 0 4px 0 #5B21B6; display: grid; place-items: center; cursor: pointer; }
+.ms-say img { width: 26px; height: 26px; }
+.ms-pao { position: relative; margin-bottom: -34px; z-index: 2; }
+.ms-bar { display: none; }
+.ms-tray { position: relative; border: 8px solid #C9954F; border-radius: 28px; background: #FFF4DD; box-shadow: 0 6px 0 #9A6B33; padding: 14px 18px; min-height: calc(var(--bill) * .5 + 70px); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; gap: 12px; }
+.ms-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 64px; padding: 6px; border: 0; background: transparent; border-radius: 18px; cursor: grab; touch-action: none; user-select: none; color: #2B1A0C; }
+.ms-item .name { font: 800 var(--name) 'Baloo 2', system-ui, sans-serif; }
+.ms-pic { display: flex; align-items: center; justify-content: center; width: var(--bill); height: calc(var(--bill) * .5); transition: transform .15s; }
+.ms-pic.coin { width: calc(var(--bill) * .5); height: calc(var(--bill) * .5); }
+.ms-pic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.ms-pic .ph { width: 100%; height: 100%; border-radius: 10px; background: #E9C486; display: grid; place-items: center; font: 800 20px 'Baloo 2', system-ui, sans-serif; }
+.ms-pic.coin .ph { border-radius: 50%; }
+.ms-item.sel .ms-pic { transform: translateY(-8px) scale(1.06); filter: drop-shadow(0 0 0 #7C3AED); outline: 5px solid #7C3AED; outline-offset: 4px; border-radius: 14px; }
+.ms-item.shake { animation: ms-shake .45s; }
+.ms-item.hidden { opacity: 0; }
+.ms-bins { display: grid; grid-template-columns: repeat(2, minmax(0, var(--binw))); justify-content: center; gap: var(--gap); }
+.ms-bin { position: relative; width: 100%; height: var(--binh); border: 5px solid #C9954F; border-radius: 28px; background: #FFF4DD; box-shadow: 0 6px 0 #9A6B33; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; color: #2B1A0C; transition: border-color .15s, box-shadow .15s; }
+.ms-bin.glow { border-color: #7C3AED; box-shadow: 0 0 0 5px rgba(124,58,237,.35), 0 6px 0 #9A6B33; }
+.ms-bin.ok { border-color: #2E9E4F; }
+.ms-bin.bad { border-color: #E5484D; box-shadow: 0 0 0 5px rgba(229,72,77,.3), 0 6px 0 #9A6B33; }
+.ms-bin .cont { position: relative; width: calc(var(--binh) * .5); height: calc(var(--binh) * .38); display: flex; align-items: flex-end; justify-content: center; }
+.ms-bin .cont > img.main { position: relative; z-index: 2; width: 100%; height: 100%; object-fit: contain; }
+.ms-bin .peek { position: absolute; z-index: 1; height: 55%; width: auto; right: -14%; animation: ms-pop .3s ease both; }
+.ms-bin .bname { font: 800 var(--binname) 'Baloo 2', system-ui, sans-serif; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.ms-bin .count { font: 800 var(--bincount) 'Baloo 2', system-ui, sans-serif; background: #FFE9A8; color: #7A5200; border-radius: 999px; padding: 2px 14px; }
+.ms-bin .badge { position: absolute; left: -12px; top: -12px; width: 44px; height: 44px; z-index: 4; }
+.ms-result { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; }
+.ms-btn { min-height: 64px; padding: 0 34px; border: 0; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; font: 800 28px 'Baloo 2', system-ui, sans-serif; cursor: pointer; }
+.ms-btn.green { background: #2E9E4F; color: #fff; box-shadow: 0 6px 0 #1F7A3A; }
+.ms-btn.purple { background: #7C3AED; color: #fff; box-shadow: 0 6px 0 #5B21B6; }
+.ms-btn.light { background: #fff; color: #2B1A0C; box-shadow: 0 6px 0 #E2CFAE; }
+.ms-ghost { position: fixed; z-index: 10001; pointer-events: none; transform: translate(-50%, -50%) scale(1.05); filter: drop-shadow(0 10px 10px rgba(0,0,0,.3)); }
+.ms-confetti { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.ms-confetti i { position: absolute; width: 12px; height: 12px; animation: ms-fall 1.7s ease-in-out infinite alternate; }
+.ms-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@keyframes ms-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-9px); } 75% { transform: translateX(9px); } }
+@keyframes ms-pop { from { transform: translateY(20px) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes ms-fall { from { transform: translateY(0) rotate(0); } to { transform: translateY(16px) rotate(50deg); } }
+
+/* Tablet: row Pao + bubble, counter bar, tray in a row, 2 bins side by side */
+@media (max-width: 1099px) {
+  .ms { --pao: min(370px, 26dvh); --bub: 30px; --name: 20px; --bill: min(130px, 17dvh); --binw: 350px; --binh: min(270px, 28dvh); --counter: 100px; }
+  .ms-main { grid-template-columns: 1fr; grid-template-rows: auto auto auto 1fr; gap: 12px; }
+  .ms-left { flex-direction: row; justify-content: center; align-items: flex-end; }
+  .ms-left .ms-bubble { align-self: center; max-width: 460px; }
+  .ms-right { display: contents; }
+  .ms-bar { display: block; height: 40px; margin: -12px calc(-1 * clamp(14px, 3.5vw, 50px)) 0; background: url('/games/money/background/counter-wood.svg') center / 100% 100% no-repeat; position: relative; z-index: 3; }
+  .ms-lamp { display: none; }
+}
+/* Mobile: small Pao, tray 2 x 2, bins 172 x 190 */
+@media (max-width: 699px) {
+  .ms { --pao: min(195px, 20dvh); --bub: 22px; --name: 15px; --bill: min(90px, 12dvh); --binw: 172px; --binh: min(190px, 23dvh); --binname: 20px; --bincount: 16px; --top: 44px; --counter: 64px; --gap: 12px; }
+  .ms-games-text { display: none; } .ms-top .ms-pill:first-child { padding: 0; width: var(--top); justify-content: center; }
+  .ms-pill { padding: 0 16px; font-size: 18px; } .ms-btn { font-size: 22px; padding: 0 22px; }
+  .ms-main { gap: 8px; }
+  .ms-bubble { padding: 8px 14px 8px 8px; gap: 10px; border-radius: 22px; } .ms-say { width: 44px; height: 44px; }
+  .ms-tray { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 12px; border-width: 6px; gap: 6px; min-height: 0; }
+  .ms-bins { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ms-bar { height: 28px; }
+}
+@media (max-height: 520px) and (min-width: 700px) {
+  .ms { --pao: 190px; --bill: 70px; --binh: 130px; --binw: 220px; --name: 14px; --counter: 50px; --bub: 20px; --binname: 20px; --bincount: 15px; --gap: 10px; }
+  .ms-main { grid-template-columns: minmax(240px, 36%) 1fr; grid-template-rows: none; } .ms-right { display: flex; } .ms-bar { display: none; } .ms-left { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) { .ms-item.shake { animation: none; } .ms-confetti { display: none; } .ms-bin .peek { animation: none; } .ms-pic { transition: none; } }
+.ms-bin .peek img, .ms-bin .peek .ph { height: 100%; width: auto; display: block; } .ms-bin .peek .ph { width: 70px; }

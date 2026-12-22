@@ -214,6 +214,7 @@ import gameSessionsStart from './_lib/routes/game-sessions-start.js'
 import gameSessionsAbandon from './_lib/routes/game-sessions-abandon.js'
 import gameSessionsComplete from './_lib/routes/game-sessions-complete.js'
 import gamesByName from './_lib/routes/games-by-name.js'
+import spotScenes from './_lib/routes/spot-scenes.js'
 import activitiesPlayers from './_lib/routes/activities-players.js'
 import activitiesSessionCurrent from './_lib/routes/activities-session-current.js'
 import activitiesSessionStart from './_lib/routes/activities-session-start.js'
@@ -466,6 +467,7 @@ app.all('/api/patient/game-access', gamePlans.patientGameAccess)
 app.all('/api/patient/assigned-exercises', patientAssignedExercises)
 app.all('/api/games/list', gamesList)
 app.all('/api/games/by-name', gamesByName) // must come before /api/games/:gameId, or "by-name" is read as an id
+app.all('/api/spot-scenes', spotScenes)
 app.all('/api/games', gamesAdminList)
 app.all('/api/games/:gameId', gamesAdminItem)
 app.use('/api/speech-recordings', requireFeature('voice_to_text')) // Silver and up

@@ -1,0 +1,194 @@
+[
+  {
+    "id": "bedroom",
+    "title": "Pao's bedroom",
+    "image_a": "/games/spot/scenes/pao-bedroom-a.svg",
+    "image_b": "/games/spot/scenes/pao-bedroom-b.svg",
+    "differences": [
+      {
+        "x": 23.8,
+        "y": 88.9,
+        "r": 6.4,
+        "hint_text": "near the bed"
+      },
+      {
+        "x": 58.9,
+        "y": 55.8,
+        "r": 7.9,
+        "hint_text": "next to the bed"
+      },
+      {
+        "x": 53.6,
+        "y": 32.9,
+        "r": 7.5,
+        "hint_text": "on the shelf"
+      },
+      {
+        "x": 17.9,
+        "y": 26.3,
+        "r": 6.8,
+        "hint_text": "on the wall"
+      }
+    ]
+  },
+  {
+    "id": "kitchen",
+    "title": "Pao's kitchen",
+    "image_a": "/games/spot/scenes/pao-kitchen-a.svg",
+    "image_b": "/games/spot/scenes/pao-kitchen-b.svg",
+    "differences": [
+      {
+        "x": 80.4,
+        "y": 32.1,
+        "r": 5.4,
+        "hint_text": "on the fridge"
+      },
+      {
+        "x": 50.4,
+        "y": 53.7,
+        "r": 7.1,
+        "hint_text": "on the stove"
+      },
+      {
+        "x": 26.8,
+        "y": 55.8,
+        "r": 6.4,
+        "hint_text": "in the fruit bowl"
+      },
+      {
+        "x": 11.8,
+        "y": 26.3,
+        "r": 7.5,
+        "hint_text": "by the window"
+      }
+    ]
+  },
+  {
+    "id": "garden",
+    "title": "Pao's garden",
+    "image_a": "/games/spot/scenes/pao-garden-a.svg",
+    "image_b": "/games/spot/scenes/pao-garden-b.svg",
+    "differences": [
+      {
+        "x": 46.4,
+        "y": 16.3,
+        "r": 8.2,
+        "hint_text": "in the sky"
+      },
+      {
+        "x": 55.7,
+        "y": 31.1,
+        "r": 5.0,
+        "hint_text": "in the tree"
+      },
+      {
+        "x": 75.0,
+        "y": 86.8,
+        "r": 5.4,
+        "hint_text": "in the flowers"
+      },
+      {
+        "x": 32.1,
+        "y": 86.8,
+        "r": 6.4,
+        "hint_text": "on the grass"
+      }
+    ]
+  },
+  {
+    "id": "playroom",
+    "title": "Pao's playroom",
+    "image_a": "/games/spot/scenes/pao-playroom-a.svg",
+    "image_b": "/games/spot/scenes/pao-playroom-b.svg",
+    "differences": [
+      {
+        "x": 21.1,
+        "y": 40.0,
+        "r": 6.4,
+        "hint_text": "on the block tower"
+      },
+      {
+        "x": 53.6,
+        "y": 68.9,
+        "r": 6.1,
+        "hint_text": "on the teddy"
+      },
+      {
+        "x": 80.0,
+        "y": 86.8,
+        "r": 6.4,
+        "hint_text": "on the floor"
+      },
+      {
+        "x": 68.8,
+        "y": 12.1,
+        "r": 6.1,
+        "hint_text": "at the top"
+      }
+    ]
+  },
+  {
+    "id": "beach",
+    "title": "Pao's beach",
+    "image_a": "/games/spot/scenes/pao-beach-a.svg",
+    "image_b": "/games/spot/scenes/pao-beach-b.svg",
+    "differences": [
+      {
+        "x": 25.0,
+        "y": 59.2,
+        "r": 10.7,
+        "hint_text": "under the umbrella"
+      },
+      {
+        "x": 71.8,
+        "y": 62.1,
+        "r": 6.1,
+        "hint_text": "on the sandcastle"
+      },
+      {
+        "x": 46.4,
+        "y": 88.4,
+        "r": 6.1,
+        "hint_text": "on the sand"
+      },
+      {
+        "x": 83.0,
+        "y": 48.4,
+        "r": 7.1,
+        "hint_text": "on the water"
+      }
+    ]
+  },
+  {
+    "id": "classroom",
+    "title": "Pao's classroom",
+    "image_a": "/games/spot/scenes/pao-classroom-a.svg",
+    "image_b": "/games/spot/scenes/pao-classroom-b.svg",
+    "differences": [
+      {
+        "x": 46.8,
+        "y": 31.6,
+        "r": 7.1,
+        "hint_text": "on the board"
+      },
+      {
+        "x": 80.4,
+        "y": 63.2,
+        "r": 8.2,
+        "hint_text": "by the window"
+      },
+      {
+        "x": 49.1,
+        "y": 68.9,
+        "r": 5.4,
+        "hint_text": "on the desk"
+      },
+      {
+        "x": 78.6,
+        "y": 18.4,
+        "r": 6.8,
+        "hint_text": "on the wall"
+      }
+    ]
+  }
+]

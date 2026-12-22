@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import SortPlaceStartModal from '../../components/sortplace/SortPlaceStartModal'
-import SortPlaceGame from '../../components/sortplace/SortPlaceGame'
+import MoneyShop from '../../components/money-shop/MoneyShop'
 import { useGameSession } from '../../hooks/useGameSession'
 
 // Shown straight away while the database record loads, so there is no blank wait.
@@ -14,7 +14,7 @@ const PREVIEW = {
 
 // Money Match: loads the game from the database, shows its start screen, plays
 // it with the generic sort_place screen, and reports the finished game to Pao.
-export default function MoneyMatchPage({ lang = 'en', onExit }) {
+export default function MoneyMatchPage({ onExit, preview = false }) {
   const [game, setGame] = useState(null)
   const [error, setError] = useState('')
   const [started, setStarted] = useState(false)
@@ -52,9 +52,9 @@ export default function MoneyMatchPage({ lang = 'en', onExit }) {
   if (!game) return null
 
   return (
-    <SortPlaceGame
+    <MoneyShop
       game={game}
-      lang={lang}
+      preview={preview}
       onExit={onExit}
       onFinish={(result) => { gameSession.finish(result) }}
     />

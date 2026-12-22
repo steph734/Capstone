@@ -727,7 +727,7 @@ function GamifiedFullPageInner({ backPath = '/dashboard', patientId = 'alvrin', 
   }
 
   if (phase === 'money-match') {
-    return <MoneyMatchPage lang={lang} onExit={backToGames}/>
+    return <MoneyMatchPage preview={Boolean(previewGameId)} onExit={backToGames}/>
   }
 
   if (phase === 'daily-routines') {
@@ -735,7 +735,7 @@ function GamifiedFullPageInner({ backPath = '/dashboard', patientId = 'alvrin', 
   }
 
   if (phase === 'feed-pao') {
-    return <FeedPaoPage onExit={backToGames}/>
+    return <FeedPaoPage preview={Boolean(previewGameId)} onExit={backToGames}/>
   }
 
   if (phase === 'emergency-ready') {
@@ -747,7 +747,7 @@ function GamifiedFullPageInner({ backPath = '/dashboard', patientId = 'alvrin', 
   }
 
   if (phase === 'copy-colors') {
-    return <CopyColorsPage onExit={backToGames}/>
+    return <CopyColorsPage preview={Boolean(previewGameId)} onExit={backToGames}/>
   }
 
   if (phase === 'sound-hunt') {

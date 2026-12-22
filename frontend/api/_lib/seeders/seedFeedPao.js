@@ -5,10 +5,12 @@ import { getMongo, getDb } from '../mongo.js'
 
 process.loadEnvFile?.()
 
+const COLORS = { banana: 'yellow', milk: 'white', carrot: 'orange', 'red apple': 'red', 'green apple': 'green', bread: 'brown', water: 'blue', egg: 'white', rice: 'white', fish: 'silver', cookie: 'brown' }
 const food = (key, label, extra = {}) => ({
   label,
   choice_key: key,
-  image_url: `/games/feed-pao/food/${key.replace(/ /g, '-')}.svg`,
+  image_url: `/games/feed/foods/${key.replace(/ /g, '-')}.svg`,
+  color_word: COLORS[key] || null,
   is_correct: false,
   ...extra,
 })

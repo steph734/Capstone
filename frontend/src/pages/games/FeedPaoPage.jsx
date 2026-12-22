@@ -14,7 +14,7 @@ const PREVIEW = {
 
 const PILLS = ["1. Listen", "2. Find the food", "3. Feed Pao"];
 
-export default function FeedPaoPage({ onExit }) {
+export default function FeedPaoPage({ onExit, preview = false }) {
   const [game, setGame] = useState(null);
   const [error, setError] = useState("");
   const [started, setStarted] = useState(false);
@@ -73,7 +73,7 @@ export default function FeedPaoPage({ onExit }) {
 
   if (!game) return null;
 
-  return <FeedPao game={game} onExit={onExit} onComplete={(result) => { gameSession.finish(result) }} />;
+  return <FeedPao game={game} preview={preview} onExit={onExit} onComplete={(result) => { gameSession.finish(result) }} />;
 }
 
 function Card({ label, value, tint }) {

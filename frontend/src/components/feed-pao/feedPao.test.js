@@ -120,3 +120,30 @@ describe("healthy choices", () => {
     expect(s.roundDone).toBe(true);
   });
 });
+
+import { randomizeRounds, foodImage, colorWord, FOODS } from "./feedPao";
+
+describe("Feed Pao foods", () => {
+  const round = { mode: "follow", wanted: ["banana"], options: [{ key: "banana", is_correct: true, label: "banana" }, { key: "milk", label: "milk" }, { key: "carrot", label: "carrot" }] };
+  it("keeps the target among 3 random, distinct foods", () => {
+    for (let i = 0; i < 30; i++) {
+      const [r] = randomizeRounds([round]);
+      const keys = r.options.map((o) => o.key);
+      expect(keys).toHaveLength(3);
+      expect(new Set(keys).size).toBe(3);
+      expect(keys).toContain("banana");
+      keys.forEach((k) => expect(FOODS[k]).toBeTruthy());
+    }
+  });
+  it("leaves two-step rounds alone", () => {
+    const two = { ...round, wanted: ["banana", "milk"] };
+    expect(randomizeRounds([two])[0]).toBe(two);
+  });
+  it("resolves pictures and colour words", () => {
+    expect(foodImage({ key: "banana", image_url: "/games/feed-pao/food/banana.svg" })).toBe("/games/feed/foods/banana.svg");
+    expect(foodImage({ key: "red apple" })).toBe("/games/feed/foods/red-apple.svg");
+    expect(foodImage({ key: "mystery" })).toBeNull();
+    expect(foodImage({ key: "x", image_url: "https://cdn.example/x.png" })).toBe("https://cdn.example/x.png");
+    expect(colorWord({ key: "banana" })).toBe("yellow");
+  });
+});

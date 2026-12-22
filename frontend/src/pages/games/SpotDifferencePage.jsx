@@ -1,41 +1,26 @@
 import { useEffect, useState } from "react";
-import SpotDifference from "../../components/spot-the-difference/SpotDifference.jsx";
+import SpotNight from "../../components/spot-the-difference/SpotNight.jsx";
+import bundledScenes from "../../components/spot-the-difference/spotScenes.json";
+import { cleanScenes } from "../../components/spot-the-difference/spotNight";
 import { useGameSession } from "../../hooks/useGameSession";
-import { SkyBackground } from "../../components/picture-word-game/ui";
 
-// Loads the Spot the Difference game document (scenes and their differences)
-// and starts a play session for it.
+// Spot the Differences: loads the picture pairs from the spot_scenes collection (so therapists can add their own)
+// and starts a play session. If the list is empty or cannot be loaded, the 6 bundled scenes are used.
 const GAME_NAME = "Spot the Difference";
 
-export default function SpotDifferencePage({ onExit, preview = false, patientName = "friend" }) {
-  const [game, setGame] = useState(null);
-  const [error, setError] = useState("");
+export default function SpotDifferencePage({ onExit, preview = false }) {
+  const [scenes, setScenes] = useState(null);
   const gameSession = useGameSession({ gameName: GAME_NAME });
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/games/by-name?name=" + encodeURIComponent(GAME_NAME))
-      .then((r) => r.json().then((b) => ({ ok: r.ok, b })))
-      .then(({ ok, b }) => {
-        if (cancelled) return;
-        if (ok) setGame(b.game);
-        else setError(b.error || "Could not load Spot the Difference.");
-      })
-      .catch(() => { if (!cancelled) setError("Could not load Spot the Difference."); });
+    fetch("/api/spot-scenes")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("bad status"))))
+      .then((b) => { if (!cancelled) { const list = cleanScenes(b.scenes); setScenes(list.length ? list : bundledScenes); } })
+      .catch(() => { if (!cancelled) setScenes(bundledScenes); });
     return () => { cancelled = true };
   }, []);
 
-  if (error) {
-    return (
-      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-4 p-6 text-center" style={{ fontFamily: "'Atkinson Hyperlegible', system-ui, sans-serif" }}>
-        <SkyBackground />
-        <p className="text-[18px] font-bold text-[#2B2A4C]">{error}</p>
-        <button type="button" onClick={onExit} className="h-14 rounded-2xl bg-[#F59E0B] px-8 text-[18px] font-extrabold text-[#2B2A4C]">Back to games</button>
-      </div>
-    );
-  }
-
-  if (!game) return null;
-
-  return <SpotDifference game={game} onExit={onExit} preview={preview} patientName={patientName} onComplete={(result) => gameSession.finish(result)} />;
+  if (!scenes) return null;
+  return <SpotNight scenes={scenes} preview={preview} onExit={onExit} onComplete={(result) => gameSession.finish(result)} />;
 }

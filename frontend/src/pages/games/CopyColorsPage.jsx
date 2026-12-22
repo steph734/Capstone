@@ -7,7 +7,7 @@ import { SkyBackground } from "../../components/picture-word-game/ui";
 // a play session for it. The patterns themselves are random and never stored.
 const GAME_NAME = "Copy the Colors";
 
-export default function CopyColorsPage({ onExit }) {
+export default function CopyColorsPage({ onExit, preview = false }) {
   const [game, setGame] = useState(null);
   const [error, setError] = useState("");
   const gameSession = useGameSession({ gameName: GAME_NAME });
@@ -37,5 +37,5 @@ export default function CopyColorsPage({ onExit }) {
 
   if (!game) return null;
 
-  return <CopyColors game={game} onExit={onExit} onComplete={(result) => gameSession.finish(result)} />;
+  return <CopyColors game={game} preview={preview} onExit={onExit} onComplete={(result) => gameSession.finish(result)} />;
 }

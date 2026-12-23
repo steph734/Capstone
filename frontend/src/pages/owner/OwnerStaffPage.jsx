@@ -9,7 +9,8 @@ import { authFetch, getSessionToken } from '../../utils/session'
 import { saveLocal } from '../../offline/repo'
 import { apiGet, apiPost, apiPostForm, apiPatch, apiDelete, API_BASE, openSignedFile } from '../../utils/api'
 import StaffDirectory from './staff/StaffDirectory'
-import { UserRound } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { UserRound, Home, CalendarDays, Users, UserCog, MoreHorizontal } from 'lucide-react'
 import StaffDocumentsStep, { ONBOARDING_CHIPS, documentsPhase, documentsHint, useDraftDocs } from './StaffDocumentsStep'
 import { generateUniqueId } from '../../utils/idGenerator'
 import ScanIdModal from '../../components/ScanIdModal'
@@ -291,7 +292,7 @@ function SpecialtyBadge({ specialty }) {
 function attendanceRate(attendance) {
   const total = attendance.present + attendance.late + attendance.absent
   if (!total) return 100
-  return Math.round(((attendance.present + attendance.late * 0.5) / total) * 100)
+  return Math.round((attendance.present / total) * 100)
 }
 
 function rateTone(rate) {
@@ -316,60 +317,91 @@ function DayDots({ week }) {
   )
 }
 
-/* ── Pending Leave Requests panel ──────────────────────────── */
-function LeaveRequestsPanel({ requests, onApprove, onDecline }) {
-  const [collapsed, setCollapsed] = useState(false)
-  if (requests.length === 0) return null
+/* ── Staff page helpers (attendance tab) ────────────────────── */
+const AV_COLORS = [['#E3EEFF', '#1E4A9C'], ['#EDE3FF', '#5B2FA8'], ['#FFE3EE', '#A3174F'], ['#DDF3E6', '#1F6B3A'], ['#FFF1D0', '#7A4E00'], ['#DDF3F5', '#0E6670'], ['#F6E8DC', '#8A4B12']]
+const avColor = (id) => { let h = 0; String(id ?? '').split('').forEach((c) => { h = (h * 31 + c.charCodeAt(0)) >>> 0 }); return AV_COLORS[h % AV_COLORS.length] }
+const WEEK_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F']
+const WEEK_WORD = { present: 'present', late: 'late', absent: 'absent', none: 'no schedule or not yet' }
+const WEEK_MARK = { late: 'L', absent: 'A' }
 
+function StaffAvatar({ s, size = 42 }) {
+  const [broken, setBroken] = useState(false)
+  const [bg, fg] = avColor(s.id)
   return (
-    <div className="os-lr-panel">
-      <div className="os-lr-head">
-        <div className="os-lr-head-icon"><CalendarSmallIcon /></div>
-        <div className="os-lr-head-text">
-          <div className="os-lr-title">
-            Pending Leave Requests <span className="os-lr-count">{requests.length}</span>
-          </div>
-          <p>You have {requests.length} staff member{requests.length > 1 ? 's' : ''} requesting leave.</p>
-        </div>
+    <span className="os2-av-wrap" style={{ width: size, height: size }}>
+      {s.hasPhoto && !broken
+        ? <img src={s.avatar} alt="" className="os2-av" style={{ width: size, height: size }} onError={() => setBroken(true)} />
+        : <span className="os2-av" style={{ width: size, height: size, background: bg, color: fg, fontSize: size * 0.34 }} aria-hidden="true">{initialsFromName(s.name)}</span>}
+      {s.clockedIn && <span className="os2-online" role="img" aria-label="Clocked in now" />}
+    </span>
+  )
+}
+function WeekDots({ week }) {
+  return (
+    <div className="os2-week" role="list" aria-label="This week">
+      {week.map((st, i) => (
+        <span key={i} className="os2-wd" role="listitem" aria-label={`${WEEK_NAMES[i]}: ${WEEK_WORD[st] || st}`}>
+          <i className={st}>{WEEK_MARK[st] || ''}</i><b>{WEEK_LETTERS[i]}</b>
+        </span>
+      ))}
+    </div>
+  )
+}
+function Pla({ a }) {
+  return (
+    <div className="os2-pla" aria-label={`${a.present} on time, ${a.late} late, ${a.absent} absent this month`}>
+      <span className="p">{a.present} P</span><span className="l">{a.late} L</span><span className="a">{a.absent} A</span>
+    </div>
+  )
+}
+const RateCell = ({ rate }) => (
+  <div className="os2-rate"><b className={rateTone(rate)}>{rate}%</b><span className="bar"><i className={rateTone(rate)} style={{ width: `${rate}%` }} /></span></div>
+)
+function useNarrow(q) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(q).matches)
+  useEffect(() => { const mq = window.matchMedia?.(q); if (!mq) return undefined; const fn = () => setOn(mq.matches); mq.addEventListener('change', fn); return () => mq.removeEventListener('change', fn) }, [q])
+  return on
+}
+
+/* ── Pending Leave Requests panel ──────────────────────────── */
+function LeaveRequestsPanel({ requests, onApprove, onDecline, openSignal, mobile }) {
+  const [collapsed, setCollapsed] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => { if (openSignal) { setCollapsed(false); ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) } }, [openSignal])
+  if (requests.length === 0) return null
+  if (mobile) {
+    const r = requests[0]
+    return (
+      <div className="os2-lr mobile" ref={ref}>
+        <b>{requests.length} leave request{requests.length > 1 ? 's' : ''} waiting</b>
+        <p>{r.name} · {r.leaveType} · {leaveRange(r)}</p>
+        <button type="button" className="os-lr-viewall">View All</button>
+      </div>
+    )
+  }
+  return (
+    <div className="os2-lr" ref={ref}>
+      <div className="os2-lr-head">
+        <div className="os2-lr-title">Pending leave requests <span className="os-lr-count">{requests.length}</span></div>
         <button type="button" className="os-lr-viewall">View All Requests</button>
-        <button type="button" className="os-lr-collapse" onClick={() => setCollapsed((v) => !v)} aria-label={collapsed ? 'Expand' : 'Collapse'}>
+        <button type="button" className="os-lr-collapse" onClick={() => setCollapsed((v) => !v)} aria-expanded={!collapsed} aria-label={collapsed ? 'Expand pending leave requests' : 'Collapse pending leave requests'}>
           <ChevronIcon up={!collapsed} />
         </button>
       </div>
-
-      {!collapsed && requests.map((req) => {
-        return (
-          <div key={req.id} className="os-lr-row">
-            <div className="os-lr-person">
-              <div className="os-ap-detail-avatar">{initialsFromName(req.name)}</div>
-              <div>
-                <div className="os-table-name">{req.name}</div>
-                <SpecialtyBadge specialty={req.specialty} />
-              </div>
-            </div>
-            <div className="os-lr-field">
-              <span className="os-pill os-pill-yellow">On Leave</span>
-              <span className="os-lr-sub">{req.leaveType}</span>
-            </div>
-            <div className="os-lr-field">
-              <span className="os-lr-strong"><CalendarSmallIcon /> {leaveRange(req)}</span>
-              <span className="os-lr-sub">{req.days} day{req.days > 1 ? 's' : ''}</span>
-            </div>
-            <div className="os-lr-field">
-              <span className="os-lr-strong">{req.reason || '—'}</span>
-              <span className="os-lr-sub">Reason</span>
-            </div>
-            <div className="os-lr-actions">
-              <button className="os-lr-approve" onClick={() => onApprove(req)}>
-                <CheckCircleIcon /> Approve
-              </button>
-              <button className="os-lr-decline" onClick={() => onDecline(req)}>
-                ✕ Reject
-              </button>
-            </div>
+      {!collapsed && requests.slice(0, 2).map((req) => (
+        <div key={req.id} className="os2-lr-row">
+          <span className="os2-lr-av" aria-hidden="true">{initialsFromName(req.name)}</span>
+          <div className="os2-lr-who"><b>{req.name}</b><small>{req.specialty || 'Staff'}</small></div>
+          <span className="os2-lr-type">{req.leaveType}</span>
+          <span className="os2-lr-dates"><b>{leaveRange(req)}</b> · {req.days} day{req.days > 1 ? 's' : ''}</span>
+          <span className="os2-lr-reason" title={req.reason || ''}>{req.reason || '—'}</span>
+          <div className="os-lr-actions">
+            <button className="os-lr-approve" onClick={() => onApprove(req)}><CheckCircleIcon /> Approve</button>
+            <button className="os-lr-decline" onClick={() => onDecline(req)}>✕ Reject</button>
           </div>
-        )
-      })}
+        </div>
+      ))}
     </div>
   )
 }
@@ -2170,7 +2202,12 @@ function mapEmployeeDoc(emp) {
       ? `${API_BASE}/api/employees/${emp._id}/photo`
       : `https://ui-avatars.com/api/?name=${encodeURIComponent(name || '?')}&background=${(seed % 2 ? '159a72' : '3b82f6')}&color=fff`,
     joined: emp.hired_at ? new Date(emp.hired_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—',
-    attendance: { present: 0, late: 0, absent: 0, week: ['present', 'present', 'present', 'present', 'present'] },
+    attendance: emp.attendance_summary
+      ? { present: emp.attendance_summary.present, late: emp.attendance_summary.late, absent: emp.attendance_summary.absent, week: emp.attendance_summary.week }
+      : { present: 0, late: 0, absent: 0, week: ['none', 'none', 'none', 'none', 'none'] },
+    presentToday: Boolean(emp.attendance_summary?.presentToday),
+    clockedIn: Boolean(emp.attendance_summary?.clockedIn),
+    hasPhoto: Boolean(emp.profile_picture?.storage_key),
     phone: emp.phone?.number ? `${emp.phone.country_code || ''} ${emp.phone.number}`.trim() : '',
     dob: emp.dob ? new Date(emp.dob).toISOString().slice(0, 10) : '',
     gender: REVERSE_GENDER[emp.gender] || emp.gender || '',
@@ -2255,9 +2292,14 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
   const [viewing, setViewing] = useState(null)
   const [editing, setEditing] = useState(null)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const [pageSize, setPageSize] = useState(8)
   const [showScan, setShowScan] = useState(false)
   const [showIdCards, setShowIdCards] = useState(false)
+  const [staffLoading, setStaffLoading] = useState(true)
+  const [staffError, setStaffError] = useState('')
+  const [staffTick, setStaffTick] = useState(0)
+  const [leaveOpenSignal, setLeaveOpenSignal] = useState(0)
+  const narrow = useNarrow('(max-width: 640px)')
   const [dirKey, setDirKey] = useState(0) // bumped when the Employee list should reload (Add staff closed, onboarding finished)
 
   // Real hires created through the wizard live in MongoDB. A hire shows up in
@@ -2266,6 +2308,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
   // the owner has approved them.
   useEffect(() => {
     let cancelled = false
+    setStaffLoading(true); setStaffError('')
     apiGet('/api/employees')
       .then((data) => {
         if (cancelled) return
@@ -2281,9 +2324,10 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         const target = resumeId && mappedApplicants.find((a) => String(a.mongoEmployeeId) === resumeId && a.onboardingStatus)
         if (target) setResumeTarget(target)
       })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setStaffError("Couldn't load the staff list.") })
+      .finally(() => { if (!cancelled) setStaffLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [staffTick])
 
   // Pending leave requests are therapists' real submissions, refreshed every
   // minute. Without a server session (demo login) there is nothing to load.
@@ -2342,6 +2386,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
     ? Math.round(activeStaff.reduce((sum, s) => sum + attendanceRate(s.attendance), 0) / activeStaff.length)
     : 100
 
+  const presentToday = activeStaff.filter((s) => s.presentToday).length
   const counts = {
     total: activeStaff.length,
     onDuty: activeStaff.filter((s) => s.status === 'On Duty').length,
@@ -2371,6 +2416,8 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
     { cls: 'red', icon: <AwardIcon />, value: attendanceBuckets.critical, label: 'At Risk', sub: '< 75% attendance' },
     { cls: 'blue', icon: <CalendarSmallIcon />, value: leaveRequests.length, label: 'Pending Leave', sub: 'Awaiting review' },
   ]
+
+  const clearStaffFilters = () => { setSearch(''); setBranchFilter('All'); setToneFilter('All') }
 
   const logStaff = (actionIcon, description, staffId, status = 'Success') => {
     logActivity({
@@ -2646,10 +2693,10 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
       <div className="os-tabs-row">
         <div className="os-tabs">
           <button type="button" className={`os-tab ${activeTab === 'list' ? 'active' : ''}`} onClick={() => setActiveTab('list')}>
-            <PeopleIcon /> Employee List
+            <PeopleIcon /> Employees
           </button>
           <button type="button" className={`os-tab ${activeTab === 'attendance' ? 'active' : ''}`} onClick={() => setActiveTab('attendance')}>
-            <ClockIcon /> Attendance Monitoring
+            <ClockIcon /> Attendance
             {leaveRequests.length > 0 && <span className="os-tab-badge">{leaveRequests.length}</span>}
           </button>
         </div>
@@ -2665,20 +2712,18 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         )}
       </div>
 
-      {/* KPI Cards */}
+      {/* Stat tiles */}
       {activeTab === 'attendance' && (
-      <div className="os-kpi-grid">
-        {ATTENDANCE_KPIS.map((k) => (
-          <div key={k.label} className={`os-kpi-card ${k.cls}`}>
-            <div className="os-kpi-icon">{k.icon}</div>
-            <div className="os-kpi-main">
-              <div className="os-kpi-value">{k.value}</div>
-              <div className="os-kpi-label">{k.label}</div>
-              <div className="os-kpi-sub">{k.sub}</div>
-            </div>
-          </div>
-        ))}
-      </div>
+        <div className="os2-tiles">
+          {staffLoading ? [0, 1, 2, 3].map((i) => <div key={i} className="os2-tile os2-skel" aria-hidden="true" />) : [
+            { cls: 'green', value: `${avgAttendance}%`, label: 'Avg attendance this month' },
+            { cls: 'green2', value: presentToday, label: 'Present today' },
+            { cls: 'red', value: attendanceBuckets.critical, label: 'At risk (below 75%)', onClick: () => { setToneFilter('critical') } },
+            { cls: 'amber', value: leaveRequests.length, label: 'Pending leave', onClick: () => setLeaveOpenSignal((n) => n + 1) },
+          ].map((k) => (k.onClick
+            ? <button key={k.label} type="button" className={`os2-tile ${k.cls} click`} onClick={k.onClick}><i /><b>{k.value}</b><span>{k.label}</span></button>
+            : <div key={k.label} className={`os2-tile ${k.cls}`}><i /><b>{k.value}</b><span>{k.label}</span></div>))}
+        </div>
       )}
 
       {activeTab === 'list' && <StaffDirectory onAddStaff={() => setShowAdd(true)} refreshKey={dirKey} />}
@@ -2688,6 +2733,8 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
           requests={leaveRequests}
           onApprove={handleApproveLeave}
           onDecline={handleDeclineLeave}
+          openSignal={leaveOpenSignal}
+          mobile={narrow}
         />
       )}
 
@@ -2700,7 +2747,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
           </svg>
           <input
             className="os-search"
-            placeholder="Search by name or specialty…"
+            placeholder="Search name or specialty" aria-label="Search staff by name or specialty"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -2708,7 +2755,7 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
         <div className="os-branch-wrap">
           <span className="os-branch-icon"><BuildingIcon /></span>
           <select className="os-branch-select" value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)}>
-            <option value="All">All Branches</option>
+            <option value="All">All branches</option>
             {BRANCHES.map((b) => <option key={b} value={b}>{b} Branch</option>)}
           </select>
         </div>
@@ -2731,83 +2778,77 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
 
       {/* Attendance table (the Employee list lives in staff/StaffDirectory.jsx) */}
       {activeTab === 'attendance' && (
-        <div className="admin-table-card os-staff-table-card">
-          <div className="admin-table-scroll">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Employee ID</th>
-                  <th>Employee</th>
-                  <th>Specialty</th>
-                  <th>Branch</th>
-                  <th>Rate</th>
-                  <th>Weekly Pattern</th>
-                  <th>Present</th>
-                  <th>Late</th>
-                  <th>Absent</th>
-                  <th>Actions</th>
+        <div className="os2-card">
+          {staffError ? (
+            <div className="os2-state" role="alert"><p>{staffError}</p><button type="button" className="os-lr-viewall" onClick={() => setStaffTick((n) => n + 1)}>Retry</button></div>
+          ) : narrow ? (
+            <div className="os2-mlist">
+              {staffLoading ? Array.from({ length: 6 }, (_, i) => <div key={i} className="os2-skel os2-mrow" aria-hidden="true" />) : pageRows.length === 0 ? (
+                <div className="os2-state"><p>No staff match your filters</p><button type="button" className="os2-clear" onClick={clearStaffFilters}>Clear filters</button></div>
+              ) : pageRows.map((s) => {
+                const rate = attendanceRate(s.attendance)
+                return (
+                  <div key={s.id} className="os2-mrow" role="button" tabIndex={0} aria-label={`${s.name}, ${rate}% attendance. Open`} onClick={() => setViewing(s)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewing(s) } }}>
+                    <StaffAvatar s={s} size={44} />
+                    <div className="os2-mmid"><b>{s.name}</b><small>{s.specialty || 'Unassigned'} · {s.branch || '—'}</small><WeekDots week={s.attendance.week} /><Pla a={s.attendance} /></div>
+                    <b className={`os2-mrate ${rateTone(rate)}`}>{rate}%</b>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <table className="os2-table" role="table" aria-label="Staff attendance">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Employee</th><th scope="col" role="columnheader" className="spec">Specialty</th><th scope="col" role="columnheader" className="br">Branch</th>
+                  <th scope="col" role="columnheader">Rate</th><th scope="col" role="columnheader">This week</th><th scope="col" role="columnheader">P · L · A</th><th scope="col" role="columnheader"><span className="os2-sr">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
-                {pageRows.length === 0 ? (
-                  <tr><td colSpan={10}><p className="os-empty">No employees match your search.</p></td></tr>
+              <tbody role="rowgroup">
+                {staffLoading ? Array.from({ length: 8 }, (_, i) => <tr key={i} role="row" className="os2-skelrow" aria-hidden="true"><td role="cell" /></tr>) : pageRows.length === 0 ? (
+                  <tr role="row" className="os2-empty"><td role="cell"><div className="os2-state"><p>No staff match your filters</p><button type="button" className="os2-clear" onClick={clearStaffFilters}>Clear filters</button></div></td></tr>
                 ) : pageRows.map((s) => {
                   const rate = attendanceRate(s.attendance)
                   return (
-                    <tr key={s.id}>
-                      <td data-label="Employee ID">{maskEmployeeId(s.employeeId)}</td>
-                      <td data-label="Employee">
-                        <div className="os-table-person">
-                          <div className="os-avatar-wrap">
-                            <img src={s.avatar} alt={s.name} className="os-avatar" />
-                            <span className={`os-status-dot ${s.status === 'On Duty' ? 'os-dot-green' : 'os-dot-yellow'}`} />
-                          </div>
-                          <div>
-                            <div className="os-table-name">{s.name}</div>
-                            <div className="os-table-joined"><CalendarSmallIcon /> Joined {s.joined}</div>
-                          </div>
-                        </div>
+                    <tr key={s.id} role="row" tabIndex={0} aria-label={s.name} onClick={() => setViewing(s)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setViewing(s) } }}>
+                      <td role="cell" data-label="Employee">
+                        <div className="os2-emp"><StaffAvatar s={s} /><div><b>{s.name}</b><small>{maskEmployeeId(s.employeeId)} · Joined {s.joined}</small><span className="os2-specsub"><SpecialtyBadge specialty={s.specialty} /></span></div></div>
                       </td>
-                      <td data-label="Specialty"><SpecialtyBadge specialty={s.specialty} /></td>
-                      <td data-label="Branch"><span className="os-branch-badge">{s.branch}</span></td>
-                      <td data-label="Rate"><span className={`os-attendance-rate ${rateTone(rate)}`}>{rate}%</span></td>
-                      <td data-label="Weekly Pattern"><DayDots week={s.attendance.week} /></td>
-                      <td data-label="Present">{s.attendance.present}</td>
-                      <td data-label="Late">{s.attendance.late}</td>
-                      <td data-label="Absent">{s.attendance.absent}</td>
-                      <td data-label="Actions">
-                        <div className="os-table-actions">
-                          <button className="os-icon-btn os-icon-view" onClick={() => setViewing(s)} title="View" aria-label={`View ${s.name}`}>
-                            <EyeIcon />
-                          </button>
-                        </div>
-                      </td>
+                      <td role="cell" className="spec"><SpecialtyBadge specialty={s.specialty} /></td>
+                      <td role="cell" className="br">{s.branch || '—'}</td>
+                      <td role="cell"><RateCell rate={rate} /></td>
+                      <td role="cell"><WeekDots week={s.attendance.week} /></td>
+                      <td role="cell"><Pla a={s.attendance} /></td>
+                      <td role="cell"><button className="os-icon-btn os-icon-view" onClick={(e) => { e.stopPropagation(); setViewing(s) }} title="View" aria-label={`View ${s.name}`}><EyeIcon /></button></td>
                     </tr>
                   )
                 })}
               </tbody>
             </table>
-          </div>
+          )}
 
-          <div className="os-pagination">
-            <button
-              className="os-page-arrow"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage <= 1}
-              aria-label="Previous page"
-            >←</button>
-            <span className="os-page-current">{currentPage}</span>
-            <button
-              className="os-page-arrow"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage >= totalPages}
-              aria-label="Next page"
-            >→</button>
-            <select className="os-page-size" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-              {[10, 20, 50].map((n) => <option key={n} value={n}>{n} / page</option>)}
-            </select>
+          <div className="os2-foot">
+            <p className="os2-count">{activeFiltered.length ? `Showing ${(currentPage - 1) * pageSize + 1} to ${Math.min(activeFiltered.length, currentPage * pageSize)} of ${activeFiltered.length} employees` : 'No employees'}</p>
+            <div className="os-pagination">
+              <button className="os-page-arrow" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={currentPage <= 1} aria-label="Previous page">←</button>
+              <span className="os-page-current">{currentPage}</span>
+              <button className="os-page-arrow" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage >= totalPages} aria-label="Next page">→</button>
+              <select className="os-page-size" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Rows per page">
+                {[8, 10, 20, 50].map((n) => <option key={n} value={n}>{n} / page</option>)}
+              </select>
+            </div>
           </div>
         </div>
+      )}
+
+      {narrow && (
+        <nav className="os2-bottomnav" aria-label="Main">
+          <Link to="/owner/dashboard"><Home size={22} aria-hidden="true" /><span>Home</span></Link>
+          <Link to="/owner/appointments"><CalendarDays size={22} aria-hidden="true" /><span>Appts</span></Link>
+          <Link to="/owner/patients"><Users size={22} aria-hidden="true" /><span>Patients</span></Link>
+          <Link to="/owner/staff" aria-current="page" className="on"><UserCog size={22} aria-hidden="true" /><span>Staff</span></Link>
+          <button type="button" onClick={() => document.querySelector('.sd-shell .mobile-menu-toggle')?.click()}><MoreHorizontal size={22} aria-hidden="true" /><span>More</span></button>
+        </nav>
       )}
 
       {(showAdd || resumeTarget) && (

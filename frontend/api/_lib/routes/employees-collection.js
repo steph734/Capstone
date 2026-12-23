@@ -17,6 +17,7 @@ import { requireSession } from '../session.js'
 import { BRANCH_STAFF, branchScope } from '../branchScope.js'
 import { DOC_TYPES, assertCanManage, appBase, attachDrafts, auditStaff, findDrafts } from '../staffOnboarding.js'
 import { sendStaffLogin } from '../staffLogin.js'
+import { summariesFor } from '../attendanceSummary.js'
 
 const DOC_KEYS = ['ptr', 'prc', 'diploma', 'id']
 const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'])
@@ -74,6 +75,11 @@ async function handleList(req, res, scope = null) {
     .populate('branch_id', 'branch_name')
     .populate('user_id', 'is_verified')
     .lean()
+  // Added field (nothing removed): month-to-date attendance for the Staff page. A failure here must not break the list.
+  try {
+    const sums = await summariesFor(employees)
+    for (const e of employees) e.attendance_summary = sums.get(String(e._id)) || null
+  } catch (err) { console.error('attendance summary failed:', err.message) }
   return res.json({ employees })
 }
 

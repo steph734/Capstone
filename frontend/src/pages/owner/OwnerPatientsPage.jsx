@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { ArrowUpDown, CalendarDays, ChevronDown, Filter, Users } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, Filter, Home, LayoutGrid, List as ListIcon, MoreHorizontal, UserCog, Users } from 'lucide-react'
 import OwnerPageShell from './OwnerPageShell'
 import { getOwnerMenuItems } from './ownerSidebarConfig'
 import { authFetch } from '../../utils/session'
@@ -27,11 +27,17 @@ function fmtVisit(iso) {
 }
 const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'
 
+// Soft background + dark text pairs (contrast >= 4.5). The pair is picked from the patient id so it never changes.
+const AV_COLORS = [['#E3EEFF', '#1E4A9C'], ['#EDE3FF', '#5B2FA8'], ['#FFE3EE', '#A3174F'], ['#DDF3E6', '#1F6B3A'], ['#FFF1D0', '#7A4E00'], ['#DDF3F5', '#0E6670'], ['#F6E8DC', '#8A4B12']]
+const avatarColor = (id) => { let h = 0; String(id ?? '').split('').forEach((c) => { h = (h * 31 + c.charCodeAt(0)) >>> 0 }); return AV_COLORS[h % AV_COLORS.length] }
+const sessionsText = (n) => `${n ?? 0} ${n === 1 ? 'session' : 'sessions'}`
+
 function Avatar({ patient, className, size }) {
   const [broken, setBroken] = useState(false)
   if (patient.avatar && !broken) return <img src={patient.avatar} alt={patient.name} className={className} onError={() => setBroken(true)} />
+  const [bg, fg] = avatarColor(patient.id ?? patient.name)
   return (
-    <span className={className} style={{ width: size, height: size, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: '#e8f5f0', color: '#2c4a3e', fontWeight: 800, fontSize: size * 0.36 }} role="img" aria-label={patient.name}>
+    <span className={className} style={{ width: size, height: size, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: bg, color: fg, fontWeight: 800, fontSize: size * 0.36, flex: 'none' }} role="img" aria-label={patient.name}>
       {initials(patient.name)}
     </span>
   )
@@ -101,7 +107,7 @@ function ProfileModal({ patient, onClose }) {
   )
 }
 
-const PAGE_SIZE = { web: 6, tablet: 6, mobile: 4 } // patients per page; change here
+const PAGE_SIZE = { web: 8, tablet: 8, mobile: 8, grid: 9 } // patients per page; change here
 const DEFAULT_SORT = 'firstName_asc'
 const SORT_OPTIONS = [
   { group: 'First name', value: 'firstName_asc', label: 'A to Z', full: 'First name A to Z' },
@@ -279,7 +285,10 @@ function SortDropdown({ sort, onPick }) {
 export default function OwnerPatientsPage({ user, onLogout, betaTier }) {
   const [params, setParams] = useSearchParams()
   const mobile = useMedia('(max-width: 639px)')
-  const size = mobile ? PAGE_SIZE.mobile : PAGE_SIZE.web
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem('ownerPatientsView') === 'grid' ? 'grid' : 'list' } catch { return 'list' } })
+  const setView = (v) => { setViewState(v); try { localStorage.setItem('ownerPatientsView', v) } catch { /* storage blocked */ } }
+  const gridView = view === 'grid' && !mobile
+  const size = mobile ? PAGE_SIZE.mobile : gridView ? PAGE_SIZE.grid : PAGE_SIZE.web
   const q = params.get('q') || ''
   const status = FILTERS.includes(params.get('status')) ? params.get('status') : 'All'
   const branch = params.get('branch') || 'All'
@@ -355,43 +364,43 @@ export default function OwnerPatientsPage({ user, onLogout, betaTier }) {
       icon={<Users size={20} aria-hidden="true" />}
       menuItems={getOwnerMenuItems(betaTier)}
     >
-      <div className="op-stats-strip">
+      <div className="op-stats-strip" role="group" aria-label="Filter by status">
         {[
           ['op-stat-total', counts.total, 'Total patients', 'Total', 'All'],
           ['op-stat-active', counts.active, 'Active', 'Active', 'Active'],
           ['op-stat-review', counts.inactive, 'Inactive', 'Inactive', 'Inactive'],
           ['op-stat-new', counts.new, 'New (no sessions)', 'New', 'New'],
-        ].map(([cls, n, long, short, tab], i) => (
-          <Fragment key={tab}>
-            {i > 0 && <div className="op-stat-sep" />}
-            <button type="button" className={`op-stat-item ${cls}${status === tab ? ' sel' : ''}`} onClick={() => update({ status: tab })} aria-pressed={status === tab}>
-              <span className="op-stat-num">{data.counts ? n : '\u2013'}</span>
-              <span className="op-stat-lbl"><span className="op-long">{long}</span><span className="op-short">{short}</span></span>
-            </button>
-          </Fragment>
+        ].map(([cls, n, long, short, tab]) => (
+          <button key={tab} type="button" className={`op-stat-item ${cls}${status === tab ? ' sel' : ''}`} onClick={() => update({ status: tab })} aria-pressed={status === tab}>
+            <span className="op-stat-bar" aria-hidden="true" />
+            <span className="op-stat-num">{data.counts ? n : '\u2013'}</span>
+            <span className="op-stat-lbl"><span className="op-long">{long}</span><span className="op-short">{short}</span></span>
+          </button>
         ))}
       </div>
 
       <div className="op-toolbar">
         <div className="op-search-wrap">
           <svg className="op-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" /></svg>
-          <input className="op-search" aria-label="Search patients" placeholder={mobile ? 'Search patients' : 'Search by name, condition or guardian'} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
+          <input className="op-search" aria-label="Search patients" placeholder={mobile ? 'Search patients' : 'Search name, condition or guardian'} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
         </div>
         <button type="button" className="op-filters-btn" onClick={openSheet} aria-haspopup="dialog">
           <Filter size={18} aria-hidden="true" />Filters{chips.length > 0 && <span className="op-badge">{chips.length}</span>}
         </button>
-        <select className="op-branch-select" aria-label="Branch" value={branch} onChange={(e) => update({ branch: e.target.value })}>
-          {BRANCHES.map((b) => <option key={b} value={b}>{b === 'All' ? 'All branches' : b}</option>)}
-        </select>
         <div className="op-filter-tabs" role="tablist" aria-label="Patient status">
-          {FILTERS.map((f) => <button key={f} type="button" role="tab" aria-selected={status === f} className={`op-filter-tab ${status === f ? 'active' : ''}`} onClick={() => update({ status: f })}>{f}</button>)}
+          {FILTERS.map((f) => { const n = f === 'All' ? counts.total : counts[f.toLowerCase()]; return <button key={f} type="button" role="tab" aria-selected={status === f} className={`op-filter-tab ${status === f ? 'active' : ''}`} onClick={() => update({ status: f })}>{f}{data.counts ? <span className="op-tabn"> {n}</span> : null}</button> })}
         </div>
-      </div>
-
-      <div className="op-toolbar2">
-        <BookingDropdown preset={preset} from={from} to={to} onApply={applyDate} />
-        <SortDropdown sort={sort} onPick={(v) => update({ sort: v })} />
-        <span className="op-count" aria-live="polite">{loading ? '' : `${data.total} ${data.total === 1 ? 'patient' : 'patients'}`}</span>
+        <div className="op-toolbar2">
+          <BookingDropdown preset={preset} from={from} to={to} onApply={applyDate} />
+          <SortDropdown sort={sort} onPick={(v) => update({ sort: v })} />
+          <select className="op-branch-select" aria-label="Branch" value={branch} onChange={(e) => update({ branch: e.target.value })}>
+            {BRANCHES.map((b) => <option key={b} value={b}>{b === 'All' ? 'All branches' : b}</option>)}
+          </select>
+        </div>
+        <div className="op-viewtoggle" role="group" aria-label="View">
+          <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}><ListIcon size={16} aria-hidden="true" /> List</button>
+          <button type="button" className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={16} aria-hidden="true" /> Grid</button>
+        </div>
       </div>
       {chips.length > 0 && (
         <div className="op-chips" aria-label="Active filters">
@@ -399,45 +408,76 @@ export default function OwnerPatientsPage({ user, onLogout, betaTier }) {
         </div>
       )}
 
-      <div className="op-patients-grid" ref={gridRef} aria-busy={loading}>
+      <div ref={gridRef} aria-busy={loading} className="op-results">
         {error ? (
           <div className="op-state"><p>Couldn&apos;t load patients</p><button type="button" className="op-btn-solid" onClick={load}>Retry</button></div>
         ) : loading ? (
-          Array.from({ length: size }, (_, i) => <div key={i} className="op-patient-card op-skel" aria-hidden="true" />)
+          <div className="opx-skels" aria-hidden="true">{Array.from({ length: size }, (_, i) => <div key={i} className="opx-skel" />)}</div>
         ) : data.items.length === 0 ? (
           <div className="op-state">
-            <p>{filtered ? 'No patients match these filters' : 'No patients have been recorded yet.'}</p>
+            <p><strong>{filtered ? 'No patients match' : 'No patients yet'}</strong><br />{filtered ? 'Try a different search or clear the filters.' : 'Patients will appear here once they are recorded.'}</p>
             {filtered && <button type="button" className="op-btn-solid" onClick={clearAll}>Clear filters</button>}
           </div>
-        ) : data.items.map((p) => {
-          const sc = STATUS_STYLE[p.status] || STATUS_STYLE.Active
-          return (
-            <div key={p.id} className="op-patient-card">
-              <div className="op-card-top">
-                <div className="op-avatar-wrap">
-                  <Avatar patient={p} className="op-avatar" size={54} />
-                  <span className={`op-status-dot ${sc.dot}`} />
+        ) : mobile ? (
+          <ul className="opx-mlist">
+            {data.items.map((p) => {
+              const sc = STATUS_STYLE[p.status] || STATUS_STYLE.Active
+              return (
+                <li key={p.id}>
+                  <button type="button" className="opx-mrow" onClick={() => setProfilePt(p)} aria-label={`${p.name}, ${p.status}, ${sessionsText(p.sessions)}. Open profile`}>
+                    <Avatar patient={p} className="opx-av" size={44} />
+                    <span className="opx-mid">
+                      <b>{p.name}</b>
+                      <span>{p.age != null ? `Age ${p.age}` : 'Age n/a'} · <span className={p.branch ? 'opx-branch' : 'opx-muted'}>{p.branch || 'Unassigned'}</span></span>
+                      <span className={p.therapist ? '' : 'opx-muted'}>{p.therapist || 'Not assigned'}</span>
+                    </span>
+                    <span className="opx-end"><span className={`opx-chip ${p.status}`}>{p.status}</span><span className="opx-sess">{sessionsText(p.sessions)}</span></span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : gridView ? (
+          <div className="opx-grid">
+            {data.items.map((p) => (
+              <article key={p.id} className="opx-card" aria-label={p.name}>
+                <div className="opx-card-top">
+                  <Avatar patient={p} className="opx-av" size={48} />
+                  <div className="opx-card-id"><h3>{p.name}</h3><span>{p.age != null ? `Age ${p.age}` : 'Age not recorded'}{p.condition ? ` · ${p.condition}` : ''}</span></div>
+                  <span className={`opx-chip ${p.status}`}>{p.status}</span>
                 </div>
-                <div className="op-card-info">
-                  <h3 className="op-patient-name">{p.name}</h3>
-                  <span className="op-patient-age">{p.age != null ? `Age ${p.age}` : 'Age not recorded'}</span>
-                </div>
-                <span className={`op-pill ${sc.cls}`}>{p.status}</span>
-              </div>
-              <div className="op-badge-row">
-                {p.condition && <span className="op-condition-badge">{p.condition}</span>}
-                <span className={`op-branch-badge${p.branch ? '' : ' none'}`}>{p.branch || 'Unassigned'}</span>
-              </div>
-              <p className="op-therapist-line">Therapist: <strong>{p.therapist || 'Not assigned'}</strong></p>
-              <div className="op-session-info">
-                <div className="op-session-item"><span className="op-session-lbl">Last visit</span><span className="op-session-val">{p.lastVisit ? fmtDate(p.lastVisit) : '\u2014'}</span></div>
-                <div className="op-session-item"><span className="op-session-lbl">Next session</span><span className="op-session-val">{p.nextSession ? fmtDate(p.nextSession) : '\u2014'}</span></div>
-                <div className="op-session-item"><span className="op-session-lbl">Sessions</span><span className="op-session-val">{p.sessions}</span></div>
-              </div>
-              <button type="button" className="op-action-btn" onClick={() => setProfilePt(p)}>View profile</button>
-            </div>
-          )
-        })}
+                <p className="opx-card-line"><span className={p.branch ? 'opx-branch' : 'opx-muted'}>{p.branch || 'Unassigned'}</span> · <span className={p.therapist ? '' : 'opx-muted'}>{p.therapist || 'Not assigned'}</span></p>
+                <div className="opx-strip"><span>Last <b>{p.lastVisit ? fmtDate(p.lastVisit) : '\u2014'}</b></span><span>Next <b>{p.nextSession ? fmtDate(p.nextSession) : '\u2014'}</b></span><span><b>{sessionsText(p.sessions)}</b></span></div>
+                <button type="button" className="op-action-btn" onClick={() => setProfilePt(p)}>View profile</button>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="opx-tablewrap">
+            <table className="opx-table">
+              <thead>
+                <tr>
+                  <th scope="col">Patient</th><th scope="col">Condition</th><th scope="col">Branch</th><th scope="col">Therapist</th>
+                  <th scope="col">Last visit</th><th scope="col">Next</th><th scope="col" className="r">Sessions</th><th scope="col"><span className="opx-sr">Status</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((p) => (
+                  <tr key={p.id} tabIndex={0} aria-label={`${p.name}, ${p.status}, ${sessionsText(p.sessions)}. Open profile`} onClick={() => setProfilePt(p)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setProfilePt(p) } }}>
+                    <td><span className="opx-who"><Avatar patient={p} className="opx-av" size={44} /><span><b>{p.name}</b><small>{p.age != null ? `Age ${p.age}` : 'Age not recorded'}</small></span></span></td>
+                    <td>{p.condition || '\u2014'}</td>
+                    <td className={p.branch ? 'opx-branch' : 'opx-muted'}>{p.branch || 'Unassigned'}</td>
+                    <td className={p.therapist ? '' : 'opx-muted'}>{p.therapist || 'Not assigned'}</td>
+                    <td>{p.lastVisit ? fmtDate(p.lastVisit) : '\u2014'}</td>
+                    <td>{p.nextSession ? fmtDate(p.nextSession) : '\u2014'}</td>
+                    <td className="r"><b>{p.sessions}</b></td>
+                    <td className="end"><span className={`opx-chip ${p.status}`}>{p.status}</span><ChevronRight size={16} aria-hidden="true" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {!error && data.total > 0 && <Pagination page={Math.min(page, data.pages)} pages={data.pages} total={data.total} size={size} busy={loading} onPage={goPage} />}
@@ -462,6 +502,16 @@ export default function OwnerPatientsPage({ user, onLogout, betaTier }) {
             <button type="button" className="op-btn-solid big" onClick={() => setSheet(false)}>{loading ? 'Show patients' : `Show ${data.total} ${data.total === 1 ? 'patient' : 'patients'}`}</button>
           </div>
         </div>
+      )}
+
+      {mobile && (
+        <nav className="opx-bottomnav" aria-label="Main">
+          <Link to="/owner/dashboard"><Home size={22} aria-hidden="true" /><span>Home</span></Link>
+          <Link to="/owner/appointments"><CalendarDays size={22} aria-hidden="true" /><span>Appts</span></Link>
+          <Link to="/owner/patients" aria-current="page" className="on"><Users size={22} aria-hidden="true" /><span>Patients</span></Link>
+          <Link to="/owner/staff"><UserCog size={22} aria-hidden="true" /><span>Staff</span></Link>
+          <button type="button" onClick={() => document.querySelector('.op-shell .mobile-menu-toggle')?.click()}><MoreHorizontal size={22} aria-hidden="true" /><span>More</span></button>
+        </nav>
       )}
 
       {profilePt && (

@@ -1,0 +1,26 @@
+{
+  "base": "/attendance/poses/",
+  "poses": {
+    "waiting": "pao-scan-wait.png",
+    "not_an_id": "pao-scan-not-id.png",
+    "not_a_clinic_id": "pao-scan-wrong-id.png",
+    "time_in_early": "pao-scan-early.png",
+    "time_in_on_time": "pao-scan-on-time.png",
+    "time_in_late": "pao-scan-late.png",
+    "streak_or_absent_warning": "pao-scan-warn.png",
+    "time_out_ok": "pao-scan-timeout.png",
+    "time_out_early": "pao-scan-leaving-early.png"
+  },
+  "messages": {
+    "waiting": "Show your ID card to the camera.",
+    "not_an_id": "It's not an ID. Please try again.",
+    "not_a_clinic_id": "This is not a clinic ID. Please try again.",
+    "time_in_early": "You are too early. Keep it up!",
+    "time_in_on_time": "On time. Good job!",
+    "time_in_late": "You are late. Please be early tomorrow.",
+    "late_streak": "Late 5 days in a row. Please be early tomorrow!",
+    "absent_no_leave": "You were absent {n} days without leave. Please send a leave request.",
+    "time_out_ok": "Great work today! See you tomorrow.",
+    "time_out_early": "You are leaving early. Please complete your hours."
+  }
+}

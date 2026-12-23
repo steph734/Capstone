@@ -134,6 +134,10 @@
       "schedule": "55 8 * * *"
     },
     {
+      "path": "/api/attendance/remind?type=absent",
+      "schedule": "5 15 * * *"
+    },
+    {
       "path": "/api/expenses/remind",
       "schedule": "0 0 * * *"
     }

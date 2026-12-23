@@ -1,0 +1,1 @@
+Put this whole 'attendance' folder inside frontend/public/ so files load at /attendance/poses/<file>.png. Poses are low-res previews; replace with final artist SVG/PNG using the same file names. manifest.json maps each scanner moment to its pose and message.

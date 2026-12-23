@@ -3,6 +3,8 @@ import { Employee } from '../models/employee.js'
 import { Attendance } from '../models/attendance.js'
 import '../models/branch.js'
 import { requireSession } from '../session.js'
+import { secOfDay, timingIn, timingOut, minutesLate, minutesEarlyOut } from '../attendanceRules.js'
+import { noticesAfterTimeIn } from '../attendanceNotices.js'
 
 // Calendar-day key, fixed to Philippine local time (the clinic's only
 // timezone, which never observes DST) — see backend/routes/attendance.js for
@@ -84,7 +86,7 @@ export default async function handler(req, res) {
   }
 
   if (raw.length > 40 || !BRICKPATH_CODE.test(raw)) {
-    return res.status(422).json({ error: INVALID_MESSAGE, reason: 'invalid_badge' })
+    return res.status(422).json({ error: INVALID_MESSAGE, reason: 'not_clinic_id', ok: false })
   }
   const code = raw.slice(BRICKPATH_PREFIX.length)
 
@@ -93,7 +95,7 @@ export default async function handler(req, res) {
     const employee = await Employee.findOne({ employee_id: code }).populate('branch_id', 'branch_name')
     // A well-formed code that isn't on file is a forgery or a deleted record: invalid too.
     if (!employee) {
-      return res.status(422).json({ error: INVALID_MESSAGE, reason: 'invalid_badge' })
+      return res.status(422).json({ error: INVALID_MESSAGE, reason: 'not_clinic_id', ok: false })
     }
     if (INACTIVE_STATUSES.has(employee.status) || employee.is_archived) {
       return res.status(403).json({ error: 'This ID is no longer active. Please contact the owner.', reason: 'inactive_badge' })
@@ -149,7 +151,29 @@ export default async function handler(req, res) {
       source: 'webcam',
     })
 
+    // The server stamps the time itself; the client clock is never used.
+    const sec = secOfDay(now)
+    const timing = type === 'time_in' ? timingIn(sec) : timingOut(sec)
+    let lateStreak = 0, lateDates = [], absentDays = []
+    if (type === 'time_in') {
+      try {
+        const n = await noticesAfterTimeIn(employee, now)
+        lateStreak = n.lateInfo?.count || 0
+        lateDates = n.lateInfo?.dates || []
+        absentDays = n.absentInfo?.dates || []
+      } catch (e) { console.error('attendance notices failed:', e.message) }
+    }
     return res.status(200).json({
+      ok: true,
+      action: type === 'time_in' ? 'in' : 'out',
+      time: now,
+      timing,
+      minutes: type === 'time_in' ? minutesLate(sec) : minutesEarlyOut(sec),
+      lateStreak,
+      lateDates,
+      absentDays,
+      employee: { name, initials: initialsFromName(name), specialty: employee.specialty || employee.position || '', branch: employee.branch_id?.branch_name || '' },
+      // kept for older callers
       name,
       initials: initialsFromName(name),
       specialty: employee.specialty || employee.position || '',

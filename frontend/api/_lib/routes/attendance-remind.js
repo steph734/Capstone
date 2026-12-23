@@ -2,6 +2,8 @@ import { getMongo } from '../mongo.js'
 import { Employee } from '../models/employee.js'
 import { Attendance } from '../models/attendance.js'
 import { sendAttendanceReminder } from '../attendanceReminderEmail.js'
+import { employeeStatus, notifyOnce } from '../attendanceNotices.js'
+import { ABSENT_MIN_DAYS } from '../attendanceRules.js'
 
 // Same fixed clinic hours/timezone attendance-scan.js uses — there's no
 // per-employee shift/schedule concept anywhere in this app yet, so every
@@ -33,6 +35,24 @@ export default async function handler(req, res) {
   }
   if (req.headers.authorization !== `Bearer ${cronSecret}`) {
     return res.status(401).json({ error: 'Unauthorized.' })
+  }
+
+  // type=absent: the nightly check (cron at 23:05 Manila). Finds scheduled days with no time in and no leave request,
+  // and tells each employee with 2 or more such days once (in-app + email). Nothing is stored beyond the notification.
+  if (req.query?.type === 'absent') {
+    try {
+      await getMongo()
+      const staff = await Employee.find({ status: 'active', is_archived: { $ne: true } }).populate('branch_id', 'branch_name').lean()
+      let notified = 0
+      for (const emp of staff) {
+        const st = await employeeStatus(emp, { includeToday: true })
+        if (st.absent.length >= ABSENT_MIN_DAYS && (await notifyOnce(emp, { kind: 'absent', dates: st.absent })).created) notified += 1
+      }
+      return res.status(200).json({ kind: 'absent', checked: staff.length, notified })
+    } catch (err) {
+      console.error('attendance/absent check error:', err)
+      return res.status(500).json({ error: 'Could not run the absence check.' })
+    }
   }
 
   const kind = req.query?.type === 'time_out' ? 'time_out' : 'time_in'

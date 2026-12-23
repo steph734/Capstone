@@ -13,7 +13,6 @@ import { UserRound } from 'lucide-react'
 import StaffDocumentsStep, { ONBOARDING_CHIPS, documentsPhase, documentsHint, useDraftDocs } from './StaffDocumentsStep'
 import { generateUniqueId } from '../../utils/idGenerator'
 import ScanIdModal from '../../components/ScanIdModal'
-import AttendanceConfirmModal from '../../components/AttendanceConfirmModal'
 import 'react-calendar/dist/Calendar.css'
 import './OwnerStaffPage.css'
 
@@ -2258,7 +2257,6 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [showScan, setShowScan] = useState(false)
-  const [attendanceResult, setAttendanceResult] = useState(null)
   const [showIdCards, setShowIdCards] = useState(false)
   const [dirKey, setDirKey] = useState(0) // bumped when the Employee list should reload (Add staff closed, onboarding finished)
 
@@ -2500,7 +2498,6 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
   const handleScanLogged = (result) => {
     if (result.queued) logStaff('🟡', `ID scan saved offline, will be logged when back online — ${result.name}`, result.name)
     else logStaff(result.type === 'Time In' ? '🟢' : '🔵', `${result.type} logged via ID scan — ${result.name}`, result.name)
-    setAttendanceResult(result)
   }
 
   const handleApproveLeave = (req) => { setLeaveNote(''); setLeaveError(''); setLeaveConfirm({ req, action: 'approve' }) }
@@ -2927,13 +2924,6 @@ export default function OwnerStaffPage({ user, onLogout, betaTier }) {
           findStaff={(id) => activeStaff.find((s) => s.employeeId === id)}
           onLogged={handleScanLogged}
           onClose={() => setShowScan(false)}
-        />
-      )}
-      {attendanceResult && (
-        <AttendanceConfirmModal
-          result={attendanceResult}
-          onClose={() => setAttendanceResult(null)}
-          onScanNext={() => { setAttendanceResult(null); setShowScan(true) }}
         />
       )}
       {showIdCards && (

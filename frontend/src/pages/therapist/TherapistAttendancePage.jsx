@@ -48,7 +48,7 @@ const lastDayOfMonth = (year, month) => new Date(year, month + 1, 0).getDate()
 // No shift schedule exists in the data model yet, so "late" has no official
 // definition — 9:00 AM is a simple, visible stand-in cutoff used only for the
 // punctuality stat/pill/dot, not a configured business rule.
-const LATE_CUTOFF_MINUTES = 9 * 60
+const LATE_CUTOFF_MINUTES = 8 * 60 // shift starts at 8:00 AM
 const LEAVE_STATUS_LABEL = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' }
 
 function leaveDays(start, end) {
@@ -97,12 +97,18 @@ function dayStatus(record) {
   return isLate(record.timeIn) ? 'late' : 'ontime'
 }
 
+const listDates = (keys) => {
+  const s = keys.map((k) => formatManilaDate(k, { year: undefined }))
+  return s.length <= 1 ? s.join('') : `${s.slice(0, -1).join(', ')} and ${s[s.length - 1]}`
+}
+
 export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
   const [loading, setLoading] = useState(true)
   const [notLinked, setNotLinked] = useState(false)
   const [error, setError] = useState('')
   const [employee, setEmployee] = useState(null)
   const [records, setRecords] = useState([])
+  const [notices, setNotices] = useState({ late: null, absent: null, absentDays: 0 })
   const [now, setNow] = useState(() => new Date())
   const [viewedMonth, setViewedMonth] = useState(() => {
     const d = new Date()
@@ -149,6 +155,7 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
         if (cancelled) return
         setEmployee(data.employee || null)
         setRecords(data.records || [])
+        setNotices(data.notices || { late: null, absent: null, absentDays: 0 })
       })
       .catch((err) => {
         if (cancelled) return
@@ -333,6 +340,16 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
     apiPost('/api/attendance/availability', { email: user.email, date, status, slots }).catch(() => {})
   }
 
+  // A leave request (even a pending one) covering the absent days clears the red banner right away.
+  const clearAbsentCovered = (from, to) => setNotices((n) => {
+    if (!n.absent) return n
+    const left = n.absent.dates.filter((d) => d < from || d > to)
+    return { ...n, absentDays: left.length, absent: left.length >= 2 ? { ...n.absent, dates: left, count: left.length } : null }
+  })
+  const refreshNotices = () => {
+    apiGet(`/api/attendance/me?email=${encodeURIComponent(user.email)}`).then((d) => setNotices(d.notices || { late: null, absent: null, absentDays: 0 })).catch(() => {})
+  }
+
   const submitLeaveRequest = async ({ leaveType, startDate, endDate, reason }) => {
     try {
       const created = await apiPost('/api/attendance/leave-requests', {
@@ -343,11 +360,13 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
         reason,
       })
       setLeaveRequests((prev) => [created, ...prev])
+      refreshNotices()
     } catch (err) {
       if (!isConnectionError(err)) throw err // a real refusal is shown to the user right away
       // No connection: keep the request on this device. It is sent automatically when we are back online.
       const saved = await saveLocal('leaveRequests', { leaveType, startDate, endDate, reason }, 'create')
       setLeaveRequests((prev) => [{ id: saved._id, leaveType, startDate, endDate, reason, status: 'pending', offline: true }, ...prev])
+      clearAbsentCovered(startDate, endDate)
       showToast({ message: 'Saved on this device', detail: 'Your leave request will be sent to the owner as soon as you are back online.' }, 8000)
     }
   }
@@ -495,6 +514,20 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
         </div>
       ) : (
         <>
+          {notices.late && (
+            <div className="ta-notice late" role="status">
+              <img src="/attendance/poses/pao-scan-late.png" alt="" className="ta-notice-pao" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
+              <div className="ta-notice-text"><b>You were late {notices.late.count} days in a row</b><p>{listDates(notices.late.dates)}. Please try to arrive before 8:00 AM.{notices.late.emailSent ? ' We also sent this to your email.' : ''}</p></div>
+              {notices.late.emailSent && <span className="ta-notice-chip">Email sent</span>}
+            </div>
+          )}
+          {notices.absent && (
+            <div className="ta-notice absent" role="status">
+              <img src="/attendance/poses/pao-scan-warn.png" alt="" className="ta-notice-pao" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
+              <div className="ta-notice-text"><b>You were absent {notices.absent.count} days without a leave request</b><p>{listDates(notices.absent.dates)}. Please send a leave request for these days or contact your owner.{notices.absent.emailSent ? ' We also sent this to your email.' : ''}</p></div>
+              {notices.absent.emailSent && <span className="ta-notice-chip">Email sent</span>}
+            </div>
+          )}
           <div className={`ta-clock-banner ${clockedIn ? 'ta-clock-banner-active' : ''}`}>
             <div className="ta-clock-banner-left">
               <p className="ta-clock-banner-status">
@@ -607,13 +640,13 @@ export default function TherapistAttendancePage({ user, onLogout, betaTier }) {
               <span className="ta-stat-icon ta-stat-icon-orange">⏰</span>
               <p className="admin-stat-label">Late</p>
               <h3 className="admin-stat-value">{monthStats.late}</h3>
-              <p className="admin-stat-meta">After 9:00 AM</p>
+              <p className="admin-stat-meta">After 8:00 AM</p>
             </section>
             <section className="admin-stat-card ta-stat-card">
-              <span className="ta-stat-icon ta-stat-icon-teal">⌛</span>
-              <p className="admin-stat-label">Hours</p>
-              <h3 className="admin-stat-value">{monthStats.hours}</h3>
-              <p className="admin-stat-meta">Logged this month</p>
+              <span className="ta-stat-icon ta-stat-icon-red">🚫</span>
+              <p className="admin-stat-label">Absent</p>
+              <h3 className="admin-stat-value">{notices.absentDays}</h3>
+              <p className="admin-stat-meta">No leave request</p>
             </section>
           </div>
 

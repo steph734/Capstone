@@ -3,6 +3,8 @@ import { Employee } from '../models/employee.js'
 import { Attendance } from '../models/attendance.js'
 import '../models/branch.js'
 import { requireSelfOrRoles } from '../session.js'
+import { employeeStatus, wasNotified } from '../attendanceNotices.js'
+import { ABSENT_MIN_DAYS, LATE_STREAK_EVERY } from '../attendanceRules.js'
 
 const CLINIC_TIMEZONE = 'Asia/Manila'
 const dayKeyFormatter = new Intl.DateTimeFormat('en-CA', {
@@ -69,8 +71,15 @@ export default async function handler(req, res) {
       }
     }
 
+    // Notices: late streak (5 or more days in a row) and days absent without a leave request. Both clear by themselves.
+    const st = await employeeStatus(employee, { includeToday: false })
+    const notices = { late: null, absent: null, absentDays: st.absent.length }
+    if (st.late.count >= LATE_STREAK_EVERY) notices.late = { count: st.late.count, dates: st.late.dates, emailSent: await wasNotified(email, 'late', st.late.dates.slice(0, Math.floor(st.late.count / LATE_STREAK_EVERY) * LATE_STREAK_EVERY)) }
+    if (st.absent.length >= ABSENT_MIN_DAYS) notices.absent = { count: st.absent.length, dates: st.absent, emailSent: await wasNotified(email, 'absent', st.absent) }
+
     const name = [employee.first_name, employee.middle_name, employee.last_name].filter(Boolean).join(' ')
     return res.status(200).json({
+      notices,
       employee: {
         name,
         specialty: employee.specialty || employee.position || '',
